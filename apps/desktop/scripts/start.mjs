@@ -142,7 +142,9 @@ if (process.platform === 'darwin') {
     setTimeout(() => process.exit(), 200).unref();
   });
 } else {
-  const child = spawn(electron, [desktop, ...args], { stdio: 'inherit', env });
+  /* Linux/WSL containers and WSLg often have no usable user-namespace sandbox: start the dev app without Chromium's */
+  const noSandbox = process.platform === 'linux' ? ['--no-sandbox'] : [];
+  const child = spawn(electron, [...noSandbox, desktop, ...args], { stdio: 'inherit', env });
   /* Ctrl-C already reaches Electron (same foreground group); a SIGINT to this process alone is passed on later, once
      the app has had time to stop Studio on its own */
   process.on('SIGINT', () => { setTimeout(() => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM'); }, 12_000).unref(); });
