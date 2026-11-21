@@ -260,6 +260,11 @@ if (ofPlugin != null) {
     }),
     manifest: () => import('../src/manifest.mjs').then(async (m) => {
       const project = args[0] ?? '.';
+      const { existsSync } = await import('node:fs');
+      const { join, resolve } = await import('node:path');
+      if (!existsSync(join(resolve(project), 'film.html'))) {
+        return { ok: false, usage: true, lines: [`openfilm manifest: ${resolve(project)} is not a project; \`openfilm open\` makes one`] };
+      }
       let result;
       try { result = await m.manifestFor(project, { write: o.write === true, check: o.check === true }); }
       catch (e) { return { ok: false, usage: true, lines: [`openfilm manifest: ${e instanceof Error ? e.message : String(e)}`] }; }
