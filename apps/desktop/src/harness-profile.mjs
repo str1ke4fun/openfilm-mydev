@@ -353,19 +353,22 @@ export function aggregateState(input = {}) {
  * profile; this also drops any bookkeeping a caller might have added.
  */
 export function publicProfile(profile, keyStatus = {}) {
+  const providers = (profile?.providers ?? []).map((provider) => {
+    const source = keyStatus[provider.id];
+    const status = typeof source === 'string' ? source : source?.status ?? 'missing';
+    const last4 = typeof source === 'string' ? null : source?.last4 ?? null;
+    return { ...dshProvider(provider), id: provider.id, origin: provider.origin ?? 'dsh', keyStatus: status, ...(last4 ? { last4 } : {}) };
+  });
   return {
     harness: profile?.harness ?? 'deepseek',
     profile: profile?.profile ?? 'acp',
     path: profile?.path ?? null,
     profileHash: profile?.profileHash ?? null,
+    hash: profile?.profileHash ?? null,
+    keyStatus: Object.fromEntries(providers.map((provider) => [provider.id, provider.keyStatus])),
     defaultModel: profile?.defaultModel ?? null,
     acpModel: profile?.acpModel ?? null,
-    providers: (profile?.providers ?? []).map((provider) => {
-      const source = keyStatus[provider.id];
-      const status = typeof source === 'string' ? source : source?.status ?? 'missing';
-      const last4 = typeof source === 'string' ? null : source?.last4 ?? null;
-      return { ...dshProvider(provider), id: provider.id, origin: provider.origin ?? 'dsh', keyStatus: status, ...(last4 ? { last4 } : {}) };
-    }),
+    providers,
   };
 }
 
