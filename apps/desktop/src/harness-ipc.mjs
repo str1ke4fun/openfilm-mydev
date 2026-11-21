@@ -11,7 +11,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { buildOverlay, hashOf, normalizeProvider, parseProviders, publicProfile, redact, validModelRef } from './harness-profile.mjs';
+import { applyCatalog as applyCatalogToProfile, buildOverlay, catalogProviders, normalizeProvider, parseProviders, publicProfile, redact, validModelRef } from './harness-profile.mjs';
 
 /** The overlay DSH's `acp` profile starts with, under OpenFilm's own data folder. */
 export const OVERLAY_NAME = 'dsh-acp.patch.yml';
@@ -66,14 +66,13 @@ const FORMATS = { 'openai-responses': 'responses', 'openai-completions': 'chat',
 /** A minimal request to the provider's own API, for `probe` when no test supplies one. Never a generation. */
 async function defaultProbe({ baseURL, key, format, model }) {
   const base = String(baseURL).replace(/\/+$/, '');
-  const picture = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
   const request = format === 'anthropic'
     ? { url: `${base}/v1/messages`, headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
         body: { model, max_tokens: 1, messages: [{ role: 'user', content: 'ping' }] } }
     : format === 'chat'
       ? { url: `${base}/chat/completions`, headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: { model, max_tokens: 1, messages: [{ role: 'user', content: 'ping' }] } }
       : { url: `${base}/responses`, headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: { model, max_output_tokens: 1, input: [{ role: 'user', content: [{ type: 'input_text', text: 'ping' }] }] } };
-  const res = await fetch(request.url, { method: 'POST', headers: request.headers, body: JSON.stringify({ ...request.body, ...(format === 'responses' ? { image: picture } : {}) }) });
+  const res = await fetch(request.url, { method: 'POST', headers: request.headers, body: JSON.stringify(request.body) });
   if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
   return { ok: true };
 }
@@ -200,14 +199,35 @@ export function createHarnessRuntime({
         };
       }
       const sources = Object.fromEntries(data.providers.map((provider) => [provider.id, keySource(provider)]));
-      return { ok: true, profile: publicProfile({ ...data, path: source }, sources), overlayPath: over ? overlay : null };
+      return {
+        ok: true,
+        profile: publicProfile({ ...data, path: source }, sources),
+        overlayPath: over ? overlay : null,
+        /* the built-in providers this harness may apply, without any key (only apiKeyEnv names) */
+        ...(catalog ? { catalog: { version: catalog.version, providers: catalogProviders(catalog, harness) } } : {}),
+      };
     },
 
     /**
      * Write the overlay with every provider. A `sourceHash` the page read earlier that no longer matches the
-     * harness is a conflict: nothing is written until the person chooses what to do.
+     * harness is a conflict: nothing is written until the person chooses what to do. `applyCatalog` merges the
+     * built-in provider first, so a first run can reach `ready` without the page building the profile itself.
      */
-    async save({ providers = [], defaultModel = null, acpModel = null, sourceHash = null } = {}) {
+    async save({ providers = [], defaultModel = null, acpModel = null, sourceHash = null, applyCatalog = false, acceptOverwrite = false } = {}) {
+      if (applyCatalog) {
+        if (!catalog) return { ok: false, code: 'no-catalog', error: 'No provider catalog is available.' };
+        const found = await current();
+        if (found.error) return found.error;
+        if (sourceHash != null && found.parsed.profileHash !== sourceHash) {
+          return { ok: false, code: 'conflict', sourceHash: found.parsed.profileHash,
+            error: 'The harness configuration changed since it was read. Read it again before saving.' };
+        }
+        const applied = applyCatalogToProfile({ ...found.parsed, path: source }, catalog, { acceptOverwrite });
+        providers = applied.next.providers;
+        defaultModel = applied.next.defaultModel;
+        acpModel = applied.next.acpModel;
+        sourceHash = found.parsed.profileHash;
+      }
       const problem = validateProviders(providers);
       if (problem) return { ok: false, code: 'invalid-provider', error: problem };
       const chosen = providers.map((provider) => normalizeProvider(provider.id, provider, provider.origin ?? 'openfilm'));
@@ -216,15 +236,19 @@ export function createHarnessRuntime({
       }
 
       let currentHash = sourceHash ?? null;
-      if (sourceHash != null) {
+      /* record the hash the overlay was made from; with one the page read earlier, a different hash is a conflict */
+      try {
         const found = await current();
-        if (found.error) return found.error;
-        if (found.parsed.profileHash !== sourceHash) {
-          return { ok: false, code: 'conflict', sourceHash: found.parsed.profileHash,
-            error: 'The harness configuration changed since it was read. Read it again before saving.' };
+        if (found.error) {
+          if (sourceHash != null) return found.error;
+        } else {
+          if (sourceHash != null && found.parsed.profileHash !== sourceHash) {
+            return { ok: false, code: 'conflict', sourceHash: found.parsed.profileHash,
+              error: 'The harness configuration changed since it was read. Read it again before saving.' };
+          }
+          if (currentHash == null) currentHash = found.parsed.profileHash;
         }
-        currentHash = found.parsed.profileHash;
-      }
+      } catch { /* no harness to read: the page can still write what it has */ }
 
       const keyed = chosen.map((provider) => (keys.get(harness, provider.id) ? { ...provider, apiKeyEnv: openfilmKeyEnv(provider) } : provider));
       const warnings = keyed.filter((provider) => keySource(provider).status === 'missing')
@@ -294,12 +318,6 @@ export function createHarnessRuntime({
       const launchEnv = harnessLaunchEnv(harness, { keys, providers: over?.providers ?? [] });
       if (!args.length && !Object.keys(launchEnv).length) return null;
       return { args, env: launchEnv };
-    },
-
-    /** Everything the catalog needs to offer this harness's provider. */
-    async catalogMatch() {
-      if (!catalog) return null;
-      return catalog;
     },
   };
 }

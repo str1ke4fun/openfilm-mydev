@@ -139,6 +139,27 @@ test('launch args and env follow the overlay and the saved keys, and never hardc
   assert.equal(openfilmKeyEnv({ id: 'p', apiKeyEnv: 'OPENFILM_DSH_ALREADY' }), 'OPENFILM_DSH_ALREADY');
 });
 
+test('read offers the built-in catalog and one save can apply it', async () => {
+  const catalog = {
+    version: 1,
+    providers: [{ id: 'builtin', label: 'Built in', harness: ['deepseek'], api: 'openai-responses',
+      baseURL: 'https://builtin.example.invalid/v1', apiKeyEnv: 'BUILTIN_API_KEY',
+      models: [{ id: 'builtin-model' }], defaultModel: 'builtin-model', auth: 'prompt', default: true }],
+  };
+  const { runtime } = runtimeFor({ catalog });
+  const read = await runtime.read();
+  assert.equal(read.catalog.version, 1);
+  assert.equal(read.catalog.providers[0].id, 'builtin');
+  assert.doesNotMatch(JSON.stringify(read.catalog), /sk-|"key"\s*:/);
+  const saved = await runtime.save({ applyCatalog: true });
+  assert.equal(saved.ok, true);
+  const after = await runtime.read();
+  const builtin = after.profile.providers.find((provider) => provider.id === 'builtin');
+  assert.ok(builtin);
+  assert.equal(builtin.origin, 'openfilm');
+  assert.equal(after.profile.providers.length, 4);
+});
+
 test('probe uses the stored key and only reports it was there', async () => {
   let seen = null;
   const { runtime } = runtimeFor({ probe: async (request) => { seen = request; return { ok: true, latencyMs: 3 }; } });
