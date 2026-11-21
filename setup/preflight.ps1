@@ -49,7 +49,7 @@ function Show-Report {
 
 $report = [ordered]@{
   ok       = $false
-  os       = if ($env:OS) { $env:OS } else { 'unknown' }
+  os       = $(if ($env:OS) { $env:OS } else { 'unknown' })
   powerShell = $PSVersionTable.PSVersion.ToString()
   harness  = [ordered]@{
     id          = 'deepseek'
@@ -174,7 +174,7 @@ if (Test-Path -LiteralPath $openfilmPath) {
       Where-Object { $_.DisplayName -like 'OpenFilm*' } | Select-Object -First 1
     if ($entry) {
       $report.openfilm.installed = $true
-      $report.openfilm.path = if ($entry.InstallLocation) { $entry.InstallLocation } else { $null }
+      $report.openfilm.path = $(if ($entry.InstallLocation) { $entry.InstallLocation } else { $null })
       break
     }
   }
