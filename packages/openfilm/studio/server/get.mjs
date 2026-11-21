@@ -578,8 +578,11 @@ async function inputVersions(root, spec, args) {
  */
 function madeWith(provider, model, offered, settings, kind, verb) {
   const nameOf = (/** @type {string | undefined} */ id) => offered.find((m) => m.id === id)?.name ?? id;
-  const theirs = /** @type {Record<string, string | null | undefined>} */ (settings.use)[kind];
-  if (theirs === provider.id && modelFor(settings, provider, verb) === model) return null;
+  /* a v2 route's first candidate is the person's choice too; v1 `use` is the fallback when there is no route */
+  const first = settings.routes?.[kind]?.[0];
+  const theirs = first?.provider ?? /** @type {Record<string, string | null | undefined>} */ (settings.use)[kind];
+  const theirModel = first?.model || modelFor(settings, provider, verb);
+  if (theirs === provider.id && theirModel === model) return null;
   return `Made by ${provider.name}${model ? ` with ${nameOf(model)}` : ''}, which is not the person's choice for this in Studio's Settings${theirs ? '' : ' (none is chosen)'}: say in your reply which model you used, and why.`;
 }
 
