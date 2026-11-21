@@ -71,9 +71,14 @@ test('a retryable primary failure falls back to the next route candidate, and th
   calls.length = 0;
 
   const text = await runGet(root, 'image', { out: 'hero', prompt: 'a cat' });
-  assert.match(text, /"made": "by the backup"/);
-  assert.match(text, /route\s+primary\/img-primary \(rate-limited\)|route\s+primary\/img-primary \(server-error\)/);
-  assert.match(text, /used backup\/img-backup as the fallback/);
+  const receipt = JSON.parse(text);
+  assert.equal(receipt.made, 'by the backup');
+  assert.equal(receipt.fallbackUsed, true);
+  assert.equal(receipt.attempts.length, 2);
+  assert.deepEqual(receipt.attempts.map((a) => a.status), ['failed', 'ok']);
+  assert.equal(receipt.attempts[0].provider, 'primary');
+  assert.equal(receipt.attempts[1].provider, 'backup');
+  assert.equal(receipt.attempts[0].code, 'server-error');
   assert.deepEqual(calls.map((c) => c.path), ['/v1/image', '/v1/image'], 'the primary was tried once, then the backup once');
 });
 

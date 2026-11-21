@@ -514,6 +514,15 @@ export async function runGet(root, verb, given, options = {}) {
   });
   const text = String(outcome.result ?? '');
   if (!outcome.fallbackUsed) return text;
+  /* the receipt is JSON for the agent: keep it JSON, with the attempts inside it (contract §8.2) */
+  const attempts = outcome.attempts.map((a) => ({
+    provider: a.provider, model: a.model, status: a.status,
+    ...(a.code ? { code: a.code } : {}), ...(a.retryable ? { retryable: true } : {}), ...(a.accepted ? { accepted: true } : {}),
+  }));
+  try {
+    const receipt = JSON.parse(text);
+    if (receipt && typeof receipt === 'object' && !Array.isArray(receipt)) return JSON.stringify({ ...receipt, fallbackUsed: true, attempts });
+  } catch { /* a text answer (a service's own words): say it on a line after it */ }
   const failed = outcome.attempts.filter((a) => a.status === 'failed').map((a) => `${a.provider}/${a.model} (${a.code ?? 'failed'})`).join('; ');
   return `${text}\nroute     ${failed}; used ${outcome.provider}/${outcome.model} as the fallback`;
 }
