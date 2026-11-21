@@ -15,7 +15,7 @@ import { desktopBridge, type RosterAgent } from '@/lib/desktop-bridge';
 import { useLocalAgents } from '../state/local-agent-store';
 import { AgentIcon, hasAgentIcon } from './AgentIcons';
 import { InlineRecovery } from './InlineRecovery';
-import { HarnessProviders } from './HarnessProviders';
+import { openProvidersDialog } from '../lib/providers-dialog';
 
 const DISMISSED = 'openfilm.readiness.dismissed.v1';
 /** The agents worth showing first when nothing is ready: the ones the app is most likely to have set up. */
@@ -112,7 +112,6 @@ export function ReadinessPanel() {
   const roster = useLocalAgents((s) => s.roster);
   const refresh = useLocalAgents((s) => s.refresh);
   const [dismissed, setDismissed] = React.useState(wasDismissed);
-  const [providersOpen, setProvidersOpen] = React.useState(false);
   const rows = readinessRows(roster);
 
   if (!roster?.length) return null;
@@ -120,11 +119,10 @@ export function ReadinessPanel() {
   if (dismissed) {
     return (
       <div className="mx-auto mt-5 flex w-full max-w-[420px] justify-center">
-        <button type="button" onClick={() => setProvidersOpen(true)}
+        <button type="button" onClick={openProvidersDialog}
           className="rounded-full px-2.5 py-1 text-[11.5px] text-[var(--text-faint)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-muted)]">
           {t('readiness.providers')}
         </button>
-        <HarnessProviders open={providersOpen} onClose={() => setProvidersOpen(false)} />
       </div>
     );
   }
@@ -147,14 +145,14 @@ export function ReadinessPanel() {
         </button>
       </div>
       <ul className="mt-2.5 flex flex-col gap-1.5">
-        {rows.map((agent) => <Row key={agent.id} agent={agent} onCheck={() => { void refresh(); }} onProviders={() => setProvidersOpen(true)} />)}
+        {rows.map((agent) => <Row key={agent.id} agent={agent} onCheck={() => { void refresh(); }} onProviders={openProvidersDialog} />)}
       </ul>
       <div className="mt-2 flex items-center justify-between gap-2 px-1 text-[12px]">
         <button type="button" onClick={() => { void refresh(); }} className="text-[var(--text-muted)] transition hover:text-[var(--text)]">
           {t('readiness.recheck')}
         </button>
         <div className="flex items-center gap-3">
-          <button type="button" onClick={() => setProvidersOpen(true)} className="text-[var(--text-muted)] transition hover:text-[var(--text)]">
+          <button type="button" onClick={openProvidersDialog} className="text-[var(--text-muted)] transition hover:text-[var(--text)]">
             {t('readiness.providers')}
           </button>
           <button type="button" onClick={openAgentSettings} className="inline-flex items-center gap-1 font-medium text-[var(--text)] transition hover:underline">
@@ -162,7 +160,6 @@ export function ReadinessPanel() {
           </button>
         </div>
       </div>
-      <HarnessProviders open={providersOpen} onClose={() => setProvidersOpen(false)} />
     </section>
   );
 }

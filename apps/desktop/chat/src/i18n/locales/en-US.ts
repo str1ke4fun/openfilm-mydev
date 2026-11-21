@@ -270,6 +270,8 @@ export const enUS = {
     communityNote: 'Add plugins, skills and material',
     libraryName: 'Library',
     libraryNote: 'Import media, find templates, music and effects',
+    modelServices: 'Model services',
+    modelServicesNote: 'Connect the model service an agent uses (DSH providers)',
     title: 'What do you want to make?',
   },
   readiness: {

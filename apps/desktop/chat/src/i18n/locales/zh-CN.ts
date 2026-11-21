@@ -269,6 +269,8 @@ export const zhCN: Words = {
     communityNote: '添加插件、技能和素材',
     libraryName: '素材库',
     libraryNote: '导入素材，找模板、音乐和特效',
+    modelServices: '模型服务',
+    modelServicesNote: '连接 Agent 使用的模型服务（DSH Providers）',
     title: '你想做什么？',
   },
   readiness: {
