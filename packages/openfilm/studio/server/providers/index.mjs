@@ -95,9 +95,16 @@ async function named(id, verb, settings, strict) {
 function fill(s) {
   const connected = OWN.filter((p) => providerKey(p, s)).sort((a, b) => a.name.localeCompare(b.name));
   for (const verb of USE_VERBS) {
-    if (s.use[verb]) continue;
+    if (s.use[verb]) {
+      /* a v1 choice gets its v2 candidate; a route already there (even one whose provider went) is not rewritten */
+      if (!s.routes[verb]?.length) s.routes[verb] = [{ provider: s.use[verb], ...(s.model[verb] ? { model: s.model[verb] } : {}) }];
+      continue;
+    }
     const next = connected.find((p) => /** @type {readonly string[]} */ (p.verbs).includes(verb));
-    if (next) s.use[verb] = next.id;
+    if (!next) continue;
+    s.use[verb] = next.id;
+    /* the kind had no route at all: it gets this one; a route whose provider went stays, to be explained */
+    if (!s.routes[verb]?.length) s.routes[verb] = [{ provider: next.id }];
   }
 }
 
@@ -111,12 +118,12 @@ export const providerSettings = () => readSettings();
 export async function localModelsChanged() {
   await local.refresh?.();
   const settings = await readSettings();
-  const before = JSON.stringify(settings.use);
+  const before = JSON.stringify([settings.use, settings.routes]);
   const next = structuredClone(settings);
   if (!providerKey(local, next)) for (const [verb, id] of Object.entries(next.use)) if (id === local.id) delete next.use[verb];
   for (const [verb, id] of Object.entries(next.use)) if (id === local.id && !local.verbs.includes(/** @type {Verb} */ (verb))) delete next.use[verb];
   fill(next);
-  if (JSON.stringify(next.use) !== before) await changeSettings((s) => { s.use = next.use; });
+  if (JSON.stringify([next.use, next.routes]) !== before) await changeSettings((s) => { s.use = next.use; s.routes = next.routes; });
 }
 
 /**
@@ -324,6 +331,9 @@ export async function providersRoute(req, res, parts, { openBrowser }) {
     const named = model == null || model === '' ? null : models.find((m) => m.id === model);
     if (model != null && model !== '' && !named) throw new HttpError(400, `${id ?? 'no provider'} has no model ${String(model)} for ${kind}`);
     await changeSettings((s) => {
+      /* the route (v2) and the v1 fields say the same thing; a kind with no choice has no candidate */
+      if (id === null) delete s.routes[kind];
+      else s.routes[kind] = [{ provider: id, ...(named && named !== models[0] ? { model: named.id } : {}) }];
       if (id === null) delete s.use[kind]; else s.use[kind] = id;
       if (named && named !== models[0]) s.model[kind] = named.id; else delete s.model[kind];
     });
