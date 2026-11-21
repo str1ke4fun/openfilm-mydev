@@ -42,6 +42,8 @@ import { detectAgentInstallation } from './agent-installation.mjs';
 import { catalogFile, loadCatalog } from './harness-catalog.mjs';
 import { createHarnessRuntime, registerHarnessIpc } from './harness-ipc.mjs';
 import { harnessKeys } from './harness-keys.mjs';
+import { createModelPlatform } from './model-platform.mjs';
+import { registerModelPlatformIpc } from './model-platform-ipc.mjs';
 import { createSetup, registerSetupIpc } from './setup-ipc.mjs';
 import { agentUsage, forgetAgentUsage } from './agent-usage.mjs';
 import { installOpenfilmCommand } from './openfilm-command.mjs';
@@ -841,9 +843,10 @@ async function start() {
   } catch (e) {
     log(`provider catalog: ${e instanceof Error ? e.message : String(e)}\n`);
   }
+  const harnessKeyStore = harnessKeys({ file: join(DATA, 'harness-keys.json'), seal, unseal });
   const harness = createHarnessRuntime({
     dataDir: DATA,
-    keys: harnessKeys({ file: join(DATA, 'harness-keys.json'), seal, unseal }),
+    keys: harnessKeyStore,
     catalog: providerCatalog,
     /* DSH's own credential refs, names only: the app never reads or logs a value */
     dshRefs: dshCredentialRefs(),
@@ -861,6 +864,26 @@ async function start() {
     onSaved: () => localAgents?.closeAgent?.('deepseek'),
   });
   registerHarnessIpc(ipcMain, { harness, trusted: fromPage });
+  /* one platform over Claude Code, Codex and DSH: their current configs, the providers CC-switch already has, keys
+     sealed by this app, and a switch that writes the harness's own file with a backup */
+  const modelPlatform = createModelPlatform({
+    dataDir: DATA,
+    home: homedir(),
+    seal: (key) => seal(key).toString('base64'),
+    unseal: (value) => { try { return unseal(Buffer.from(value, 'base64')); } catch { return null; } },
+    harnessKeys: harnessKeyStore,
+    dshRefs: dshCredentialRefs,
+    overlayPath: join(DATA, 'harness', 'dsh-acp.patch.yml'),
+    applyDsh: async (profile) => harness.save({
+      providers: (profile.providers ?? []).map((provider) => ({
+        id: provider.id, displayName: provider.name, api: provider.api, baseURL: provider.baseURL,
+        apiKeyEnv: provider.apiKeyEnv, models: (provider.models ?? []).map((id) => ({ id })),
+      })),
+      defaultModel: profile.defaultModel,
+      acpModel: profile.acpModel ?? profile.defaultModel,
+    }),
+  });
+  registerModelPlatformIpc(ipcMain, { models: modelPlatform, trusted: fromPage });
   /* the first-run panel: each agent's own state, independent of the others; dismissals and the default agent are kept
      in readiness.json, so they survive a restart (unlike the chat's in-memory lastAgent) */
   const setup = createSetup({

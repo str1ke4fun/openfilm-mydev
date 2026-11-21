@@ -64,6 +64,41 @@ export interface HarnessProfile {
   keyStatus?: Record<string, string>;
 }
 
+/** A provider profile in the model platform: the page sees its key source and last four, never the key. */
+export interface ModelProfileView {
+  id: string;
+  harness: 'claude' | 'codex' | 'deepseek';
+  name: string;
+  api: string;
+  baseURL: string;
+  models: string[];
+  defaultModel: string | null;
+  providerId?: string | null;
+  source: string;
+  notes?: string;
+  websiteUrl?: string;
+  keyStatus: 'openfilm' | 'config' | 'env' | 'dsh' | 'missing' | string;
+  last4: string | null;
+  isCurrent: boolean;
+  /* DSH: the providers of this DSH profile, and the default model object */
+  providers?: Array<{ id: string; name: string; api: string; baseURL: string; apiKeyEnv?: string; models: string[]; keyStatus: string; last4: string | null; defaultModel?: unknown }>;
+  path?: string;
+  acpModel?: unknown;
+}
+
+export interface ModelHarnessView {
+  id: 'claude' | 'codex' | 'deepseek';
+  label: string;
+  activeId: string | null;
+  profiles: ModelProfileView[];
+}
+
+export interface ModelList {
+  version: number;
+  harnesses: ModelHarnessView[];
+  imported?: { ccSwitch: boolean };
+}
+
 export interface LocalAgentState {  setupRequired?: 'code-tab' | null;
   id: LocalAgentId;
   label: string;
@@ -230,6 +265,17 @@ export interface DesktopBridge {
     check(): Promise<unknown>;
     dismiss(id: string): Promise<unknown>;
     setDefaultAgent(id: string | null): Promise<unknown>;
+  };
+  /** The model platform (apps/desktop/src/model-platform-ipc.mjs): Claude Code, Codex and DSH. */
+  models?: {
+    list(): Promise<ModelList>;
+    switch(harness: string, id: string): Promise<{ ok: boolean; list?: ModelList; code?: string; error?: string; backup?: string | null }>;
+    useDsh(profileId: string, providerId: string, model: string): Promise<{ ok: boolean; list?: ModelList; code?: string; error?: string }>;
+    save(profile: Record<string, unknown>): Promise<{ ok: boolean; list?: ModelList; profile?: ModelProfileView; code?: string; error?: string }>;
+    remove(harness: string, id: string): Promise<{ ok: boolean; list?: ModelList; code?: string; error?: string }>;
+    setKey(harness: string, id: string, key: string): Promise<{ ok: boolean; list?: ModelList; code?: string; error?: string }>;
+    probe(harness: string, id: string): Promise<{ ok: boolean; status?: number; latencyMs?: number; code?: string; error?: string }>;
+    import(source: 'cc-switch' | 'current', harness?: string): Promise<{ ok: boolean; count?: number; profile?: ModelProfileView; code?: string; error?: string }>;
   };
   /** Studio's language, whenever it changes (its <html lang>). */
   onLanguage?(listener: (language: string) => void): () => void;

@@ -11,7 +11,7 @@ import { LibraryBig, PlugZap, Shapes } from 'lucide-react';
 import { useT } from '@/i18n';
 import { app } from '../app-bridge';
 import { openProvidersDialog } from '../lib/providers-dialog';
-import { HarnessProvidersHost } from './HarnessProvidersHost';
+import { ModelPlatformHost } from './ModelPlatformHost';
 
 export function ProjectStarters() {
   const t = useT();
@@ -20,7 +20,7 @@ export function ProjectStarters() {
     ...(app.showExamples ? [{ id: 'community', icon: <Shapes size={14} strokeWidth={1.75} aria-hidden />, name: t('starter.communityName'), note: t('starter.communityNote'), open: () => app.showExamples?.({ kind: 'plugins' }) }] : []),
     { id: 'library', icon: <LibraryBig size={14} strokeWidth={1.75} aria-hidden />, name: t('starter.libraryName'), note: t('starter.libraryNote'), open: () => app.setAssetsOpen(true) },
     /* the model service an agent uses: always here, whether or not an agent is already connected */
-    { id: 'services', icon: <PlugZap size={14} strokeWidth={1.75} aria-hidden />, name: t('starter.modelServices'), note: t('starter.modelServicesNote'), open: openProvidersDialog },
+    { id: 'services', icon: <PlugZap size={14} strokeWidth={1.75} aria-hidden />, name: t('starter.modelServices'), note: t('starter.modelServicesNote'), open: () => openProvidersDialog() },
   ];
   return (
     <div className="mx-auto flex w-full max-w-[360px] flex-col items-center py-2 text-center" data-project-starters="">
@@ -36,7 +36,7 @@ export function ProjectStarters() {
           </button>
         ))}
       </div>
-      <HarnessProvidersHost />
+      <ModelPlatformHost />
     </div>
   );
 }

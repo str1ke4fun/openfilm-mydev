@@ -93,6 +93,17 @@ contextBridge.exposeInMainWorld('openfilmNative', {
     dismiss: (id) => ipcRenderer.invoke('desktop:setup:dismiss', { id }),
     setDefaultAgent: (id) => ipcRenderer.invoke('desktop:setup:default-agent', { id }),
   },
+  /* the model platform (model-platform-ipc.mjs): Claude Code, Codex and DSH in one list; keys stay in the app */
+  models: {
+    list: () => ipcRenderer.invoke('desktop:models:list'),
+    switch: (harness, id) => ipcRenderer.invoke('desktop:models:switch', { harness, id }),
+    useDsh: (profileId, providerId, model) => ipcRenderer.invoke('desktop:models:use-dsh', { profileId, providerId, model }),
+    save: (profile) => ipcRenderer.invoke('desktop:models:save', { profile }),
+    remove: (harness, id) => ipcRenderer.invoke('desktop:models:delete', { harness, id }),
+    setKey: (harness, id, key) => ipcRenderer.invoke('desktop:models:set-key', { harness, id, key }),
+    probe: (harness, id) => ipcRenderer.invoke('desktop:models:probe', { harness, id }),
+    import: (source, harness) => ipcRenderer.invoke('desktop:models:import', { source, harness }),
+  },
   /* the connectors: signed in here once for every agent (connectors.mjs) */
   connectors: {
     list: () => ipcRenderer.invoke('desktop:connectors:list'),
