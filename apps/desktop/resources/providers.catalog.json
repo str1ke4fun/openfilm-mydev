@@ -3,7 +3,7 @@
   "providers": [
     {
       "id": "company-fatfish",
-      "label": "公司肥鱼",
+      "label": "Company Fatfish",
       "harness": ["deepseek"],
       "match": { "providerId": "fatfish-co" },
       "api": "openai-responses",
@@ -20,7 +20,7 @@
       ],
       "defaultModel": "deepseek-v4-1-flash-261017",
       "auth": "prompt",
-      "keyLabel": "公司肥鱼 API Key",
+      "keyLabel": "Company Fatfish API Key",
       "default": true
     }
   ]

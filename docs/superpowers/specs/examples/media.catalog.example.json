@@ -2,7 +2,7 @@
   "version": 1,
   "providers": {
     "media-primary": {
-      "name": "主媒体网关（OpenAI 兼容）",
+      "name": "Main media gateway (OpenAI-compatible)",
       "api": "openai-media",
       "baseURL": "https://media.example.com/v1",
       "apiKeyEnv": "MEDIA_PRIMARY_API_KEY",
@@ -45,7 +45,7 @@
           },
           "cost": {
             "kind": "metered",
-            "note": "按网关结算"
+            "note": "Billed by the gateway"
           },
           "privacy": "cloud",
           "quality": "standard",
@@ -78,7 +78,7 @@
           },
           "cost": {
             "kind": "metered",
-            "note": "按网关结算"
+            "note": "Billed by the gateway"
           },
           "privacy": "cloud",
           "quality": "standard",
@@ -89,7 +89,7 @@
       "billingUrl": "https://media.example.com/billing"
     },
     "media-voice": {
-      "name": "语音网关（自有 JSON 协议）",
+      "name": "Speech gateway (media-json protocol)",
       "api": "media-json",
       "baseURL": "https://voice.example.com",
       "apiKeyEnv": "MEDIA_VOICE_API_KEY",
@@ -124,7 +124,7 @@
           },
           "cost": {
             "kind": "metered",
-            "note": "按网关结算"
+            "note": "Billed by the gateway"
           },
           "privacy": "cloud",
           "quality": "premium",
@@ -177,7 +177,7 @@
           },
           "cost": {
             "kind": "metered",
-            "note": "按 fal.ai 账户计费"
+            "note": "Billed to the fal.ai account"
           },
           "privacy": "cloud",
           "quality": "premium",
@@ -229,7 +229,7 @@
           },
           "cost": {
             "kind": "metered",
-            "note": "按 fal.ai 账户计费；视频较贵，运行前确认"
+            "note": "Billed to the fal.ai account; video is expensive, confirm before running"
           },
           "privacy": "cloud",
           "quality": "premium",
@@ -240,7 +240,7 @@
       "billingUrl": "https://fal.ai/dashboard/billing"
     },
     "local": {
-      "name": "本地服务",
+      "name": "Local service",
       "api": "local",
       "baseURL": "http://127.0.0.1:8188",
       "enabled": true,

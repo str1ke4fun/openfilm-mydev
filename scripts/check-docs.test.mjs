@@ -6,24 +6,24 @@ import path from 'node:path';
 
 import { checkDocs, docsIndex } from './check-docs.mjs';
 
-const INDEX = `# 文档索引
+const INDEX = `# Docs index
 
-| ID | 文档 | 类型 | 状态 | 关联 |
+| ID | Doc | Type | Status | Links |
 | --- | --- | --- | --- | --- |
-| SPEC-001 | [A](specs/2026-11-20-a-design.zh-CN.md) | spec | 草案 | R-001 |
+| SPEC-001 | [A](specs/2026-11-20-a-design.zh-CN.md) | spec | draft | R-001 |
 `;
 
 const SPEC = `---
 id: SPEC-001
 type: spec
-status: 草案
+status: draft
 date: 2026-11-20
 related: [R-001]
 ---
 
 # A
 
-[项目约定](../../../CLAUDE.md)
+[Project conventions](../../../CLAUDE.md)
 
 [external](https://example.com/nope)
 
@@ -72,7 +72,7 @@ test('docsIndex returns the registry rows', async (t) => {
       id: 'SPEC-001',
       path: 'docs/superpowers/specs/2026-11-20-a-design.zh-CN.md',
       type: 'spec',
-      status: '草案',
+      status: 'draft',
       links: ['docs/superpowers/specs/2026-11-20-a-design.zh-CN.md'],
     },
   ]);
@@ -97,7 +97,7 @@ test('broken relative link fails', async (t) => {
 test('duplicate document IDs fail', async (t) => {
   const root = await fixture({
     'CLAUDE.md': '# claude\n',
-    'docs/superpowers/README.zh-CN.md': `${INDEX}| SPEC-001 | [B](specs/2026-11-20-b-design.zh-CN.md) | spec | 草案 | R-001 |\n`,
+    'docs/superpowers/README.zh-CN.md': `${INDEX}| SPEC-001 | [B](specs/2026-11-20-b-design.zh-CN.md) | spec | draft | R-001 |\n`,
     'docs/superpowers/specs/2026-11-20-a-design.zh-CN.md': SPEC,
     'docs/superpowers/specs/2026-11-20-b-design.zh-CN.md': SPEC,
   });
