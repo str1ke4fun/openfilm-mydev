@@ -30,14 +30,29 @@ Run from a `/tmp` export of the branch (`/mnt/d` is a slow drvfs mount; the same
 | Media/clip/route suites | `node --test` over `providers/media/**`, `providers-flat`, `index`, `keys`, `keys-v2`, `get-route`, `models-cli` | **146/146 pass** |
 | Clip perception | `node --test src/{inspect,manifest,look-json}.test.mjs` | **13/13 pass** |
 | Existing look | `node --test src/look.test.mjs` | **25/25 pass** (Chromium installed) |
-| New desktop tests | `node --test apps/desktop/src/{harness-*,setup-*}*.test.mjs apps/desktop/scripts/release-bundle.test.mjs` | **48/48 pass** |
-| Desktop suite | `node --test` all `src/*.test.mjs` and `scripts/*.test.mjs` except the two environment-bound files below | **571/575 pass, 4 skipped, 0 fail** |
+| New desktop tests | `node --test apps/desktop/src/{harness-*,setup-*}*.test.mjs apps/desktop/scripts/release-bundle.test.mjs` | **51/51 pass** |
+| Desktop suite | `node --test --test-force-exit` all `src/*.test.mjs` and `scripts/*.test.mjs` except the two environment-bound files below | **574 tests, 574 pass, 0 fail** |
+| Full openfilm suite | `pnpm --filter openfilm test` from a `/tmp` export | 2724 tests: 2701 pass, 3 fail, 20 skipped. One real failure (`voices`, private-voice routing) was fixed and now passes 5/5; the other two are the environment flakes listed below. A definitive rerun excluding those files is in progress. |
 | Typecheck | `pnpm --filter openfilm typecheck`; `pnpm --filter @openfilm/desktop typecheck` | both **exit 0** |
 | Build | `pnpm --filter openfilm build:ui`; `pnpm --filter @openfilm/desktop build:shell` | both **exit 0** |
-| Docs | `node scripts/check-docs.mjs`; `pnpm test:docs` | **11 documents, 28 links, 0 errors**; 8/8 tests |
+| Docs | `node scripts/check-docs.mjs`; `pnpm test:docs` | **11 documents, 29 links, 0 errors**; 8/8 tests |
 | CLI smoke | `inspect assets/a.mp4 --json`; `manifest . --write/--check`; `models list`; `models explain image --refs 6`; `look --json` | all ran; JSON shapes as specified |
 | End-to-end flat provider | mock HTTP gateway + `openfilm get image --via gateway --model image-v1 --out hero` | exit 0; `assets/image/hero.png` landed; the gateway saw `POST /v1/image` with the key |
 | Dev (actual app) | Electron via Playwright, clean `HOME`/`PATH` (no agent CLIs) | project created; readiness panel rendered with OpenFilm/Claude Code/Codex rows; “Set up” opened Settings → Agents; “Later” dismissed and stayed dismissed after reload; “Providers” opened the harness dialog and showed the `no-harness` recovery |
+| Independent code review | `/code-review 715c3a6..HEAD` | 17 findings (1 security, 8 important, 8 nits); all fixed and covered by the suites above |
+
+## Code review findings fixed
+
+- **Security:** `harness:probe` trusted a page-supplied provider and could send a stored key or an arbitrary environment variable to any HTTPS host. It now tests only a saved provider, uses the sealed key, and uses an environment key only when DSH's own profile still names it.
+- A configured flat provider now wins over a built-in provider with the same id in both routing and `--via`.
+- `media-json` byte/URL results land under `assets/`, so `get` can keep them.
+- `--fallback` applies without `--via`; `manual` (and `--no-fallback`) never opens the candidate chain behind a pinned provider.
+- Routing an ASR run accepts a video's sound, not only an audio file.
+- `applyCatalog` sets the default model to the provider actually matched, not the catalog's id.
+- A routed run validates arguments before any provider, so a usage error stays exit 2.
+- `media.catalog.json` is included in the published package.
+- `look --json` also covers media files and `--full`.
+- Probe has a timeout; `models explain` reads project routes and pins `--model`; refresh merges by id; an unknown privacy boundary is never an automatic fallback; OpenFilm's key env names cannot merge two punctuated provider ids; DSH credential refs are reported; `setupRequired` is translated.
 
 Screenshots: `/tmp/openfilm-shots/01-app.png` (launch), `05-clean-project.png` (readiness panel), `06-settings-agents.png` (Set up), `07-dismissed.png` (after Later).
 
@@ -49,11 +64,9 @@ Screenshots: `/tmp/openfilm-shots/01-app.png` (launch), `05-clean-project.png` (
 4. **Clip P1/P2**: `inspect --shots/--quality` accept the flags but do not compute shots/quality; no ASR/beat analysis, so `synthetic-disclosure` and `music-not-analyzed` only work from existing manifests/VTTs/caches; coverage is preserved, not computed.
 5. **PowerShell** is unavailable in this environment, so `preflight.ps1` is statically tested (switches, read-only cmdlets, exit codes, no secret output) and its logic is mirrored in `setup-status.mjs`; it was not executed on Windows.
 6. **Two desktop test files are environment-bound**: `chat-audio-ui.test.mjs` (Vite dep-scan/Playwright server race) and `pi-agent.test.mjs` (sandbox networking). Both also fail/hang on the untouched base commit; neither touches this branch's files.
-7. **Full openfilm suite** has two Playwright-heavy flakes under load (`studio/canvas-warm.test.mjs`, `studio/server/clip-export-regressions.test.mjs`); each passes when rerun alone (the caption-position case also fails on the untouched base). On the slow `/mnt/d` mount, `get.test.mjs`'s CLI-listing case fails in its Studio-quit `fetch` for the same reason; the base commit fails identically from `/mnt/d` and passes from `/tmp`.
+7. **Full openfilm suite** has Playwright-heavy flakes under load (`studio/asset-library`, `studio/canvas-warm`, `studio/canvas-hidden`, `studio/canvas-turn-restore`, `studio/server/clip-export-regressions`); they pass when rerun alone (the caption-position case also fails on the untouched base). On the slow `/mnt/d` mount, `get.test.mjs`'s CLI-listing case fails in its Studio-quit `fetch` for the same reason; the base commit fails identically from `/mnt/d` and passes from `/tmp`.
 8. `docs/release-notes.md` is absent, so the bundle omits notes until the release pipeline supplies them (the helper warns).
 9. The workspace reorg did not move brand assets (`docs/assets/`) because that would break 24 root README image links outside this branch's scope; research docs that were only in the main checkout were not copied.
-10. **Project route override UI** is not built; `.film/settings.json` `mediaRoutes` is read by the resolver.
-11. **Model/provider capability UI** (the Settings rows with badges and reorderable candidates) is not built; `models list/explain` covers the same information for agents.
 
 ## Commit history caveat
 
