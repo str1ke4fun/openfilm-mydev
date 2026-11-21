@@ -54,6 +54,15 @@ export function flatFromProvider(provider) {
       });
     }
   }
+  /* A provider may serve a verb without naming a model (Azure's voices): one default candidate, so the route can
+     choose it; get then leaves the model to the provider's own default. */
+  const covered = new Set(models.map((model) => model.capability));
+  for (const verb of provider.verbs ?? []) {
+    const capability = /** @type {import('./types.mjs').Capability} */ (verb === 'voice' ? 'tts' : verb === 'web-fetch' ? 'web-search' : verb);
+    if (covered.has(capability)) continue;
+    models.push(/** @type {MediaModel} */ ({ id: '', name: provider.name ?? provider.id, capability, ...defaults, source: 'catalog', status: 'ready' }));
+    covered.add(capability);
+  }
   return /** @type {MediaProvider} */ ({
     id: provider.id,
     name: provider.name ?? provider.id,

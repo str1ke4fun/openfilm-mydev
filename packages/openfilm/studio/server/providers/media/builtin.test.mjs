@@ -37,3 +37,10 @@ test('a dialogue model keeps the flag the old TTS path reads, and the flat list 
 test('many providers keep their order', () => {
   assert.deepEqual(flatFromProviders([openai, local]).map((p) => p.id), ['openai', 'local']);
 });
+
+test('a provider that serves a verb without naming a model gets one default candidate', () => {
+  const flat = flatFromProvider({ id: 'azure', name: 'Azure', verbs: ['voice', 'tts'], models: {} });
+  assert.deepEqual(flat.models.map((m) => m.capability), ['tts']);
+  assert.equal(flat.models[0].id, '');
+  assert.equal(flat.models[0].cost.kind, 'metered');
+});

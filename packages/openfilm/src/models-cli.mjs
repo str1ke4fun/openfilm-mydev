@@ -37,7 +37,7 @@ async function listCommand(opts) {
       models: (provider.models ?? [])
         .filter((model) => !capability || model.capability === capability)
         .map((model) => ({
-          id: model.id,
+          id: model.id || '(provider default)',
           name: model.name ?? model.id,
           capability: model.capability,
           cost: model.cost?.kind ?? 'unknown',

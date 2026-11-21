@@ -506,7 +506,7 @@ export async function runGet(root, verb, given, options = {}) {
     plan,
     ctx: { yes: options.yes === true },
     run: ({ candidate, model: candidateModel, ctx, index }) => runGetOnce(root, verb, given, {
-      ...options, via: candidate.provider, model: candidateModel?.id ?? candidate.model, noRoute: true, onCheckpoint: ctx.checkpoint,
+      ...options, via: candidate.provider, model: candidateModel?.id || undefined, noRoute: true, onCheckpoint: ctx.checkpoint,
       /* a fallback is not what the person approved: a paid candidate asks again (contract §9.1) */
       yes: index === 0 ? options.yes === true : false,
       providerInstance: /** @type {any} */ (registry.runtime(candidate.provider)),
