@@ -112,8 +112,9 @@ export function HarnessProviders({ open, onClose }: { open: boolean; onClose: ()
     setBusy('apply'); setNote(null);
     const result = await bridge.harness.save({ applyCatalog: true }).catch((e) => ({ ok: false, error: e instanceof Error ? e.message : String(e), code: 'failed', overlayPath: undefined }));
     setBusy(null);
-    if (result.ok) { setNote(`${t('harness.saved')} ${result.overlayPath ?? ''}`.trim()); await load(); }
-    else setNote(result.code === 'conflict' ? t('harness.conflict') : result.error ?? t('harness.failed'));
+    /* it is applied: the dialog has done its job. A failure stays here with the reason and the next action. */
+    if (result.ok) { onClose(); return; }
+    setNote(result.code === 'conflict' ? t('harness.conflict') : result.error ?? t('harness.failed'));
   };
 
   if (!open) return null;
