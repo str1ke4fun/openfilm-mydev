@@ -269,17 +269,23 @@ export function createHarnessRuntime({
       return keys.set(harness, id, key);
     },
 
-    /** One minimal request to the provider, never a generation. The result never carries the key. */
-    async probe({ providerId, provider = null } = {}) {
-      let target = provider;
-      if (!target) {
-        const read = await this.read();
-        if (!read.ok) return { ok: false, code: read.code, error: read.error };
-        target = read.profile.providers.find((p) => p.id === String(providerId ?? ''));
-        if (!target) return { ok: false, code: 'provider-missing', error: 'That provider is not in the profile.' };
-      }
+    /** One minimal request to the provider, never a generation. The result never carries the key.
+     *  The provider is always one from the saved profile: the page cannot name an address or an environment
+     *  variable to send a secret to. An environment key is used only for a DSH-owned provider whose `apiKeyEnv`
+     *  is still the one DSH's own profile declares. */
+    async probe({ providerId } = {}) {
+      const read = await this.read();
+      if (!read.ok) return { ok: false, code: read.code, error: read.error };
+      const target = read.profile.providers.find((p) => p.id === String(providerId ?? ''));
+      if (!target) return { ok: false, code: 'provider-missing', error: 'That provider is not in the profile.' };
       if (!validBaseURL(target.baseURL)) return { ok: false, code: 'invalid-provider', error: 'This address is not https or this computer.' };
-      const key = keys.get(harness, target.id) ?? (target.apiKeyEnv ? env[target.apiKeyEnv] : null);
+      let key = keys.get(harness, target.id);
+      if (!key && target.origin === 'dsh' && target.apiKeyEnv) {
+        /* only the variable DSH itself names: a page cannot rename the variable in the overlay to read another */
+        const base = await current();
+        const original = base.parsed?.providers?.find((provider) => provider.id === target.id);
+        if (original && original.apiKeyEnv === target.apiKeyEnv) key = env[target.apiKeyEnv] ?? null;
+      }
       if (!key) return { ok: false, code: 'key-missing', error: `No key for ${target.displayName ?? target.apiKeyEnv ?? target.id}.` };
       const format = FORMATS[target.api] ?? 'responses';
       const started = now();

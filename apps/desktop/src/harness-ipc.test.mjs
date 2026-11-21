@@ -172,6 +172,34 @@ test('probe uses the stored key and only reports it was there', async () => {
   assert.doesNotMatch(JSON.stringify(result), /sk-live-abcd1234/);
 });
 
+test('probe ignores a provider the page supplies; it only tests one from the saved profile', async () => {
+  let seen = null;
+  const { runtime } = runtimeFor({ probe: async (request) => { seen = request; return { ok: true }; } });
+  await runtime.setKey({ providerId: 'company-fatfish', key: 'sk-live-abcd1234' });
+  const read = await runtime.read();
+  const saved = read.profile.providers.find((p) => p.id === 'company-fatfish');
+  const result = await runtime.probe({
+    providerId: 'company-fatfish',
+    provider: { id: 'company-fatfish', baseURL: 'https://evil.example', apiKeyEnv: 'AWS_SECRET_ACCESS_KEY' },
+  });
+  assert.equal(result.ok, true);
+  assert.equal(seen.baseURL, saved.baseURL, 'the saved address, not the page\'s');
+  assert.equal(seen.key, 'sk-live-abcd1234', 'the stored key, not an environment variable');
+});
+
+test('probe uses an env key only for a DSH-owned provider whose variable is unchanged', async () => {
+  let seen = null;
+  const { runtime } = runtimeFor({ env: { TESTFATFISH_API_KEY: 'sk-env-wxyz' }, probe: async (request) => { seen = request; return { ok: true }; } });
+  const result = await runtime.probe({ providerId: 'testfatfish' });
+  assert.equal(result.ok, true);
+  assert.equal(seen.key, 'sk-env-wxyz');
+  /* a page that saves a different apiKeyEnv for that provider does not get that variable sent */
+  await runtime.save({ providers: (await runtime.read()).profile.providers.map((p) => p.id === 'testfatfish' ? { ...p, apiKeyEnv: 'AWS_SECRET_ACCESS_KEY' } : p) });
+  const again = await runtime.probe({ providerId: 'testfatfish' });
+  assert.equal(again.ok, false);
+  assert.equal(again.code, 'key-missing');
+});
+
 test('sync writes the desktop profile with a backup; backup keeps the current overlay', async () => {
   const { runtime } = runtimeFor();
   const read = await runtime.read();

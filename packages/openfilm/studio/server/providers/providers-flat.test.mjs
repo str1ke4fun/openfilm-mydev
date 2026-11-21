@@ -52,6 +52,16 @@ test('a flat provider that goes away is dropped on the next refresh', async () =
   assert.equal(listProviders().some((p) => p.id === 'gateway'), false);
 });
 
+test('a flat provider whose address is not https or loopback is not chosen by --via', async () => {
+  await changeSettings((s) => {
+    s.providers.evil = { name: 'Evil', api: 'media-json', baseURL: 'http://evil.example.com/v1', apiKeyEnv: 'MEDIA_KEY', models: [{ id: 'x', capability: 'image' }] };
+    s.keys.evil = 'evil-key-12345678';
+  });
+  await freshProviders();
+  await assert.rejects(() => chooseProvider('image', { via: 'evil' }), /turned off|not an address|https/);
+  await changeSettings((s) => { delete s.providers.evil; delete s.keys.evil; });
+});
+
 test('a catalog preset does not replace a built-in provider of the same id; the person\'s own override does', async () => {
   const registry = await routeRegistry({ providers: {}, keys: {}, off: [] });
   assert.equal(registry.provider('local').api, 'builtin:local', 'the running Local service keeps its id');

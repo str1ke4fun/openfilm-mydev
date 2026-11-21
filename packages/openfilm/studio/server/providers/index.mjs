@@ -129,6 +129,11 @@ async function named(id, verb, settings, strict) {
   if (/** @type {{ unsupportedApi?: boolean, mediaProvider?: { api?: string } }} */ (provider).unsupportedApi) {
     return fail(`${provider.name} uses the "${/** @type {{ mediaProvider?: { api?: string } }} */ (provider).mediaProvider?.api}" protocol, which this OpenFilm has no adapter for (unsupported-api).`);
   }
+  /* a flat provider's address is checked when the registry is built: http off this computer, credentials, file: */
+  const media = /** @type {{ enabled?: boolean, invalidBaseURL?: string } | undefined} */ (/** @type {any} */ (provider).mediaProvider);
+  if (media?.enabled === false) {
+    return fail(`${provider.name} is turned off${media.invalidBaseURL ? `: ${media.invalidBaseURL}` : '.'}`);
+  }
   if (provider.ready && !provider.verbs.includes(verb)) {
     return fail(`No local model for ${verb} is installed and on: the person installs one in Studio (the OpenFilm logo at the top left opens Settings → Services → Local services).`);
   }
