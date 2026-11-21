@@ -488,8 +488,10 @@ export async function runGet(root, verb, given, options = {}) {
   const settings = await providerSettings();
   const kind = kindOf(verb);
   /* an explicit --via without --fallback pins a provider (its own path, exactly as before); a route matters when one
-     exists, and --fallback explicitly opens the rest of the chain behind a pinned provider */
-  const routed = !noRoute && !recoverOnly && (Boolean(fallback) || (!via && (settings.routes?.[kind]?.length ?? 0) > 0));
+     exists, and --fallback explicitly opens the rest of the chain behind a pinned provider. A private voice (`my:…`)
+     is bound to the service connection that made it: `runGetOnce` resolves that connection first, so it is not routed. */
+  const privateVoice = verb === 'tts' && typeof given.voice === 'string' && given.voice.startsWith('my:');
+  const routed = !noRoute && !recoverOnly && !privateVoice && (Boolean(fallback) || (!via && (settings.routes?.[kind]?.length ?? 0) > 0));
   if (!routed) return runGetOnce(root, verb, given, options);
 
   const { plan, registry } = await routePlanFor(verb, given, { settings, root, model, fallback, maxCost, privacy });
