@@ -59,7 +59,7 @@ Screenshots: `/tmp/openfilm-shots/01-app.png` (launch), `05-clean-project.png` (
 
 ## Known gaps / deferred (honest list)
 
-1. **Harness provider UI is in the chat, not Settings.** The readiness panel's “Providers” opens a dialog that reads DSH's effective providers, applies the built-in catalog to the OpenFilm overlay, tests a provider and stores a sealed key. Settings → Agents → DSH Providers itself is not added (the existing Settings still handles agent accounts); the backend, IPC and preload are all in place for it.
+1. **Harness provider UI is in the chat, not Settings.** The empty state has a persistent “Model services” chip (also in the readiness footer) that reads DSH's effective providers, applies the built-in catalog to the OpenFilm overlay, tests a provider and stores a sealed key. Settings → Agents → DSH Providers itself is not added (the existing Settings still handles agent accounts); the backend, IPC and preload are all in place for it.
 2. **Provider/model capability UI** (settings capability rows, reorderable candidates, model badges) is not built; the backend and `models list/explain` are.
 3. **Project route override** is read (`.film/settings.json` `mediaRoutes`) but there is no Settings control that writes it.
 4. **Clip P1/P2**: `inspect --shots/--quality` accept the flags but do not compute shots/quality; no ASR/beat analysis, so `synthetic-disclosure` and `music-not-analyzed` only work from existing manifests/VTTs/caches; coverage is preserved, not computed.
