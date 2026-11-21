@@ -40,6 +40,7 @@ import { detectAgentInstallation } from './agent-installation.mjs';
 import { catalogFile, loadCatalog } from './harness-catalog.mjs';
 import { createHarnessRuntime, registerHarnessIpc } from './harness-ipc.mjs';
 import { harnessKeys } from './harness-keys.mjs';
+import { createSetup, registerSetupIpc } from './setup-ipc.mjs';
 import { agentUsage, forgetAgentUsage } from './agent-usage.mjs';
 import { installOpenfilmCommand } from './openfilm-command.mjs';
 import { startUpdates } from './updates.mjs';
@@ -845,6 +846,27 @@ async function start() {
     onSaved: () => localAgents?.closeAgent?.('deepseek'),
   });
   registerHarnessIpc(ipcMain, { harness, trusted: fromPage });
+  /* the first-run panel: each agent's own state, independent of the others; dismissals and the default agent are kept
+     in readiness.json, so they survive a restart (unlike the chat's in-memory lastAgent) */
+  const setup = createSetup({
+    dataDir: DATA,
+    harnesses: ['deepseek', 'claude', 'codex'].map((id) => ({ id, label: AGENTS[id]?.label ?? id })),
+    detect: async (id) => {
+      const found = detectAgentInstallation(id);
+      if (!found.installed) return { found: false };
+      if (id !== 'deepseek') return { found: true, cli: found.cli, evidencePath: found.cli?.path ?? null };
+      const read = await harness.read();
+      if (!read.ok) {
+        return { found: true, versionOk: read.code !== 'no-harness', profileMissing: read.code === 'parse-failed' || read.code === 'dump-failed',
+          error: read.error, evidencePath: read.evidencePath ?? found.cli?.path ?? null };
+      }
+      const profile = read.profile;
+      return { found: true, versionOk: true, signedIn: true, profile, providers: profile.providers,
+        keySources: Object.fromEntries(profile.providers.map((provider) => [provider.id, provider.keyStatus])),
+        defaultModel: profile.defaultModel, evidencePath: profile.path };
+    },
+  });
+  registerSetupIpc(ipcMain, { setup, trusted: fromPage });
   localAgents = registerLocalAgentIpc(ipcMain, {
     trusted: fromPage,
     log,
