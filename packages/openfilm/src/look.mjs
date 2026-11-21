@@ -3,8 +3,10 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
+import { FILM_FILE, readFilmFile } from './film-doc.mjs';
 import { FrameError, launch, SOFTWARE_GL } from './host.mjs';
 import { LOUDNESS_SLACK, TRUE_PEAK } from './loudness.mjs';
+import { lookWarnings, readAssets, structuredLook } from './look-json.mjs';
 import { hasAlpha } from './seekable.mjs';
 import { blockDiff, checkSound, cutText, fileOf, ffmpeg, filmSound, fmt, hash, homeFor, locate, mix, open, outDir, parseTarget, SAME_LIMIT, shown, shuffled, spread, UsageError } from './shared.mjs';
 import { MOMENT_FRAMES, momentTimes, sheetTimes } from './samples.mjs';
@@ -25,13 +27,22 @@ const hasDecoder = (name) => {
 export async function look(args, opts = {}) {
   const { film: target, at, range, moments } = parseTarget(args);
   if (MEDIA.test(target)) return lookMedia(target, at, range, opts, moments);
+  /* --json of a project is the same look, drawn as it always is, with one JSON object as its only output line */
+  const isProject = (() => { try { return locate(target, opts.root).isFilm; } catch { return false; } })();
+  const json = Boolean(opts.json) && !opts.full && isProject;
   /* several times or ranges: one sheet of them all, drawn in one opening of the film */
   const several = moments.length > 1;
   if (opts.full) return lookRendered(target, at, range, opts);
   let s;
   /* `playable`: footage the browser does not decode (ProRes; HEVC without a chip for it) is looked at through a copy it plays */
   try { s = await open(target, { root: opts.root, offline: opts.offline, network: opts.network, transparent: true, launch: opts.launch, playable: true }); }
-  catch (e) { if (e instanceof FrameError) return { ok: false, lines: [`✗ ${e.message}`], files: [] }; throw e; }
+  catch (e) {
+    if (e instanceof FrameError) {
+      if (json) return jsonOnly({ ok: false, files: [] });
+      return { ok: false, lines: [`✗ ${e.message}`], files: [] };
+    }
+    throw e;
+  }
   const { film, browser } = s;
   const m = film.meta;
   /* a page without a duration has no end: it is looked at by a range or at a time */
@@ -229,14 +240,32 @@ export async function look(args, opts = {}) {
     return bad.length === 0;
   }
 
-  function finish() {
+  async function finish() {
     for (const p of film.problems) errors.push(`${p.kind === 'request' ? 'request' : 'page'}: ${p.message}`);
     const n = m.sounds.length;
     const head = `film  ${m.width}×${m.height} · ${m.duration != null ? fmt(m.duration) : 'no duration'} · ${n} sound${n === 1 ? '' : 's'}`;
+    if (json) {
+      const { doc } = (() => {
+        try { return readFilmFile(readFileSync(join(s.dir, FILM_FILE), 'utf8')); }
+        catch { return { doc: null }; }
+      })();
+      const found = doc ? await lookWarnings({ project: s.root, film: s.entry, doc, assets: readAssets(s.root) }) : { clips: [], warnings: [], duration: null };
+      return jsonOnly({
+        ok: errors.length === 0,
+        duration: Number.isFinite(m.duration) ? m.duration : found.duration,
+        clips: found.clips, mix: s.mixLoudness ?? null, warnings: found.warnings, files,
+      });
+    }
     const lines = [head, ...sounds, ...errors.map((e) => `✗ ${e}`), ...warnings.map((w) => `! ${w}`),
       ...(errors.length ? [] : passed.map((p) => `✓ ${p}`)), ...files.map((f) => `→ ${rel(f)}`)];
     return { ok: errors.length === 0, lines, files };
   }
+}
+
+/** The `--json` answer: one line, the value, and the pictures look wrote (paths a caller may keep). */
+function jsonOnly(value) {
+  const composed = structuredLook(value);
+  return { ok: composed.ok, lines: [JSON.stringify(composed)], files: value.files ?? [] };
 }
 
 /** The film's sounds in the order they start, each with where it ends on the film. */

@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "providers": [
+    {
+      "id": "company-fatfish",
+      "label": "公司肥鱼",
+      "harness": ["deepseek"],
+      "match": { "providerId": "fatfish-co" },
+      "api": "openai-responses",
+      "baseURL": "https://ark.cn-beijing.volces.com/api/v3",
+      "apiKeyEnv": "FATFISH_CO_API_KEY",
+      "models": [
+        {
+          "id": "deepseek-v4-1-flash-261017",
+          "name": "deepseek-v4-1-flash",
+          "contextWindow": 1048576,
+          "maxTokens": 393216,
+          "input": ["text", "image"]
+        }
+      ],
+      "defaultModel": "deepseek-v4-1-flash-261017",
+      "auth": "prompt",
+      "keyLabel": "公司肥鱼 API Key",
+      "default": true
+    }
+  ]
+}

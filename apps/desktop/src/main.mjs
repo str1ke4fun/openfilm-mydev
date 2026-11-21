@@ -10,9 +10,11 @@
  * ffmpeg, updates (preload.cjs). The window opens straight into the last project.
  */
 import { BaseWindow, Menu, Notification, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, safeStorage, screen, shell } from 'electron';
+import { execFile } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { FLAVOR, IDENTITY, PRODUCT_NAME } from './flavor.mjs';
 import { folderDialogOptions, programDialogOptions } from './folder-dialog.mjs';
 import { childEnvironment, lastPathSource, loginShellEnvironment } from './environment.mjs';
@@ -34,6 +36,10 @@ import { createOpenFilmAgent } from './openfilm-agent.mjs';
 import { createAgentCatalogs } from './agent-catalogs.mjs';
 import { createAgentUpdates } from './agent-updates.mjs';
 import { AGENTS, checkAgentProgram, closeEverySession, diagnoseAgent, forgetAgentStatus, listAgents, localAgent, openAgentInstaller, openAgentUpdate, openAgentSignIn, setChosenPaths, signOutAgent } from './agents.mjs';
+import { detectAgentInstallation } from './agent-installation.mjs';
+import { catalogFile, loadCatalog } from './harness-catalog.mjs';
+import { createHarnessRuntime, registerHarnessIpc } from './harness-ipc.mjs';
+import { harnessKeys } from './harness-keys.mjs';
 import { agentUsage, forgetAgentUsage } from './agent-usage.mjs';
 import { installOpenfilmCommand } from './openfilm-command.mjs';
 import { startUpdates } from './updates.mjs';
@@ -808,9 +814,41 @@ async function start() {
     },
   });
   app.on('will-quit', () => { void connectors.close(); });
+  /* the harnesses' providers: DSH's effective config read with `--dump-config`, an OpenFilm overlay written for
+     `--patch`, and the keys sealed with the system's keychain. The catalog is read beside the app when installed (it
+     can be replaced without rebuilding app.asar) and from the sources in development. */
+  const runFile = promisify(execFile);
+  let providerCatalog = null;
+  try {
+    providerCatalog = loadCatalog(catalogFile({
+      resourcesPath: app.isPackaged ? process.resourcesPath : null,
+      devPath: here('../resources/providers.catalog.json'),
+    }));
+  } catch (e) {
+    log(`provider catalog: ${e instanceof Error ? e.message : String(e)}\n`);
+  }
+  const harness = createHarnessRuntime({
+    dataDir: DATA,
+    keys: harnessKeys({ file: join(DATA, 'harness-keys.json'), seal, unseal }),
+    catalog: providerCatalog,
+    detect: async () => {
+      const found = detectAgentInstallation('deepseek');
+      return { installed: found.installed, cli: found.cli, source: found.source ?? null };
+    },
+    dump: async ({ cli, profile }) => {
+      const { stdout } = await runFile(cli?.path ?? 'dsh', ['--profile', profile, '--dump-config'],
+        { timeout: 10_000, windowsHide: true, maxBuffer: 8 * 1024 * 1024, shell: windows });
+      return stdout;
+    },
+    log: (line) => log(`${line}\n`),
+    /* a running session still has the old overlay: it is closed, and the next one starts with the saved one */
+    onSaved: () => localAgents?.closeAgent?.('deepseek'),
+  });
+  registerHarnessIpc(ipcMain, { harness, trusted: fromPage });
   localAgents = registerLocalAgentIpc(ipcMain, {
     trusted: fromPage,
     log,
+    launchHarness: (id) => harness.launch(id),
     /* Studio refuses to delete a project an agent is working in */
     onWorking: tellWorking,
     /* a tab says when its agent waits for the person's answer */

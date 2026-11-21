@@ -1227,8 +1227,11 @@ export class AgentSession {
   /**
    * `harness` (for 'byok'): agent-roster.mjs's `harness(id)`, Pi's folder, the person's models (each its own service)
    * and the one it starts on.
+   * `args`: extra arguments for the person's own program (a DSH `--patch` overlay, harness-ipc.mjs), appended after
+   * the agent's own; `extraEnv`: variables the app adds for this launch (a harness provider's key), never the app's
+   * own environment. Both absent: the agent starts exactly as it always did.
    * @param {{ agent: string, cwd: string, resume?: string | null, binDir?: string | null, fallbackDir?: string | null,
-   *           harness?: any,
+   *           harness?: any, args?: string[], extraEnv?: Record<string, string>,
    *           env?: Record<string, string>, logDir?: string | null,
    *           skills?: { dataDir: string, mine?: string, allowed?: string[], mcpAllowed?: string[] } | null,
    *           onUpdate?: (update: any) => void, onPermission?: (params: any) => Promise<string | null>,
@@ -1332,7 +1335,7 @@ export class AgentSession {
     this.logging = this.opts.logDir && cli && !this.spec.adapter
       ? await logSwitches(this.opts.agent, { base: this.opts.logDir, shell, cwd: this.opts.cwd }).catch(() => null) : null;
     /* an agent that speaks ACP itself: its own program, started as the registry starts it */
-    const native = cli && !this.spec.adapter ? starting(cli.path, [...this.spec.args, ...(this.logging?.args ?? []), ...(skills?.args ?? [])]) : null;
+    const native = cli && !this.spec.adapter ? starting(cli.path, [...this.spec.args, ...(this.opts.args ?? []), ...(this.logging?.args ?? []), ...(skills?.args ?? [])]) : null;
     /* what a failure names: the agent's program and its own words, as the person would run it (not our logging or skills) */
     this.command = native ? [cli.path, ...this.spec.args] : null;
     /* OPENFILM_AGENT stays as the chat set it (`app:<conversation>`: where the CLI says the agent is, and whom Studio
@@ -1340,6 +1343,7 @@ export class AgentSession {
     const extra = { ...agentDefaults(this.opts.agent, shell), ...this.opts.env, ...(native ? native.env : node.env), ...(cli && this.spec.env ? this.spec.env(cli.path) : {}), ...own, ...skills?.env, ...this.logging?.env,
       OPENFILM_AGENT_NAME: this.spec.label,
       ...(this.opts.binDir ? { OPENFILM_RUN: run ?? 'openfilm' } : {}),
+      ...(this.opts.extraEnv ?? {}),
       ...(() => { const file = this.opts.binDir && this.spec.adapter === AGENTS.claude.adapter ? claudeEnvFile(this.opts.binDir, shell.CLAUDE_ENV_FILE) : null; return file ? { CLAUDE_ENV_FILE: file } : {}; })() };
     /* OpenCode's inline configuration carries both its skills and, in Developer mode, its logging */
     if (skills?.env?.OPENCODE_CONFIG_CONTENT && this.logging?.env?.OPENCODE_CONFIG_CONTENT) {
