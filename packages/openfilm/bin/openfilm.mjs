@@ -86,7 +86,8 @@ openfilm skill remove <name>
   --full          watch every frame of the rendered film (what render wrote beside film.html), or of a video
                   given: white flashes, frames unlike those on both sides, still pictures (6 s or more) and
                   black, each with its time
-  --loudness=<n>  say how far the mix is from n LUFS and -1 dBTP, the target render --loudness brings it to`,
+  --loudness=<n>  say how far the mix is from n LUFS and -1 dBTP, the target render --loudness brings it to
+  --json          one JSON object instead of the human lines (ok, duration, clips, mix, warnings, files)`,
   render: `openfilm render [a-b]
 
   Render the project around the current folder to video.
@@ -171,7 +172,7 @@ if (ofPlugin != null) {
       options: {
         count: { type: 'string' }, full: { type: 'boolean' }, out: { type: 'string', short: 'o' }, '4k': { type: 'boolean' }, scale: { type: 'string' },
         blur: { type: 'boolean' }, samples: { type: 'string' }, shutter: { type: 'string' }, alpha: { type: 'boolean' }, subtitles: { type: 'boolean' },
-        fps: { type: 'string' }, workers: { type: 'string' }, loudness: { type: 'string' }, help: { type: 'boolean', short: 'h' },
+        fps: { type: 'string' }, workers: { type: 'string' }, loudness: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
       },
     });
   } catch (e) {
@@ -185,8 +186,7 @@ if (ofPlugin != null) {
   if (o.help && COMMAND_HELP[cmd]) { console.log(named(COMMAND_HELP[cmd])); process.exit(0); }
   if (o.help || !cmd) { console.log(HELP); process.exit(0); }
   const num = (v) => (v == null ? undefined : Number(v));
-  const opts = { ...o, loudness: num(o.loudness), count: num(o.count), scale: num(o.scale), samples: num(o.samples), shutter: num(o.shutter), fps: num(o.fps), workers: num(o.workers) };
-  /* a number option out of its range is a wrong command (2), said before anything starts */
+  const opts = { ...o, loudness: num(o.loudness), count: num(o.count), scale: num(o.scale), samples: num(o.samples), shutter: num(o.shutter), fps: num(o.fps), workers: num(o.workers) };  /* a number option out of its range is a wrong command (2), said before anything starts */
   const RANGES = { count: [1, 200, true], fps: [1, 240, false], scale: [0.1, 8, false], samples: [1, 64, true], shutter: [0, 1, false], workers: [1, 64, true], loudness: [-70, -5, false] };
   for (const [name, [lo, hi, whole]] of Object.entries(RANGES)) {
     const v = opts[name];
