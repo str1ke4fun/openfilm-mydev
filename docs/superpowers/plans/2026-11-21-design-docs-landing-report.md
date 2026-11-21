@@ -11,7 +11,7 @@
 | --- | --- | --- |
 | R-509 media providers, capability routing | Flat provider contract (`id + api + baseURL + models[] + key`), `toCapabilities`/`match`, ordered routes, visible fallback, accepted guard, `providers.json` v2 with v1 migration | `packages/openfilm/studio/server/providers/media/**`, `keys.mjs`, `providers/index.mjs`, `get.mjs` |
 | R-509 CLI / agent surface | `openfilm models list`, `openfilm models explain`, `openfilm get --via/--model/--fallback/--max-cost/--privacy` | `src/models-cli.mjs`, `studio/client.mjs`, `bin/openfilm.mjs` |
-| R-502 harness providers in the app | DSH `--dump-config` read, `--patch` overlay write (full provider map), catalog match/apply, sealed keys, launch args/env, `desktop:harness:*` IPC | `apps/desktop/src/harness-{profile,keys,catalog,ipc}.mjs`, `resources/providers.catalog.json`, `main.mjs`, `agents.mjs`, `local-agents-ipc.mjs` |
+| R-502 harness providers in the app | DSH `--dump-config` read, `--patch` overlay write (full provider map), catalog match/apply, sealed keys, launch args/env, `desktop:harness:*` IPC, and a Providers dialog in the readiness panel (read, apply built-in, test, set key) | `apps/desktop/src/harness-{profile,keys,catalog,ipc}.mjs`, `resources/providers.catalog.json`, `main.mjs`, `agents.mjs`, `local-agents-ipc.mjs`, `preload.cjs`, `shell/bridge.ts`, `chat/src/components/HarnessProviders.tsx` |
 | R-507 built-in provider one-step setup | `providers.catalog.json`, catalog precedence (`providerId` → `baseURL+model` → default), save with `applyCatalog` | `harness-catalog.mjs`, `harness-ipc.mjs` |
 | R-505 key safety | Keys sealed through the app's `seal`/`unseal`, only `keyStatus`/`last4` returned, `redact()` in errors/diagnostics | `harness-keys.mjs`, `harness-profile.mjs` |
 | R-506/R-508 multi-harness states | `absent/found/cli-broken/needs-login/profile-missing/provider-missing/key-missing/model-invalid/testing/ready/failed`, each with `stage/cause/evidencePath/nextActions` | `setup-status.mjs`, `harness-profile.mjs` |
@@ -36,21 +36,24 @@ Run from a `/tmp` export of the branch (`/mnt/d` is a slow drvfs mount; the same
 | Build | `pnpm --filter openfilm build:ui`; `pnpm --filter @openfilm/desktop build:shell` | both **exit 0** |
 | Docs | `node scripts/check-docs.mjs`; `pnpm test:docs` | **11 documents, 28 links, 0 errors**; 8/8 tests |
 | CLI smoke | `inspect assets/a.mp4 --json`; `manifest . --write/--check`; `models list`; `models explain image --refs 6`; `look --json` | all ran; JSON shapes as specified |
-| Dev (actual app) | Electron via Playwright, clean `HOME`/`PATH` (no agent CLIs) | project created; readiness panel rendered with OpenFilm/Claude Code/Codex rows; “Set up” opened Settings → Agents; “Later” dismissed and stayed dismissed after reload |
+| End-to-end flat provider | mock HTTP gateway + `openfilm get image --via gateway --model image-v1 --out hero` | exit 0; `assets/image/hero.png` landed; the gateway saw `POST /v1/image` with the key |
+| Dev (actual app) | Electron via Playwright, clean `HOME`/`PATH` (no agent CLIs) | project created; readiness panel rendered with OpenFilm/Claude Code/Codex rows; “Set up” opened Settings → Agents; “Later” dismissed and stayed dismissed after reload; “Providers” opened the harness dialog and showed the `no-harness` recovery |
 
 Screenshots: `/tmp/openfilm-shots/01-app.png` (launch), `05-clean-project.png` (readiness panel), `06-settings-agents.png` (Set up), `07-dismissed.png` (after Later).
 
 ## Known gaps / deferred (honest list)
 
-1. **Harness provider UI is not mounted.** The backend, IPC, catalog, sealing, overlay and tests are complete, but the Settings → Agents → DSH Providers panel and `preload.cjs` exposure are not wired. The readiness panel uses the existing agent roster, so it works without that bridge.
+1. **Harness provider UI is in the chat, not Settings.** The readiness panel's “Providers” opens a dialog that reads DSH's effective providers, applies the built-in catalog to the OpenFilm overlay, tests a provider and stores a sealed key. Settings → Agents → DSH Providers itself is not added (the existing Settings still handles agent accounts); the backend, IPC and preload are all in place for it.
 2. **Provider/model capability UI** (settings capability rows, reorderable candidates, model badges) is not built; the backend and `models list/explain` are.
 3. **Project route override** is read (`.film/settings.json` `mediaRoutes`) but there is no Settings control that writes it.
 4. **Clip P1/P2**: `inspect --shots/--quality` accept the flags but do not compute shots/quality; no ASR/beat analysis, so `synthetic-disclosure` and `music-not-analyzed` only work from existing manifests/VTTs/caches; coverage is preserved, not computed.
 5. **PowerShell** is unavailable in this environment, so `preflight.ps1` is statically tested (switches, read-only cmdlets, exit codes, no secret output) and its logic is mirrored in `setup-status.mjs`; it was not executed on Windows.
 6. **Two desktop test files are environment-bound**: `chat-audio-ui.test.mjs` (Vite dep-scan/Playwright server race) and `pi-agent.test.mjs` (sandbox networking). Both also fail/hang on the untouched base commit; neither touches this branch's files.
-7. **Full openfilm suite** has two Playwright-heavy flakes under load (`studio/canvas-warm.test.mjs`, `studio/server/clip-export-regressions.test.mjs`); each passes when rerun alone. Everything else passes.
+7. **Full openfilm suite** has two Playwright-heavy flakes under load (`studio/canvas-warm.test.mjs`, `studio/server/clip-export-regressions.test.mjs`); each passes when rerun alone (the caption-position case also fails on the untouched base). On the slow `/mnt/d` mount, `get.test.mjs`'s CLI-listing case fails in its Studio-quit `fetch` for the same reason; the base commit fails identically from `/mnt/d` and passes from `/tmp`.
 8. `docs/release-notes.md` is absent, so the bundle omits notes until the release pipeline supplies them (the helper warns).
 9. The workspace reorg did not move brand assets (`docs/assets/`) because that would break 24 root README image links outside this branch's scope; research docs that were only in the main checkout were not copied.
+10. **Project route override UI** is not built; `.film/settings.json` `mediaRoutes` is read by the resolver.
+11. **Model/provider capability UI** (the Settings rows with badges and reorderable candidates) is not built; `models list/explain` covers the same information for agents.
 
 ## Commit history caveat
 

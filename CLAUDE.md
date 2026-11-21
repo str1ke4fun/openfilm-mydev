@@ -31,8 +31,8 @@ Run `node --test <file>` for a single Node ESM test file. Tests live beside the 
 - `patches/` — frozen source patches; build inputs, not documentation.
 - `setup/` — delivery scripts (for example `setup/preflight.ps1`); build inputs.
 - `docs/superpowers/` — specs, plans, research, and templates; start at `docs/superpowers/README.zh-CN.md`.
-- `docs/ops/` — delivery and operations documents (for example release notes).
-- `docs/assets/` — logos, buttons, and preview images used by the READMEs.
+- `docs/ops/` — delivery and operations documents (for example release notes), when present.
+- `docs/assets/` — the target for logos, buttons and preview images; this branch keeps the existing `docs/` image paths until the README links move with them.
 - `scripts/` — repository tooling, including `scripts/check-docs.mjs`.
 
 ## 4. Superpowers workflow

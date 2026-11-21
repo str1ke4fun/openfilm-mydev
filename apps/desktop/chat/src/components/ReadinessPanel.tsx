@@ -115,7 +115,20 @@ export function ReadinessPanel() {
   const [providersOpen, setProvidersOpen] = React.useState(false);
   const rows = readinessRows(roster);
 
-  if (dismissed || !roster?.length || rows.length === 0) return null;
+  if (!roster?.length) return null;
+  /* “Later” keeps the empty project quiet, but leaves one door back to the model services */
+  if (dismissed) {
+    return (
+      <div className="mx-auto mt-5 flex w-full max-w-[420px] justify-center">
+        <button type="button" onClick={() => setProvidersOpen(true)}
+          className="rounded-full px-2.5 py-1 text-[11.5px] text-[var(--text-faint)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-muted)]">
+          {t('readiness.providers')}
+        </button>
+        <HarnessProviders open={providersOpen} onClose={() => setProvidersOpen(false)} />
+      </div>
+    );
+  }
+  if (rows.length === 0) return null;
   /* one is ready: the chat can start, so the panel is not what the person needs */
   if (roster.some((a) => a.shown !== false && a.status === 'ready')) return null;
 
