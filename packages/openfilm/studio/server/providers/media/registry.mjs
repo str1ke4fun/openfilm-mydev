@@ -3,7 +3,7 @@
  * Provider lookup for the resolver: the catalog's flat providers merged with the person's settings; one key per
  * provider id; and a cached RuntimeProvider per flat provider. Nothing here makes a request.
  */
-import { mergeProviders } from './catalog.mjs';
+import { mergeProviders, validateBaseURL } from './catalog.mjs';
 import { createRuntimeProvider } from './runtime.mjs';
 import { adapterFor, mediaAdapters } from './adapters/index.mjs';
 
@@ -26,8 +26,14 @@ export function createRegistry({ settings = {}, catalog = { providers: [] }, env
   const runtimes = new Map();
   const off = new Set(settings.off ?? []);
 
-  /** Apply the settings' on/off state without losing the provider's own `enabled`. */
+  /** Apply the settings' on/off state without losing the provider's own `enabled`. An unsafe address also stays out. */
   for (const provider of providers) {
+    try {
+      validateBaseURL(provider.baseURL);
+    } catch (e) {
+      provider.enabled = false;
+      provider.invalidBaseURL = e instanceof Error ? e.message : String(e);
+    }
     if (off.has(provider.id)) provider.enabled = false;
   }
 

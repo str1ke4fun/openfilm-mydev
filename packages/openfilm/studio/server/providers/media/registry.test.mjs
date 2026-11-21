@@ -44,6 +44,14 @@ test('a missing key is null, and settings.off disables a provider', () => {
   assert.equal(registry.provider('p2').enabled, false);
 });
 
+test('a provider with an unsafe baseURL is disabled with the reason', () => {
+  const unsafe = { providers: [{ id: 'bad', name: 'Bad', api: 'media-json', baseURL: 'file:///etc/passwd', models: [] }] };
+  const registry = createRegistry({ catalog: unsafe, settings: { providers: {}, keys: { bad: 'k' }, off: [] }, env: {} });
+  const provider = registry.provider('bad');
+  assert.equal(provider.enabled, false);
+  assert.match(provider.invalidBaseURL, /baseURL/);
+});
+
 test('runtime providers are cached and use the adapter for their api', () => {
   const registry = createRegistry({ catalog, settings: { providers: {}, keys: { p1: 'k' }, off: [] }, env: {} });
   const runtime = registry.runtime('p1');

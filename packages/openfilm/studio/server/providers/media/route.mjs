@@ -108,7 +108,9 @@ export function evaluateCandidate(candidate, req, registry, now = Date.now(), po
   const provider = registry.provider(providerId);
   if (!provider) return skip('provider-missing', `There is no provider "${providerId}".`);
   if (provider.enabled === false || candidate.enabled === false) {
-    return skip('provider-disabled', `The provider "${providerId}" or this candidate is turned off.`);
+    return skip('provider-disabled', /** @type {{ invalidBaseURL?: string }} */ (provider).invalidBaseURL
+      ? `The provider "${providerId}" is turned off: ${/** @type {{ invalidBaseURL?: string }} */ (provider).invalidBaseURL}`
+      : `The provider "${providerId}" or this candidate is turned off.`);
   }
   const unsupported = typeof registry.unsupported === 'function'
     ? registry.unsupported(provider)
