@@ -316,7 +316,8 @@ export function applyCatalog(profile, catalog, { acceptOverwrite = false } = {})
     }
   }
   const next = { ...profile, providers };
-  const wantedModel = catalogDefaultModel(target, wanted);
+  /* the default follows the provider actually in the profile: a match by address+model may have another id */
+  const wantedModel = catalogDefaultModel(target, existing ?? wanted);
   if (wantedModel && (!next.defaultModel || !validModelRef(providers, next.defaultModel))) next.defaultModel = wantedModel;
   if (wantedModel && (!next.acpModel || !validModelRef(providers, next.acpModel))) next.acpModel = wantedModel;
   return { next, diff: [diff], applied };

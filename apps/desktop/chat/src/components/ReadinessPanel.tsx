@@ -97,7 +97,7 @@ function Row({ agent, onCheck, onProviders }: { agent: RosterAgent; onCheck: () 
           <InlineRecovery
             what={t(statusKey(agent))}
             why={agent.error ? <span className="break-words">{agent.error}</span> : undefined}
-            next={agent.setupRequired ?? undefined}
+            next={agent.setupRequired ? t('readiness.setupRequired') : undefined}
             where={agent.path ? <code className="break-all font-mono">{agent.path}</code> : undefined}
           />
           {!agent.error && !agent.path && !agent.setupRequired ? <p className="mt-1 text-[12px] text-[var(--text-muted)]">{t('readiness.diagnosticHint')}</p> : null}

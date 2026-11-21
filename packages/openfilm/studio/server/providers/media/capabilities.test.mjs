@@ -185,3 +185,10 @@ test('diagnostic keeps the four question fields', () => {
   const d = diagnostic('key-missing', { provider: 'p', model: 'm', detail: 'why', next: 'add a key', where: 'Services' });
   assert.deepEqual(d, { code: 'key-missing', provider: 'p', model: 'm', detail: 'why', next: 'add a key', where: 'Services' });
 });
+
+test('ASR accepts a video\'s sound as well as an audio file', () => {
+  const model = asr();
+  const caps = toCapabilities(model);
+  assert.deepEqual(match(model, caps, { capability: 'asr', inputs: ['video'], output: 'timed-words' }), []);
+  assert.deepEqual(match(model, caps, { capability: 'asr', inputs: ['audio'], output: 'timed-words' }), []);
+});

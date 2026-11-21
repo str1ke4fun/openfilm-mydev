@@ -71,16 +71,16 @@ test('run delegates to the adapter with the provider in the context', async () =
   assert.equal(seen.ctx.provider, flat);
 });
 
-test('refresh replaces the models and verbs, and a failed refresh keeps the old list', async () => {
+test('refresh merges the discovered models by id and keeps the declared ones', async () => {
   let answer = async () => [{ id: 'img-2', name: 'Image Two', capability: 'image' }];
   const runtime = createRuntimeProvider(flat, adapter({ refresh: async () => answer() }), {}, {});
   await runtime.refresh();
-  assert.deepEqual(runtime.models.image.map((m) => m.id), ['img-2']);
+  assert.deepEqual(runtime.models.image.map((m) => m.id).sort(), ['img-1', 'img-2']);
   assert.equal(runtime.degraded, false);
 
   answer = async () => { throw new Error('offline'); };
   await runtime.refresh();
-  assert.deepEqual(runtime.models.image.map((m) => m.id), ['img-2']);
+  assert.deepEqual(runtime.models.image.map((m) => m.id).sort(), ['img-1', 'img-2']);
   assert.equal(runtime.degraded, true);
 });
 

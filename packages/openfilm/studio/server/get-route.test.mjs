@@ -131,3 +131,8 @@ test('a privacy-local request never falls back to a cloud candidate', async () =
   });
   assert.deepEqual(calls.map((c) => c.path), ['/v1/image'], 'only the local candidate was tried');
 });
+
+test('a wrong command stays a usage error (exit 2), even when a route exists', async () => {
+  await changeSettings((s) => { s.routes.image = [{ provider: 'localish', model: 'img-local' }]; });
+  await assert.rejects(() => runGet(root, 'image', { out: 'a/b', prompt: 'x' }), (e) => e.code === 2 && /--out is a name/.test(e.message));
+});

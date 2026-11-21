@@ -41,6 +41,36 @@ test('expandCandidates: CLI wins over project, project over global, global over 
   assert.deepEqual(expandCandidates('image', req, { cli: {} }), []);
 });
 
+test('an unknown privacy boundary is never an automatic fallback', () => {
+  const registry = fakeRegistry({
+    providers: [
+      { id: 'main', api: 'x', models: [model('m1')] },
+      { id: 'unknown', api: 'x', models: [model('u1', { privacy: 'unknown' })] },
+    ],
+    keys: { main: 'k', unknown: 'k' },
+  });
+  const req = imageReq();
+  assert.equal(evaluateCandidate({ provider: 'main', model: 'm1' }, req, registry, 0, 0).status, 'usable');
+  const second = evaluateCandidate({ provider: 'unknown', model: 'u1' }, req, registry, 0, 1);
+  assert.equal(second.status, 'skipped');
+  assert.ok(second.reasons.some((reason) => reason.code === 'privacy-violation'));
+});
+
+test('expandCandidates: CLI via with manual fallback stays pinned only', () => {
+  const req = imageReq();
+  assert.deepEqual(expandCandidates('image', req, {
+    cli: { via: 'c', model: 'c', fallback: 'manual' },
+    global: [{ provider: 'g', model: 'b' }],
+  }), [{ provider: 'c', model: 'c' }], 'manual never opens the chain, even when the pinned candidate is skipped');
+});
+
+test('planRoute: an explicit CLI fallback applies without --via', () => {
+  const registry = fakeRegistry({ providers: [{ id: 'a', api: 'x', models: [model('m1', { capability: 'asr' })] }], keys: { a: 'k' } });
+  const settings = { routes: { asr: [{ provider: 'a', model: 'm1' }] } };
+  assert.equal(planRoute({ verb: 'asr', args: { src: 'a.wav' }, settings, registry, cli: { fallback: 'manual' } }).plan.fallback, 'manual');
+  assert.equal(planRoute({ verb: 'asr', args: { src: 'a.wav' }, settings, registry, cli: { fallback: 'always' } }).plan.fallback, 'always');
+});
+
 test('expandCandidates: CLI via with an explicit fallback appends the routes after the pinned candidate', () => {
   const req = imageReq();
   const result = expandCandidates('image', req, {

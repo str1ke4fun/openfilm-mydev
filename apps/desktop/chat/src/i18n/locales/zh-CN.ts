@@ -278,6 +278,7 @@ export const zhCN: Words = {
     recheck: '重新检查',
     seeAll: '全部智能体',
     providers: '服务',
+    setupRequired: '完成初始设置',
     setUp: '去设置',
     install: '安装',
     diagnosticHint: '在“设置 → 智能体”里查看完整诊断。',

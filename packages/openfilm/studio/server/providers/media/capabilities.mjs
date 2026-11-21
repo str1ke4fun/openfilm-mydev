@@ -29,7 +29,7 @@ const DEFAULTS = /** @type {Record<Capability, { inputs: MediaInput[], outputs: 
   tts: { inputs: ['text'], outputs: ['audio'] },
   music: { inputs: ['text'], outputs: ['audio'] },
   sfx: { inputs: ['text'], outputs: ['audio'] },
-  asr: { inputs: ['audio'], outputs: ['timed-words'] },
+  asr: { inputs: ['audio', 'video'], outputs: ['timed-words'] },
   cutout: { inputs: ['image'], outputs: ['image'] },
   'image-search': { inputs: ['text'], outputs: ['urls'] },
   'video-search': { inputs: ['text'], outputs: ['urls'] },

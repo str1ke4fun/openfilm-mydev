@@ -64,6 +64,7 @@ async function explain(capability, opts) {
   if (!CAPABILITIES.includes(capability)) throw new Error(`explain takes one of ${CAPABILITIES.join(', ')}`);
   const settings = await readSettings();
   const registry = await routeRegistry(settings);
+  const project = await projectRoutesFor(process.cwd());
   const inputs = list(opts.inputs);
   /** @type {import('../studio/server/providers/media/types.mjs').MediaRequirement} */
   const req = {
@@ -78,8 +79,15 @@ async function explain(capability, opts) {
     ...(opts['max-cost'] === 'free' || opts['max-cost'] === 'metered' ? { maxCost: opts['max-cost'] } : {}),
     ...(opts.privacy === 'local' || opts.privacy === 'cloud' || opts.privacy === 'either' ? { privacy: opts.privacy } : {}),
   };
+  /* `--model` without `--via` pins it on the first provider of the project/global route, as get does */
+  const pinned = typeof opts.via === 'string' && opts.via
+    ? opts.via
+    : typeof opts.model === 'string' && opts.model
+      ? (project[capability]?.[0]?.provider ?? settings.routes?.[capability]?.[0]?.provider)
+      : undefined;
   const sources = {
-    cli: { ...(typeof opts.via === 'string' && opts.via ? { via: opts.via } : {}), ...(typeof opts.model === 'string' && opts.model ? { model: opts.model } : {}) },
+    cli: { ...(pinned ? { via: pinned } : {}), ...(typeof opts.model === 'string' && opts.model ? { model: opts.model } : {}) },
+    project: project[capability],
     global: settings.routes?.[capability],
     legacy: settings.use?.[capability] ? [{ provider: settings.use[capability], model: settings.model?.[capability] ?? '' }] : [],
     registry,
@@ -91,7 +99,7 @@ async function explain(capability, opts) {
     candidates: evaluated.filter((candidate) => candidate.status === 'usable').map(({ candidate, model }) => ({ provider: candidate.provider, model: candidate.model, name: model?.name })),
     skipped: evaluated.filter((candidate) => candidate.status !== 'usable'),
     fallback: settings.fallback?.[capability] ?? (['asr', 'translate', 'image-search', 'video-search', 'web-search', 'cutout'].includes(capability) ? 'retryable' : 'manual'),
-    source: sources.cli.via ? 'cli' : settings.routes?.[capability]?.length ? 'global' : 'legacy',
+    source: sources.cli.via ? 'cli' : sources.project?.length ? 'project' : settings.routes?.[capability]?.length ? 'global' : 'legacy',
   };
   if (!expanded.length) {
     plan.skipped = [{ candidate: null, status: 'skipped', reasons: [{ code: 'no-route', detail: `There is no ${capability} route. Choose a provider and model in Settings.` }] }];
@@ -104,6 +112,15 @@ async function explain(capability, opts) {
     for (const reason of skipped.reasons) lines.push(`✗ ${who}  ${reason.code}: ${reason.detail}${reason.next ? `  → ${reason.next}` : ''}`);
   }
   return [lines.join('\n')];
+}
+
+/** The project's routes beside the current folder, when it has any; never a key. */
+async function projectRoutesFor(root) {
+  try {
+    const [{ readFile }, { join }] = await Promise.all([import('node:fs/promises'), import('node:path')]);
+    const raw = JSON.parse(await readFile(join(root, '.film', 'settings.json'), 'utf8'));
+    return raw && typeof raw.mediaRoutes === 'object' && raw.mediaRoutes ? raw.mediaRoutes : {};
+  } catch { return {}; }
 }
 
 /**

@@ -157,6 +157,19 @@ test('applyCatalog never overwrites without acceptOverwrite, and adds a provider
   assert.equal(overwritten.applied, 1);
 });
 
+test('applyCatalog uses the matched provider id when the default model has to be set', () => {
+  const target = catalog.providers[0];
+  const mine = {
+    ...parsed(),
+    providers: [provider('my-company', { baseURL: target.baseURL, models: [{ id: target.models[0].id }] })],
+    defaultModel: null,
+    acpModel: null,
+  };
+  const applied = applyCatalog(mine, catalog, { acceptOverwrite: false });
+  assert.equal(applied.next.defaultModel.provider, 'my-company', 'not the catalog id');
+  assert.equal(applied.next.defaultModel.model, target.models[0].id);
+});
+
 test('aggregateState walks absent, found, cli-broken, login, profile, provider, key, model, testing, failed, ready', () => {
   const providers = parsed().providers;
   const keyed = Object.fromEntries(providers.map((p) => [p.id, 'openfilm']));

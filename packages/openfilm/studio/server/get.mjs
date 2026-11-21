@@ -494,6 +494,8 @@ export async function runGet(root, verb, given, options = {}) {
   const routed = !noRoute && !recoverOnly && !privateVoice && (Boolean(fallback) || (!via && (settings.routes?.[kind]?.length ?? 0) > 0));
   if (!routed) return runGetOnce(root, verb, given, options);
 
+  /* a wrong command is a usage error (exit 2), not a provider failure the executor would hide */
+  await checkArgs(root, verb, given);
   const { plan, registry } = await routePlanFor(verb, given, { settings, root, model, fallback, maxCost, privacy });
   if (!plan.candidates.length) {
     const why = plan.diagnostics.map((/** @type {any} */ d) => `${d.code}: ${d.detail}`).join('; ');

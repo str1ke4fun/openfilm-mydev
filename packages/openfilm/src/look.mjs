@@ -26,13 +26,19 @@ const hasDecoder = (name) => {
 
 export async function look(args, opts = {}) {
   const { film: target, at, range, moments } = parseTarget(args);
-  if (MEDIA.test(target)) return lookMedia(target, at, range, opts, moments);
+  if (MEDIA.test(target)) {
+    const result = await lookMedia(target, at, range, opts, moments);
+    return opts.json ? jsonOnly(structuredFor(result)) : result;
+  }
   /* --json of a project is the same look, drawn as it always is, with one JSON object as its only output line */
   const isProject = (() => { try { return locate(target, opts.root).isFilm; } catch { return false; } })();
   const json = Boolean(opts.json) && !opts.full && isProject;
   /* several times or ranges: one sheet of them all, drawn in one opening of the film */
   const several = moments.length > 1;
-  if (opts.full) return lookRendered(target, at, range, opts);
+  if (opts.full) {
+    const result = await lookRendered(target, at, range, opts);
+    return opts.json ? jsonOnly(structuredFor(result)) : result;
+  }
   let s;
   /* `playable`: footage the browser does not decode (ProRes; HEVC without a chip for it) is looked at through a copy it plays */
   try { s = await open(target, { root: opts.root, offline: opts.offline, network: opts.network, transparent: true, launch: opts.launch, playable: true }); }
@@ -266,6 +272,12 @@ export async function look(args, opts = {}) {
 function jsonOnly(value) {
   const composed = structuredLook(value);
   return { ok: composed.ok, lines: [JSON.stringify(composed)], files: value.files ?? [] };
+}
+
+/** A media/full look's human lines as the JSON shape: the warnings it printed, and the files it wrote. */
+function structuredFor(result) {
+  const warnings = (result.lines ?? []).filter((line) => line.startsWith('!')).map((line) => ({ code: 'look', message: line.replace(/^!\s*/, '') }));
+  return { ok: result.ok !== false, files: result.files ?? [], warnings };
 }
 
 /** The film's sounds in the order they start, each with where it ends on the film. */

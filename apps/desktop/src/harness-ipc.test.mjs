@@ -101,7 +101,7 @@ test('save rewrites the key env for a saved key, rejects unsafe addresses, and a
   const saved = await runtime.save({ providers: read.profile.providers, defaultModel: read.profile.defaultModel, acpModel: read.profile.acpModel });
   assert.equal(saved.ok, true);
   const overlay = readFileSync(saved.overlayPath, 'utf8');
-  assert.match(overlay, /apiKeyEnv: OPENFILM_DSH_COMPANY_FATFISH_API_KEY/);
+  assert.match(overlay, /apiKeyEnv: OPENFILM_DSH_COMPANY_FATFISH_[A-F0-9]{6}_API_KEY/);
   assert.doesNotMatch(overlay, /sk-live-abcd1234/);
 
   for (const baseURL of ['file:///etc/passwd', 'http://example.com/v1', 'https://user:pass@example.com/v1', 'data:text/plain,x']) {
@@ -132,10 +132,13 @@ test('launch args and env follow the overlay and the saved keys, and never hardc
   await runtime.setKey({ providerId: 'company-fatfish', key: 'sk-live-abcd1234' });
   await runtime.save({ providers: read.profile.providers, defaultModel: read.profile.defaultModel, acpModel: read.profile.acpModel });
   const keyed = await runtime.launch('deepseek');
-  assert.deepEqual(keyed.env, { OPENFILM_DSH_COMPANY_FATFISH_API_KEY: 'sk-live-abcd1234' });
+  const [keyName, keyValue] = Object.entries(keyed.env)[0];
+  assert.match(keyName, /^OPENFILM_DSH_COMPANY_FATFISH_[A-F0-9]{6}_API_KEY$/);
+  assert.equal(keyValue, 'sk-live-abcd1234');
   const profile = await runtime.read();
   assert.doesNotMatch(JSON.stringify(profile), /sk-live-abcd1234/);
-  assert.equal(openfilmKeyEnv({ id: 'my-provider' }), 'OPENFILM_DSH_MY_PROVIDER_API_KEY');
+  assert.match(openfilmKeyEnv({ id: 'my-provider' }), /^OPENFILM_DSH_MY_PROVIDER_[A-F0-9]{6}_API_KEY$/);
+  assert.notEqual(openfilmKeyEnv({ id: 'a-b' }), openfilmKeyEnv({ id: 'a_b' }), 'punctuation must not merge two providers');
   assert.equal(openfilmKeyEnv({ id: 'p', apiKeyEnv: 'OPENFILM_DSH_ALREADY' }), 'OPENFILM_DSH_ALREADY');
 });
 

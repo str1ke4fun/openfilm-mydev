@@ -67,6 +67,7 @@
     "SYSTEM_PROMPT.md",
     "studio/server/**/*.mjs",
     "studio/server/**/*.js",
+    "studio/server/providers/media/media.catalog.json",
     "!studio/server/**/*.test.mjs",
     "studio/client.mjs",
     "studio/ui/dist",

@@ -74,15 +74,16 @@ const mediaCatalog = async () => {
  * are the same); the catalog still describes its models for routing.
  * @param {import('../keys.mjs').ProviderSettings} settings
  * @param {any[]} taken
+ * @param {{ includeBuiltInIds?: boolean }} [options] `includeBuiltInIds`: a configured override of a built-in id too
  */
-async function flatProviders(settings, taken) {
+async function flatProviders(settings, taken, { includeBuiltInIds = false } = {}) {
   const configured = Object.keys(settings.providers ?? {});
   if (!configured.length) return [];
   const catalog = await mediaCatalog();
   const { createRegistry } = await import('./media/registry.mjs');
   const registry = createRegistry({ settings, catalog });
   return configured
-    .filter((id) => !BUILT_IN.some((p) => p.id === id) && !taken.some((/** @type {{ id?: string }} */ p) => p.id === id))
+    .filter((id) => (includeBuiltInIds || !BUILT_IN.some((p) => p.id === id)) && !taken.some((/** @type {{ id?: string }} */ p) => p.id === id))
     .map((id) => {
       try {
         return registry.runtime(id);
@@ -117,13 +118,13 @@ export async function freshProviders(/** @type {{ force?: boolean }} */ options 
  * @param {string} id @param {Verb} verb @param {ProviderSettings} settings @param {boolean} strict
  */
 async function named(id, verb, settings, strict) {
-  let provider = OWN.find((p) => p.id === id);
-  /* a flat provider configured in settings, asked for before Studio's startup refresh has registered it */
-  if (!provider && settings.providers?.[id]) {
-    const flat = /** @type {any[]} */ (await flatProviders(settings, []));
+  /* a provider the person configured wins over a built-in module of the same id (its address, models and key) */
+  let provider = null;
+  if (settings.providers?.[id]) {
+    const flat = /** @type {any[]} */ (await flatProviders(settings, [], { includeBuiltInIds: true }));
     provider = flat.find((p) => p.id === id) ?? null;
-    if (provider) OWN.push(provider);
   }
+  provider ??= OWN.find((p) => p.id === id) ?? null;
   const fail = (/** @type {string} */ why) => { if (strict) throw new Error(why); return null; };
   if (!provider) return fail(`There is no provider "${id}": use ${OWN.map((p) => p.id).join(', ')}.`);
   if (/** @type {{ unsupportedApi?: boolean, mediaProvider?: { api?: string } }} */ (provider).unsupportedApi) {
@@ -221,6 +222,8 @@ export async function routeRegistry(settings) {
     },
     unsupported: (/** @type {any} */ provider) => (isBuiltIn(provider) ? false : flat.adapterFor(provider) === null),
     runtime(/** @type {string} */ id) {
+      /* a configured override is the connection to use, even when its id is also a built-in provider's */
+      if (Object.hasOwn(settings.providers ?? {}, id)) return flat.runtime(id);
       const builtIn = existing(id);
       return builtIn ?? flat.runtime(id);
     },

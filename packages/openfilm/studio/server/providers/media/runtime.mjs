@@ -82,9 +82,12 @@ export function createRuntimeProvider(flat, adapter, settings = {}, env = {}) {
     async refresh(options = {}) {
       if (!adapter.refresh) return;
       try {
-        const models = await adapter.refresh(flat, { key: key(), ...options });
-        if (Array.isArray(models) && models.length) {
-          flat.models = models;
+        const found = await adapter.refresh(flat, { key: key(), ...options });
+        if (Array.isArray(found) && found.length) {
+          /* merge by id: a discovered list adds/updates fields, it does not erase a model the person declared */
+          const byId = new Map((flat.models ?? []).map((model) => [model.id, model]));
+          for (const model of found) if (model?.id) byId.set(model.id, { ...byId.get(model.id), ...model });
+          flat.models = [...byId.values()];
           runtime.models = groupModels(flat.models);
           runtime.verbs = verbsFor(runtime.models);
         }

@@ -279,6 +279,7 @@ export const enUS = {
     recheck: 'Check again',
     seeAll: 'All agents',
     providers: 'Providers',
+    setupRequired: 'Finish the setup',
     setUp: 'Set up',
     install: 'Install',
     diagnosticHint: 'Open Settings → Agents for the full diagnostic.',

@@ -62,6 +62,18 @@ test('a flat provider whose address is not https or loopback is not chosen by --
   await changeSettings((s) => { delete s.providers.evil; delete s.keys.evil; });
 });
 
+test('a configured flat provider overrides a built-in id for routing and --via', async () => {
+  const settings = {
+    providers: { local: { name: 'My local', api: 'media-json', baseURL: 'https://media.example/v1', models: [{ id: 'img', capability: 'image' }] } },
+    keys: { local: 'local-key-12345678' }, off: [], use: {}, model: {}, routes: {}, fallback: {}, version: 2,
+  };
+  const registry = await routeRegistry(settings);
+  assert.equal(registry.provider('local').api, 'media-json');
+  assert.equal(registry.runtime('local').mediaProvider.api, 'media-json');
+  const chosen = await chooseProvider('image', { via: 'local', settings });
+  assert.equal(chosen?.mediaProvider?.api, 'media-json', 'execution follows the override, not the built-in module');
+});
+
 test('a catalog preset does not replace a built-in provider of the same id; the person\'s own override does', async () => {
   const registry = await routeRegistry({ providers: {}, keys: {}, off: [] });
   assert.equal(registry.provider('local').api, 'builtin:local', 'the running Local service keeps its id');

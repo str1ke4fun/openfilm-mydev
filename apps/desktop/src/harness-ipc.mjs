@@ -8,6 +8,7 @@
  *
  * Reads no Electron module, so `node --test` can use it with an injected `dump`/`detect`/`probe`.
  */
+import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -32,8 +33,11 @@ export function validBaseURL(baseURL) {
 export function openfilmKeyEnv(provider) {
   const existing = typeof provider?.apiKeyEnv === 'string' ? provider.apiKeyEnv : '';
   if (/^OPENFILM_DSH_[A-Z0-9_]+$/.test(existing)) return existing;
-  const id = String(provider?.id ?? '').toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
-  return `OPENFILM_DSH_${id || 'PROVIDER'}_API_KEY`;
+  const raw = String(provider?.id ?? '');
+  const id = raw.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  /* ids that differ only in punctuation must not share one variable (a-b vs a_b): a short, stable suffix */
+  const suffix = /[^A-Za-z0-9]/.test(raw) ? `_${createHash('sha256').update(raw).digest('hex').slice(0, 6).toUpperCase()}` : '';
+  return `OPENFILM_DSH_${id || 'PROVIDER'}${suffix}_API_KEY`;
 }
 
 /**
@@ -72,7 +76,7 @@ async function defaultProbe({ baseURL, key, format, model }) {
     : format === 'chat'
       ? { url: `${base}/chat/completions`, headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: { model, max_tokens: 1, messages: [{ role: 'user', content: 'ping' }] } }
       : { url: `${base}/responses`, headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: { model, max_output_tokens: 1, input: [{ role: 'user', content: [{ type: 'input_text', text: 'ping' }] }] } };
-  const res = await fetch(request.url, { method: 'POST', headers: request.headers, body: JSON.stringify(request.body) });
+  const res = await fetch(request.url, { method: 'POST', headers: request.headers, body: JSON.stringify(request.body), signal: AbortSignal.timeout(10_000) });
   if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
   return { ok: true };
 }

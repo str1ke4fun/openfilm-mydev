@@ -11,8 +11,10 @@
  */
 import { BaseWindow, Menu, Notification, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, safeStorage, screen, shell } from 'electron';
 import { execFile } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { parse as parseYaml } from 'yaml';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { FLAVOR, IDENTITY, PRODUCT_NAME } from './flavor.mjs';
@@ -58,6 +60,17 @@ const mac = process.platform === 'darwin';
 const windows = process.platform === 'win32';
 /** Windows' window buttons over the top bar: the board's color, and the text's */
 const overlayColours = (t) => ({ color: t === 'dark' ? '#111114' : '#e9e9eb', symbolColor: t === 'dark' ? '#ebebed' : '#161619', height: 32 });
+
+/** DSH's own credential refs (names only: the values never leave its file). */
+function dshCredentialRefs() {
+  try {
+    const doc = parseYaml(readFileSync(join(homedir(), '.dsh', '.credentials.yaml'), 'utf8'));
+    const refs = doc?.refs;
+    if (Array.isArray(refs)) return new Set(refs.filter((name) => typeof name === 'string'));
+    if (refs && typeof refs === 'object') return new Set(Object.keys(refs));
+    return new Set();
+  } catch { return new Set(); }
+}
 
 /* HTML-in-Canvas in Studio's viewer, as in the renderer (the `openfilm` package's src/host.mjs) */
 app.commandLine.appendSwitch('enable-blink-features', 'CanvasDrawElement');
@@ -832,6 +845,8 @@ async function start() {
     dataDir: DATA,
     keys: harnessKeys({ file: join(DATA, 'harness-keys.json'), seal, unseal }),
     catalog: providerCatalog,
+    /* DSH's own credential refs, names only: the app never reads or logs a value */
+    dshRefs: dshCredentialRefs(),
     detect: async () => {
       const found = detectAgentInstallation('deepseek');
       return { installed: found.installed, cli: found.cli, source: found.source ?? null };

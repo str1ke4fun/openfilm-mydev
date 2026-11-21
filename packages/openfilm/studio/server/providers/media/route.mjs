@@ -74,7 +74,8 @@ export function expandCandidates(verb, req, sources = {}) {
   if (cli.via) {
     const model = cli.model ?? firstModelOf(sources.registry, cli.via, req.capability);
     const pinned = [{ provider: cli.via, model }];
-    if (!cli.fallback) return dedupe(pinned);
+    /* `manual` (and no policy at all) means this provider only; retryable/always opens the rest of the chain */
+    if (!cli.fallback || cli.fallback === 'manual') return dedupe(pinned);
     return dedupe([...pinned, ...(sources.project ?? []), ...(sources.global ?? []), ...(sources.legacy ?? [])]);
   }
   return dedupe(firstRoute(sources.project, sources.global, sources.legacy));
@@ -131,6 +132,10 @@ export function evaluateCandidate(candidate, req, registry, now = Date.now(), po
   if (model.status === 'unavailable') return skip('model-unavailable', `The model "${modelId}" is unavailable.`);
   if (model.status === 'unknown' && position > 0) {
     return skip('model-unknown', `The model "${modelId}" is discovered but not described, so it cannot be an automatic fallback.`);
+  }
+  /* an unknown privacy boundary is not a cloud or a local one: it may be chosen, never fallen back to silently */
+  if (model.privacy === 'unknown' && position > 0) {
+    return skip('privacy-violation', `The model "${modelId}" has an unknown privacy boundary, so it cannot be an automatic fallback; choose it explicitly.`);
   }
 
   const mismatches = match(model, toCapabilities(model), req);
@@ -197,10 +202,9 @@ export function planRoute(options) {
     diagnostics.push(diagnostic('no-route', { detail: `There is no ${capability} route. Choose a provider and model in Settings.`, where: 'route' }));
   }
 
-  const requested = settings.fallback?.[capability];
-  const fallback = cli.via
-    ? (['manual', 'retryable', 'always'].includes(cli.fallback) ? /** @type {any} */ (cli.fallback) : 'manual')
-    : (['manual', 'retryable', 'always'].includes(requested) ? /** @type {any} */ (requested) : defaultFallbackFor(capability));
+  const requested = ['manual', 'retryable', 'always'].includes(cli.fallback) ? cli.fallback
+    : cli.via ? 'manual' : settings.fallback?.[capability];
+  const fallback = typeof requested === 'string' && ['manual', 'retryable', 'always'].includes(requested) ? /** @type {any} */ (requested) : defaultFallbackFor(capability);
 
   return {
     req,

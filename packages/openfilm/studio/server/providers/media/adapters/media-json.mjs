@@ -11,8 +11,8 @@ import { extOf } from '../../common.mjs';
 /** @typedef {import('../types.mjs').MediaProvider} MediaProvider */
 /** @typedef {import('../types.mjs').MediaVerb} MediaVerb */
 
-/** Where a verb's bytes land when the gateway answers with them directly. */
-const DIR = { image: 'image', video: 'video', tts: 'audio/vo', music: 'audio/music', sfx: 'audio/sfx', cutout: 'image', asr: 'transcript' };
+/** Where a verb's bytes land when the gateway answers with them directly: under assets/, as get.mjs requires. */
+const DIR = { image: 'assets/image', video: 'assets/video', tts: 'assets/audio/vo', music: 'assets/audio/music', sfx: 'assets/audio/sfx', cutout: 'assets/image', asr: 'assets/transcript' };
 const TYPE = { image: 'image', video: 'video', tts: 'audio', music: 'audio', sfx: 'audio', cutout: 'image', asr: 'text' };
 
 /**
@@ -62,7 +62,9 @@ export function createMediaJsonAdapter({ fetch: injected } = {}) {
         const res = await doFetch(`${base}/models`, { headers: { authorization: `Bearer ${ctx.key ?? ''}` } });
         if (!res.ok) return [];
         const body = /** @type {any} */ (await res.json());
-        return (Array.isArray(body) ? body : body.models ?? []).map((/** @type {any} */ model) => ({ ...model, capability: model.capability ?? 'image' }));
+        return (Array.isArray(body) ? body : body.models ?? [])
+          .filter((/** @type {any} */ model) => model && typeof model.id === 'string' && model.id && typeof model.capability === 'string' && model.capability)
+          .map((/** @type {any} */ model) => ({ ...model }));
       } catch {
         return [];
       }
@@ -90,7 +92,7 @@ export function createMediaJsonAdapter({ fetch: injected } = {}) {
     const sameOrigin = (() => { try { return new URL(url).origin === new URL(provider.baseURL).origin; } catch { return false; } })();
     const res = await doFetch(url, { headers: sameOrigin ? { authorization: `Bearer ${ctx.key}` } : {} });
     if (!res.ok) throw Object.assign(new Error(`The media gateway's result could not be fetched (${res.status}).`), { status: res.status });
-    return { path: path ?? `media/result.${extOf(res.headers.get('content-type'), 'bin')}`, bytes: new Uint8Array(await res.arrayBuffer()) };
+    return { path: path ?? `assets/media/result.${extOf(res.headers.get('content-type'), 'bin')}`, bytes: new Uint8Array(await res.arrayBuffer()) };
   }
 }
 
