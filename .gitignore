@@ -20,3 +20,14 @@ dist/
 # OS and editors
 .DS_Store
 *.log
+
+# worktrees (superpowers)
+.worktrees/
+
+# local Windows tooling caches (WSL + Windows share this checkout)
+.corepack/
+.electron/
+.esbuild/
+.localappdata/
+.npm-cache/
+.tmp-esbuild.exe

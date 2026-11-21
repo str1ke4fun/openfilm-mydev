@@ -1,3 +1,11 @@
+---
+id: SPEC-001
+type: spec
+status: 待审
+date: 2026-11-20
+related: [R-501, R-403, R-506, R-507, R-508]
+---
+
 # 安装与首次运行流程（定制 OpenFilm）
 
 > 状态：设计草案 v0.2（待审）  

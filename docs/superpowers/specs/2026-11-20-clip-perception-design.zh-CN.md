@@ -1,3 +1,11 @@
+---
+id: SPEC-005
+type: spec
+status: 调研中
+date: 2026-11-20
+related: [R-503]
+---
+
 # 剪片感知：素材全片盘点、二次观察与参考片排除
 
 > 状态：调研中（不锁定实现）  
@@ -79,10 +87,10 @@
 
 | 文档 | 直接相关的章节 |
 | --- | --- |
-| `docs/openfilm-agent-editing-atomic-model.zh-CN.md` | §2.5 OBSERVE-S/OBSERVE-C；§8 能力边界；§10 调优矩阵；§11 模板化混剪复盘；§12 补成原子能力的优先级 |
-| `docs/openfilm-agent-run-project-wingman.zh-CN.md` | §10.1 P0（ACL 预检、`look --json`、视觉能力不匹配）；§10.2 P1（素材 manifest/probe、`--quality`、`--duration`、silent 建议、ducking）；§10.3 P2（语义索引、节拍网格、转场、字幕卡） |
-| `docs/openfilm-agent-tools-report.zh-CN.md` | 工具清单与边界 |
-| `docs/openfilm-cli-filmhtml-atomic-contract.zh-CN.md` | 命令/文件契约 |
+| `docs/superpowers/research/2026-11-20-agent-editing-atomic-model.zh-CN.md` | §2.5 OBSERVE-S/OBSERVE-C；§8 能力边界；§10 调优矩阵；§11 模板化混剪复盘；§12 补成原子能力的优先级 |
+| `docs/superpowers/research/2026-11-20-agent-run-project-wingman.zh-CN.md` | §10.1 P0（ACL 预检、`look --json`、视觉能力不匹配）；§10.2 P1（素材 manifest/probe、`--quality`、`--duration`、silent 建议、ducking）；§10.3 P2（语义索引、节拍网格、转场、字幕卡） |
+| `docs/superpowers/research/2026-11-20-agent-tools-report.zh-CN.md` | 工具清单与边界 |
+| `docs/superpowers/research/2026-11-20-cli-filmhtml-atomic-contract.zh-CN.md` | 命令/文件契约 |
 
 代码入口：
 

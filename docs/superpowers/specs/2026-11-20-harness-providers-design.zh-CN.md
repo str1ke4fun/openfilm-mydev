@@ -1,3 +1,11 @@
+---
+id: SPEC-002
+type: spec
+status: 待审
+date: 2026-11-20
+related: [R-502, R-506, R-507, R-508]
+---
+
 # Harness Provider 配置（多 harness；DSH 为首个实现）
 
 > 状态：设计草案 v0.2（待审）  
@@ -339,7 +347,7 @@ args: ['--profile', 'acp', ...(overlayExists ? ['--patch', overlay] : [])]
 
 目标：第一次运行，用户不需要知道 provider/YAML；OpenFilm 自动把内置 provider 应用到匹配的 harness。
 
-**catalog 文件**（源码：`apps/desktop/resources/providers.catalog.json`，不含密钥；打包后位于 `<安装目录>/resources/catalog/providers.catalog.json`。示例见 `docs/design/providers.catalog.example.json`）：
+**catalog 文件**（源码：`apps/desktop/resources/providers.catalog.json`，不含密钥；打包后位于 `<安装目录>/resources/catalog/providers.catalog.json`。示例见 `docs/superpowers/specs/examples/providers.catalog.example.json`）：
 
 ```jsonc
 {

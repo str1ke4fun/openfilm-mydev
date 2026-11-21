@@ -1,0 +1,92 @@
+# Superpowers 文档总索引
+
+> 唯一入口。`README.md` 是三行英文指针，指向本文件。
+> 基线：OpenFilm 0.4.0，commit `715c3a6`。
+> 原则：文档只增不删；被推翻的结论保留，并在 ADR 里写原因。
+
+这份索引把“已经定下来的交付规则”和“还在评审/调研的设计”分开。实现前先看**状态**，不要把草案当成已承诺的需求。
+
+## 状态图例
+
+| 状态 | 含义 |
+| --- | --- |
+| 草案 | 方向已写，细节仍会改 |
+| 待审 | 等待评审或用户确认 |
+| 已定 | 已确认，可以据此实现 |
+| 调研中 | 只回答“是什么/为什么”，不锁定实现 |
+| 已推翻 | 结论不再采用；`related` 指向替代文档 |
+| 参考 | 路线图、示例、模板等非承诺性材料 |
+
+## 全量索引
+
+路径相对本文件（`docs/superpowers/`）。
+
+| ID | 文档 | 类型 | 状态 | 关联需求 / 文档 |
+| --- | --- | --- | --- | --- |
+| SPEC-000 | [SPEC-000 定制客户端总设计](specs/2026-11-20-custom-client-design.zh-CN.md) | spec | 草案 | R-001…R-509 |
+| SPEC-001 | [SPEC-001 安装与首次运行](specs/2026-11-20-install-flow-design.zh-CN.md) | spec | 待审 | R-501、R-403、R-506、R-507、R-508 |
+| SPEC-002 | [SPEC-002 Harness Provider](specs/2026-11-20-harness-providers-design.zh-CN.md) | spec | 待审 | R-502、R-506、R-507、R-508 |
+| SPEC-003 | [SPEC-003 媒体 Provider 总览](specs/2026-11-20-media-providers-design.zh-CN.md) | spec | 待审 | [SPEC-004](specs/2026-11-20-media-provider-contract-design.zh-CN.md)、R-509、R-503、R-504、R-505、R-507、R-508 |
+| SPEC-004 | [SPEC-004 媒体 Provider 实现契约](specs/2026-11-20-media-provider-contract-design.zh-CN.md) | spec | 待审 | [SPEC-003](specs/2026-11-20-media-providers-design.zh-CN.md)、R-509、R-503、R-504、R-505、R-507、R-508 |
+| SPEC-005 | [SPEC-005 剪片感知](specs/2026-11-20-clip-perception-design.zh-CN.md) | spec | 调研中 | R-503 |
+| SPEC-006 | [SPEC-006 非专业用户引导](specs/2026-11-20-novice-onboarding-design.zh-CN.md) | spec | 待审 | [SPEC-002](specs/2026-11-20-harness-providers-design.zh-CN.md)、R-504、R-501、R-507、R-508 |
+| SPEC-007 | [SPEC-007 路线图](specs/2026-11-20-roadmap.zh-CN.md) | spec | 参考 | [SPEC-005](specs/2026-11-20-clip-perception-design.zh-CN.md)、R-503 |
+| SPEC-008 | [SPEC-008 工作区整理](specs/2026-11-20-workspace-reorganization-design.zh-CN.md) | spec | 草案 | 文档结构与本索引 |
+| EX-001 | [EX-001 provider catalog 示例](specs/examples/providers.catalog.example.json) | example | 参考 | R-507 |
+| EX-002 | [EX-002 媒体 catalog 示例](specs/examples/media.catalog.example.json) | example | 参考 | [SPEC-003](specs/2026-11-20-media-providers-design.zh-CN.md)、R-509 |
+| TPL-001 | [TPL-001 需求设计模板](templates/requirement-design.zh-CN.md) | template | 参考 | — |
+
+调研与复盘文档放在 `research/`（`RES-xxx`），使用同一套 frontmatter、ID 与索引规则；本工作树尚未导入这些文件，因此表中暂无条目。
+
+## 阅读顺序
+
+1. 先看总设计的第 3 节（仓库/分支/交付）和第 8 节（需求登记）。
+2. 安装与 harness 的关系看 [SPEC-001](specs/2026-11-20-install-flow-design.zh-CN.md)。
+3. 要让公司 LLM/harness provider 在 GUI 里可配，看 [SPEC-002](specs/2026-11-20-harness-providers-design.zh-CN.md)。
+4. 要让图片/视频/音频走多个 provider 和模型，看 [SPEC-003](specs/2026-11-20-media-providers-design.zh-CN.md)。
+5. 要按接口和路由算法开工，看 [SPEC-004](specs/2026-11-20-media-provider-contract-design.zh-CN.md)。
+6. 要改剪片质量，先看 [SPEC-005](specs/2026-11-20-clip-perception-design.zh-CN.md) 的“现状与证据”，再看它的开放问题。
+7. 要设计非专业用户的引导，看 [SPEC-006](specs/2026-11-20-novice-onboarding-design.zh-CN.md)；重点不是教程，而是状态、错误恢复和就地操作。
+
+## Superpowers 工作流
+
+1. **brainstorm**：先确认问题、边界和非目标。
+2. **spec**：写 `specs/YYYY-MM-DD-<topic>-design.zh-CN.md`，带 `id/type/status/date/related` frontmatter；在总设计第 8 节登记新的 `R-xxx`。
+3. **plan**：写 `plans/YYYY-MM-DD-<feature>.md`，明确 spec 路径、任务清单与验证命令。
+4. **worktree**：在 `.worktrees/<branch>` 开隔离工作区；分支用 `feat/R-xxx-*`、`fix/R-xxx-*`、`release/<version>`。
+5. **执行 / TDD**：subagent-driven 或 inline；新行为先写失败测试。
+6. **评审与验证**：跑测试、typecheck、`pnpm check:docs`；评审通过后再合并。
+
+## 文档约定
+
+- 所有“现状”都必须能落到文件、命令或实测输出；推测写在“开放问题”。
+- 所有“方案”都要写清：改哪个模块、走哪个 IPC、失败了怎么回滚。
+- 设计文档不直接改代码；代码改动走分支提交或 `patches/`。
+- 新需求先登记 `R-xxx`，编号不复用。
+- 每份 `specs/`、`research/` 文档都要有 frontmatter；`ops/` 模板例外（会被流水线原样复制）。
+- 迁移、重命名或新增文档后运行 `pnpm check:docs`；断链、重复 ID、索引缺失都会让它失败。
+
+## 新增需求
+
+1. 先在 [SPEC-000](specs/2026-11-20-custom-client-design.zh-CN.md) 第 8 节登记 `R-xxx`，不要先写代码。
+2. 复制 [TPL-001 模板](templates/requirement-design.zh-CN.md) 为 `specs/YYYY-MM-DD-<topic>-design.zh-CN.md`。
+3. 必须写“现象与证据”“失败恢复”“测试与验收”；没有证据的推测放“开放问题”。
+4. 在本文的全量索引登记 ID、路径、类型、状态与关联需求。
+5. 评审通过后再拆分支；代码改动走 `feat/R-xxx-*` / `fix/R-xxx-*`，交付走 `release/<version>`。
+
+编号沿用现有分段，不跨段复用：
+
+| 段 | 用途 |
+| --- | --- |
+| `R-0xx` | 品牌、身份、数据目录 |
+| `R-1xx` | Agent 接入、模型网关 |
+| `R-2xx` | Studio / 工作台 UI |
+| `R-4xx` | 打包、发布、交付 |
+| `R-5xx` | 首次运行、harness/provider、引导、剪辑工作流、安全 |
+
+## 其他文档位置
+
+- 交付与运维：`docs/ops/releases/`（例如 `TEMPLATE.md`）。
+- 品牌资源：`docs/assets/`（logo、按钮、预览图）。
+- 项目命令与目录地图：根目录 [CLAUDE.md](../../CLAUDE.md)；`AGENTS.md` 指向它。
+- 计划文件约定：[plans/README.md](plans/README.md)。

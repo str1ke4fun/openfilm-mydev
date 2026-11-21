@@ -15,6 +15,7 @@
     "test": "pnpm -r --workspace-concurrency=1 --if-present test",
     "typecheck": "pnpm -r --if-present typecheck",
     "audit:public": "node scripts/audit-public.mjs",
+    "check:docs": "node scripts/check-docs.mjs",
     "check:pack": "node scripts/check-pack.mjs",
     "changeset": "changeset",
     "examples:sync": "node scripts/sync-examples.mjs"

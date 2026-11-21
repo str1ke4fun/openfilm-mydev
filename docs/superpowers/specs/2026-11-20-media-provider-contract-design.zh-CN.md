@@ -1,3 +1,11 @@
+---
+id: SPEC-004
+type: spec
+status: 待审
+date: 2026-11-20
+related: [R-509, R-503, R-504, R-505, R-507, R-508]
+---
+
 # 媒体 Provider / 模型实现契约
 
 > 状态：设计草案 v0.2（按 LLM 侧同构重写）  

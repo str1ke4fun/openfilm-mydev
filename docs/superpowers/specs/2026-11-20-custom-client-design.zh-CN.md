@@ -1,3 +1,11 @@
+---
+id: SPEC-000
+type: spec
+status: 草案
+date: 2026-11-20
+related: [R-001, R-002, R-003, R-004, R-005, R-006, R-007, R-008, R-009, R-010, R-011, R-012, R-013, R-014, R-015, R-016, R-017, R-018, R-101, R-401, R-402, R-403, R-501, R-502, R-503, R-504, R-505, R-506, R-507, R-508, R-509]
+---
+
 # 定制客户端设计文档（OpenFilm 二开）
 
 > 状态：草案 v0.1  
@@ -12,7 +20,7 @@
 - 第 5、6、7 节是改动地图：要改某类东西，先查表找到入口。
 - 第 8 节是需求登记区：后续需求按模板追加 `R-xxx`，不要改历史条目。
 - 第 10 节是决策记录：已经定下的取舍写在这里，避免反复讨论。
-- 后续设计（安装流程、LLM/harness provider、媒体 provider/模型路由、素材感知、新手引导）在 `docs/design/`，先看 `docs/design/README.md`。
+- 后续设计（安装流程、LLM/harness provider、媒体 provider/模型路由、素材感知、新手引导）在 `docs/superpowers/specs/`，先看 `docs/superpowers/README.zh-CN.md`。
 - 约定：文档只增不减；被推翻的条目保留，并在 ADR 里写明原因。
 
 ## 1. 背景与目标
@@ -116,9 +124,9 @@ openfilm/
 
 - `patches/` 只放已固化的补丁，不放临时文件。
 - `setup/` 只放只读检查/安装辅助脚本，不放业务代码。
-- `docs/design/` 放前置设计；总设计仍是入口，新设计从这里索引。
+- `docs/superpowers/specs/` 放前置设计；总设计仍是入口，新设计从 `docs/superpowers/README.zh-CN.md` 索引。
 - 交付产物不提交：`apps/desktop/.release/` 已在 `.gitignore` 中。
-- 每次交付的说明和校验值提交在 `docs/releases/<version>.md`。
+- 每次交付的说明和校验值提交在 `docs/ops/releases/<version>.md`。
 
 ### 3.2 分支模型
 
@@ -150,7 +158,7 @@ custom/main ──► release/0.4.0-custom.1 ──► tag v0.4.0-custom.1
 - 带 changeset（`pnpm changeset`）。
 - 有对应测试；没有测试的改动在 PR 里说明原因。
 - 更新本文档第 8 节的需求状态。
-- 如果影响打包，更新 `docs/releases/<version>.md` 草稿。
+- 如果影响打包，更新 `docs/ops/releases/<version>.md` 草稿。
 
 不直接 push `custom/main`。发布分支只接受 hotfix，其他改动回 `custom/main` 再进下一个版本。
 
@@ -160,7 +168,7 @@ custom/main ──► release/0.4.0-custom.1 ──► tag v0.4.0-custom.1
 - 定制功能积累较多、或跨上游版本时，可以升到 `0.5.0-custom.1`。
 - tag 为 `v<version>`，例如 `v0.4.0-custom.1`。
 - 不复用版本号；每次交付 `n + 1`。
-- `apps/desktop/package.json`、tag、`docs/releases/<version>.md` 三者必须一致。
+- `apps/desktop/package.json`、tag、`docs/ops/releases/<version>.md` 三者必须一致。
 
 ### 3.5 交付件定义
 
@@ -174,7 +182,7 @@ custom/main ──► release/0.4.0-custom.1 ──► tag v0.4.0-custom.1
 - `SHA256SUMS.txt`
 - `release.json`：版本、commit、构建时间、补丁列表、安装包 SHA-256、内置 provider catalog 版本
 - `setup/README.md` + `setup/preflight.ps1`：只读环境检查
-- `docs/releases/<version>.md`（清单、验证记录、已知问题）
+- `docs/ops/releases/<version>.md`（清单、验证记录、已知问题）
 - 可选：`latest*.yml`（启用更新时）
 
 源码目录、`dist/`、`app.asar`、单个 JS 文件、散装脚本都不算交付件。
@@ -183,7 +191,7 @@ custom/main ──► release/0.4.0-custom.1 ──► tag v0.4.0-custom.1
 
 1. 需求合并进 `custom/main`。
 2. 从 `custom/main` 切 `release/<version>`。
-3. 改版本号、写 changeset、填 `docs/releases/<version>.md`。
+3. 改版本号、写 changeset、填 `docs/ops/releases/<version>.md`。
 4. 跑 `pnpm install --frozen-lockfile`、`pnpm typecheck`、`pnpm test`。
 5. 打 tag `v<version>`，触发 `custom-release.yml`。
 6. 下载 draft release 的安装包，在干净的 Windows 用户上验收。
@@ -215,7 +223,7 @@ custom/main ──► release/0.4.0-custom.1 ──► tag v0.4.0-custom.1
 | `apps/desktop/src/agent-installation.mjs` | 修改 | 识别 `DSH NEXT`；生成 `dsh.cmd` shim；检测与手动选择时回退 |
 | `apps/desktop/src/agent-installation.test.mjs` | 修改 | 新增 DSH NEXT 用例 |
 | `.changeset/dsh-next-agent.md` | 新增 | `@openfilm/desktop` patch |
-| `docs/dsh-next.md` | 新增 | 本次改动的说明 |
+| `docs/superpowers/research/2026-11-20-dsh-next-agent-change.zh-CN.md` | 新增 | 本次改动的说明 |
 
 代码改动：2 个文件，+74 / -9（不含文档）。  
 已固化补丁：`patches/0001-dsh-next-agent.patch`，基线 `715c3a6`，SHA-256 见 `patches/README.md`。  
@@ -512,7 +520,7 @@ node apps/desktop/scripts/release.mjs --platform=win
 | 编号 | 需求 | 优先级 | 状态 | 备注 |
 | --- | --- | --- | --- | --- |
 | R-101 | 接入私有模型网关 | P1 | 待评估 | `agent-catalogs.mjs` / `agents.mjs` |
-| R-502 | Harness Provider 在 OpenFilm 内配置 | P0 | 待评估 | DSH/ACP 的 `llm-pi-ai` provider、默认模型、密钥；见 `docs/design/harness-providers.zh-CN.md` |
+| R-502 | Harness Provider 在 OpenFilm 内配置 | P0 | 待评估 | DSH/ACP 的 `llm-pi-ai` provider、默认模型、密钥；见 `docs/superpowers/specs/2026-11-20-harness-providers-design.zh-CN.md` |
 | R-506 | 多 harness 连接与默认路由 | P0 | 待评估 | 交付包含多个 adapter；默认 Agent 持久化；可同时 ready |
 | R-507 | 内置 provider 目录与一键打通 | P0 | 待评估 | catalog 匹配 + overlay + 缺 key 才问；不改源码 |
 |  |  |  |  |  |
@@ -521,8 +529,8 @@ node apps/desktop/scripts/release.mjs --platform=win
 
 | 编号 | 需求 | 优先级 | 状态 | 备注 |
 | --- | --- | --- | --- | --- |
-| R-501 | 首次运行环境检查与 Agent 引导 | P0 | 待评估 | 见 `docs/design/install-flow.zh-CN.md` |
-| R-504 | 非专业用户就地引导与错误恢复 | P1 | 待评估 | 不做教程；见 `docs/design/novice-onboarding.zh-CN.md` |
+| R-501 | 首次运行环境检查与 Agent 引导 | P0 | 待评估 | 见 `docs/superpowers/specs/2026-11-20-install-flow-design.zh-CN.md` |
+| R-504 | 非专业用户就地引导与错误恢复 | P1 | 待评估 | 不做教程；见 `docs/superpowers/specs/2026-11-20-novice-onboarding-design.zh-CN.md` |
 | R-508 | 连接状态机与错误恢复 | P0 | 待评估 | `absent/found/cli-broken/needs-login/provider-missing/key-missing/model-invalid/testing/ready/failed` |
 |  |  |  |  |  |
 
@@ -530,7 +538,7 @@ node apps/desktop/scripts/release.mjs --platform=win
 
 | 编号 | 需求 | 优先级 | 状态 | 备注 |
 | --- | --- | --- | --- | --- |
-| R-503 | 素材全片盘点与二次观察 | P0 | 调研中 | 见 `docs/design/clip-perception.zh-CN.md` |
+| R-503 | 素材全片盘点与二次观察 | P0 | 调研中 | 见 `docs/superpowers/specs/2026-11-20-clip-perception-design.zh-CN.md` |
 |  |  |  |  |  |
 
 ### 8.7 打包 / 分发
@@ -553,7 +561,7 @@ node apps/desktop/scripts/release.mjs --platform=win
 
 | 编号 | 需求 | 优先级 | 状态 | 备注 |
 | --- | --- | --- | --- | --- |
-| R-509 | 图片/视频/音频多 provider、模型能力与候选路由 | P0 | 待评估 | 保留 provider adapter；增加与 LLM 同构的扁平 provider（api + baseURL + models[] + key）、能力匹配、有序候选、可见回退；总览见 `docs/design/media-providers.zh-CN.md`，实现契约见 `docs/design/media-provider-contract.zh-CN.md` |
+| R-509 | 图片/视频/音频多 provider、模型能力与候选路由 | P0 | 待评估 | 保留 provider adapter；增加与 LLM 同构的扁平 provider（api + baseURL + models[] + key）、能力匹配、有序候选、可见回退；总览见 `docs/superpowers/specs/2026-11-20-media-providers-design.zh-CN.md`，实现契约见 `docs/superpowers/specs/2026-11-20-media-provider-contract-design.zh-CN.md` |
 |  |  |  |  |  |
 
 ## 9. 测试与验收
@@ -666,15 +674,15 @@ node apps/desktop/scripts/release.mjs --platform=win --arch=x64
 | `.github/workflows/custom-release.yml` | 定制交付流水线 |
 | `setup/preflight.ps1` | 安装前后只读环境检查 |
 | `setup/README.md` | 安装顺序、退出码、多版本问题 |
-| `docs/design/install-flow.zh-CN.md` | 安装/首次运行状态机与 harness 决策 |
-| `docs/design/harness-providers.zh-CN.md` | DSH/ACP provider、模型、密钥配置 |
-| `docs/design/media-providers.zh-CN.md` | 图片/视频/音频多 provider、模型能力与候选路由 |
-| `docs/design/media-provider-contract.zh-CN.md` | 媒体 Provider 实现契约：扁平 provider、能力归一化、路由、accepted 守卫、代码骨架 |
-| `docs/design/clip-perception.zh-CN.md` | 素材全片盘点、二次观察、参考片/AI 声明 |
-| `docs/design/novice-onboarding.zh-CN.md` | 嵌入式引导、状态恢复、模型与风险 |
+| `docs/superpowers/specs/2026-11-20-install-flow-design.zh-CN.md` | 安装/首次运行状态机与 harness 决策 |
+| `docs/superpowers/specs/2026-11-20-harness-providers-design.zh-CN.md` | DSH/ACP provider、模型、密钥配置 |
+| `docs/superpowers/specs/2026-11-20-media-providers-design.zh-CN.md` | 图片/视频/音频多 provider、模型能力与候选路由 |
+| `docs/superpowers/specs/2026-11-20-media-provider-contract-design.zh-CN.md` | 媒体 Provider 实现契约：扁平 provider、能力归一化、路由、accepted 守卫、代码骨架 |
+| `docs/superpowers/specs/2026-11-20-clip-perception-design.zh-CN.md` | 素材全片盘点、二次观察、参考片/AI 声明 |
+| `docs/superpowers/specs/2026-11-20-novice-onboarding-design.zh-CN.md` | 嵌入式引导、状态恢复、模型与风险 |
 | `apps/desktop/resources/providers.catalog.json` | 随包分发的内置 provider catalog（不含密钥） |
-| `docs/design/providers.catalog.example.json` | 内置 provider catalog 示例与字段说明 |
-| `docs/design/media.catalog.example.json` | 媒体 provider、模型、路线与回退示例 |
+| `docs/superpowers/specs/examples/providers.catalog.example.json` | 内置 provider catalog 示例与字段说明 |
+| `docs/superpowers/specs/examples/media.catalog.example.json` | 媒体 provider、模型、路线与回退示例 |
 
 ### D. 术语
 

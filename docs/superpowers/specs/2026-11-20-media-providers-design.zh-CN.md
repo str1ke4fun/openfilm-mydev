@@ -1,3 +1,11 @@
+---
+id: SPEC-003
+type: spec
+status: 待审
+date: 2026-11-20
+related: [R-509, R-503, R-504, R-505, R-507, R-508]
+---
+
 # 媒体 Provider / 模型多候选设计
 
 > 状态：设计草案 v0.3（按 LLM 侧同构重写）  
@@ -329,7 +337,7 @@ image 没有可用候选
 
 - 源码/随包：`packages/openfilm/studio/server/providers/media.catalog.json`
 - 用户覆盖：`~/.openfilm/media.catalog.json`（可选，P2）
-- 示例：`docs/design/media.catalog.example.json`
+- 示例：`docs/superpowers/specs/examples/media.catalog.example.json`
 - 用户设置：`~/.openfilm/providers.json`
 
 放在 `packages/openfilm` 而不是 `apps/desktop/resources`，因为 `npx openfilm` 和桌面版共用同一个 Studio server；桌面资源目录里的文件 CLI 读不到。
@@ -370,7 +378,7 @@ image 没有可用候选
 }
 ```
 
-完整示例见 `docs/design/media.catalog.example.json`。
+完整示例见 `docs/superpowers/specs/examples/media.catalog.example.json`。
 
 ### 5.3 按协议接，不按厂商接
 
@@ -730,11 +738,11 @@ Settings → Services 改成两层：
 
 ## 附录 A：示例与相关文档
 
-- `docs/design/media.catalog.example.json`：provider、模型、路线、回退策略的完整示例。
-- `docs/design/media-provider-contract.zh-CN.md`：实现契约；扁平 provider、能力归一化、路由算法、accepted 守卫与代码骨架。
-- `docs/design/harness-providers.zh-CN.md`：LLM/harness 侧的对应设计。
-- `docs/design/novice-onboarding.zh-CN.md`：模型选择卡片和失败恢复的 UI 契约。
-- `docs/design/clip-perception.zh-CN.md`：为什么“音频输入能力”必须在路由层可见。
+- `docs/superpowers/specs/examples/media.catalog.example.json`：provider、模型、路线、回退策略的完整示例。
+- `docs/superpowers/specs/2026-11-20-media-provider-contract-design.zh-CN.md`：实现契约；扁平 provider、能力归一化、路由算法、accepted 守卫与代码骨架。
+- `docs/superpowers/specs/2026-11-20-harness-providers-design.zh-CN.md`：LLM/harness 侧的对应设计。
+- `docs/superpowers/specs/2026-11-20-novice-onboarding-design.zh-CN.md`：模型选择卡片和失败恢复的 UI 契约。
+- `docs/superpowers/specs/2026-11-20-clip-perception-design.zh-CN.md`：为什么“音频输入能力”必须在路由层可见。
 
 ## 附录 B：预计改动点
 
