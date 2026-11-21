@@ -4,7 +4,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { changeSettings } from '../keys.mjs';
-import { chooseProvider, freshProviders, listProviders } from './index.mjs';
+import { chooseProvider, freshProviders, listProviders, routeRegistry } from './index.mjs';
 
 /* A home of its own: the flat providers below are the only ones configured. OpenFilm's own service is never asked. */
 before(() => {
@@ -50,4 +50,15 @@ test('a flat provider that goes away is dropped on the next refresh', async () =
   await changeSettings((s) => { delete s.providers.gateway; delete s.keys.gateway; });
   await freshProviders();
   assert.equal(listProviders().some((p) => p.id === 'gateway'), false);
+});
+
+test('a catalog preset does not replace a built-in provider of the same id; the person\'s own override does', async () => {
+  const registry = await routeRegistry({ providers: {}, keys: {}, off: [] });
+  assert.equal(registry.provider('local').api, 'builtin:local', 'the running Local service keeps its id');
+  const overridden = await routeRegistry({
+    providers: { local: { name: 'My local', api: 'media-json', baseURL: 'https://media.example.com/v1', models: [] } },
+    keys: { local: 'local-key-12345678' },
+    off: [],
+  });
+  assert.equal(overridden.provider('local').api, 'media-json', 'a provider the person configured wins');
 });

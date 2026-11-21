@@ -186,7 +186,12 @@ export async function routeRegistry(settings) {
   ]);
   const flat = createRegistry({ settings, catalog });
   const builtins = flatFromProviders(BUILT_IN).map((provider) => ({ ...provider, enabled: !(settings.off ?? []).includes(provider.id) }));
-  const byId = new Map([...builtins, ...flat.providers].map((provider) => [provider.id, provider]));
+  const configured = new Set(Object.keys(settings.providers ?? {}));
+  /* a catalog preset stays available (models list), but a built-in module wins an id collision unless the person
+     configured that id themselves: `local` must remain the running local service, not the catalog's example address */
+  const presets = flat.providers.filter((provider) => !configured.has(provider.id) && !BUILT_IN.some((p) => p.id === provider.id));
+  const overrides = flat.providers.filter((provider) => configured.has(provider.id));
+  const byId = new Map([...presets, ...builtins, ...overrides].map((provider) => [provider.id, provider]));
   /** @param {string} id */
   const existing = (id) => OWN.find((p) => p.id === id) ?? null;
   return {
