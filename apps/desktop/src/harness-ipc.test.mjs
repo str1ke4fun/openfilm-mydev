@@ -203,6 +203,21 @@ test('probe uses an env key only for a DSH-owned provider whose variable is unch
   assert.equal(again.code, 'key-missing');
 });
 
+test('a key with a non-ASCII character is refused when saved and never reaches an HTTP header', async () => {
+  let seen = null;
+  const { runtime, dataDir } = runtimeFor({ probe: async (request) => { seen = request; return { ok: true }; } });
+  const refused = await runtime.setKey({ providerId: 'company-fatfish', key: '公司肥鱼密钥-1234' });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.code, 'invalid-key');
+
+  /* an older build could have stored one: probe must still answer a sentence, not a ByteString error */
+  harnessKeys({ file: join(dataDir, 'harness-keys.json'), seal, unseal }).set('deepseek', 'company-fatfish', '公司肥鱼密钥-1234');
+  const probed = await runtime.probe({ providerId: 'company-fatfish' });
+  assert.equal(probed.ok, false);
+  assert.equal(probed.code, 'invalid-key');
+  assert.equal(seen, null, 'no request was sent with a header it cannot carry');
+});
+
 test('sync writes the desktop profile with a backup; backup keeps the current overlay', async () => {
   const { runtime } = runtimeFor();
   const read = await runtime.read();

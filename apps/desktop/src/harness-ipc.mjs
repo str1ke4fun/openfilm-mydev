@@ -266,11 +266,17 @@ export function createHarnessRuntime({
       return { ok: true, overlayPath: overlay, warnings, sourceHash: currentHash, backup: previous };
     },
 
-    /** Store (or clear, with an empty key) one provider's key. The key never comes back out of this call. */
+    /** Store (or clear, with an empty key) one provider's key. The key never comes back out of this call.
+     *  An API key is printable ASCII: a non-Latin-1 character cannot go in an HTTP header, and is refused here
+     *  rather than at the first request. */
     async setKey({ providerId, key } = {}) {
       const id = String(providerId ?? '');
       if (!id) return { ok: false, code: 'invalid-provider', error: 'A provider id is needed.' };
-      return keys.set(harness, id, key);
+      const value = typeof key === 'string' ? key.trim() : '';
+      if (value && !/^[\x21-\x7e]+$/.test(value)) {
+        return { ok: false, code: 'invalid-key', error: 'An API key is printable ASCII with no spaces. Paste the key itself, not a label or translated text.' };
+      }
+      return keys.set(harness, id, value);
     },
 
     /** One minimal request to the provider, never a generation. The result never carries the key.
@@ -291,6 +297,9 @@ export function createHarnessRuntime({
         if (original && original.apiKeyEnv === target.apiKeyEnv) key = env[target.apiKeyEnv] ?? null;
       }
       if (!key) return { ok: false, code: 'key-missing', error: `No key for ${target.displayName ?? target.apiKeyEnv ?? target.id}.` };
+      if (!/^[\x21-\x7e]+$/.test(key)) {
+        return { ok: false, code: 'invalid-key', error: 'The saved key has characters an HTTP header cannot carry. Set it again (printable ASCII, no spaces).' };
+      }
       const format = FORMATS[target.api] ?? 'responses';
       const started = now();
       try {
