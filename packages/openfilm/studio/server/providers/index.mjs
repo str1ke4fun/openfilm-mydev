@@ -117,7 +117,13 @@ export async function freshProviders(/** @type {{ force?: boolean }} */ options 
  * @param {string} id @param {Verb} verb @param {ProviderSettings} settings @param {boolean} strict
  */
 async function named(id, verb, settings, strict) {
-  const provider = OWN.find((p) => p.id === id);
+  let provider = OWN.find((p) => p.id === id);
+  /* a flat provider configured in settings, asked for before Studio's startup refresh has registered it */
+  if (!provider && settings.providers?.[id]) {
+    const flat = /** @type {any[]} */ (await flatProviders(settings, []));
+    provider = flat.find((p) => p.id === id) ?? null;
+    if (provider) OWN.push(provider);
+  }
   const fail = (/** @type {string} */ why) => { if (strict) throw new Error(why); return null; };
   if (!provider) return fail(`There is no provider "${id}": use ${OWN.map((p) => p.id).join(', ')}.`);
   if (/** @type {{ unsupportedApi?: boolean, mediaProvider?: { api?: string } }} */ (provider).unsupportedApi) {
