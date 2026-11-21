@@ -507,11 +507,17 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
   idle.unref?.();
 
   return {
-    /** Quiet sessions for the shared background catalog; never reused by a conversation. */
-    openProbeSession: async (agent, onOptions) => new AgentSession({
-      agent, cwd: probeFolder(), binDir, fallbackDir, env, harness: await harnessFor(agent), forget: true,
-      onUpdate: (update) => { if (update?.sessionUpdate === 'config_option_update') onOptions(update.configOptions); },
-    }),
+    /** Quiet sessions for the shared background catalog; never reused by a conversation. The probe is started as a
+        real session is (`launchHarness`: DSH's `--patch` overlay and its providers' key variables): the models it
+        reports are the ones the menu offers, and a probe of the plain profile would offer models no session has. */
+    openProbeSession: async (agent, onOptions) => {
+      const launch = await launchFor(agent);
+      return new AgentSession({
+        agent, cwd: probeFolder(), binDir, fallbackDir, env, harness: await harnessFor(agent), forget: true,
+        args: launch?.args, extraEnv: launch?.env,
+        onUpdate: (update) => { if (update?.sessionUpdate === 'config_option_update') onOptions(update.configOptions); },
+      });
+    },
     isBusy: () => activePrompts > 0,
     working,
     /** the agent the chat last started a conversation with, or null */

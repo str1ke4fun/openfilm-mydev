@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, mkdtempSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readLog } from './chat-store.mjs';
@@ -225,4 +225,47 @@ setInterval(() => {}, 1000);
     agents.closeAll();
     setChosenPaths({});
   }
+});
+
+test("the model menu's background probe starts DSH with OpenFilm's patch: the harness's models, not the plain profile's", async (t) => {
+  /* DeepSeek Harness as a fake over ACP: the models it reports depend on the patch it was started with */
+  const { setChosenPaths } = await import('./agents.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'of-probe-'));
+  const program = join(dir, 'dsh.mjs');
+  const argvFile = join(dir, 'argv.json');
+  const overlay = join(dir, 'dsh-acp.patch.yml');
+  writeFileSync(program, `import { writeFileSync } from 'node:fs';
+writeFileSync(${JSON.stringify(argvFile)}, JSON.stringify(process.argv.slice(2)));
+let buf = '';
+const send = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
+const patched = process.argv.includes('--patch');
+const models = patched
+  ? [{ value: '["test-fish","deepseek-v4-1-flash-261017"]', name: 'deepseek-v4-1-flash-261017 · test-fish' }]
+  : [{ value: '["deepseek-official","deepseek-v4-flash"]', name: 'deepseek-v4-flash · DeepSeek' }];
+process.stdin.on('data', (d) => {
+  buf += d;
+  let i;
+  while ((i = buf.indexOf('\\n')) >= 0) {
+    const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);
+    let result;
+    if (m.method === 'initialize') result = { protocolVersion: 1, agentCapabilities: {}, authMethods: [] };
+    else if (m.method === 'session/new') result = { sessionId: 's1', configOptions: [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: models[0].value, options: models }] };
+    if (result) send({ jsonrpc: '2.0', id: m.id, result });
+  }
+});
+setInterval(() => {}, 1000);
+`);
+  setChosenPaths({ deepseek: program });
+  const api = registerLocalAgentIpc({ handle: () => {} }, {
+    trusted: () => true,
+    launchHarness: async (id) => (id === 'deepseek' ? { args: ['--patch', overlay], env: { TEST_FISH_API_KEY: 'test' } } : null),
+  });
+  t.after(() => { api.closeAll(); setChosenPaths({}); });
+  const session = await api.openProbeSession('deepseek', () => {});
+  try {
+    const info = await session.start();
+    const model = info.configOptions.find((option) => option.category === 'model');
+    assert.equal(model.currentValue, '["test-fish","deepseek-v4-1-flash-261017"]');
+    assert.deepEqual(JSON.parse(readFileSync(argvFile, 'utf8')), ['--profile', 'acp', '--patch', overlay]);
+  } finally { session.close(); }
 });

@@ -860,8 +860,13 @@ async function start() {
       return stdout;
     },
     log: (line) => log(`${line}\n`),
-    /* a running session still has the old overlay: it is closed, and the next one starts with the saved one */
-    onSaved: () => localAgents?.closeAgent?.('deepseek'),
+    /* a running session still has the old overlay: it is closed, and the next one starts with the saved one. The
+       shared catalog is what the model menu offers, so it is refreshed too: a saved overlay can add or retire
+       providers, and a menu that keeps the old ones hands the agent a model it no longer offers */
+    onSaved: () => {
+      localAgents?.closeAgent?.('deepseek');
+      agentCatalogs?.refresh('deepseek', { fresh: true });
+    },
   });
   registerHarnessIpc(ipcMain, { harness, trusted: fromPage });
   /* one platform over Claude Code, Codex and DSH: their current configs, the providers CC-switch already has, keys
