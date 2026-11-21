@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * L0 inspection: what a media file is, without watching or listening to it. One file becomes an asset record (the
- * shape `.film/assets.json` keeps, docs/design/clip-perception.zh-CN.md §4); a folder becomes every media file it
+ * shape `.film/assets.json` keeps, docs/superpowers/specs/2026-11-20-clip-perception-design.zh-CN.md §4); a folder becomes every media file it
  * holds, with duplicates found by sha256 and a role inferred from its path.
  *
  * Read only: nothing here writes into a project. `manifest.mjs` is the one that writes the manifest.
@@ -61,7 +61,7 @@ const ROLE_TABLE = [
 /** @typedef {'primary'|'reference'|'example'|'music'|'sfx'|'graphic'|'discard'|'unknown'} Role */
 
 /**
- * @typedef {object} AssetRecord The manifest's one asset (docs/design/clip-perception.zh-CN.md §4)
+ * @typedef {object} AssetRecord The manifest's one asset (docs/superpowers/specs/2026-11-20-clip-perception-design.zh-CN.md §4)
  * @property {string} id
  * @property {string} path relative to the project, `/` separated (a single file keeps the path it was given)
  * @property {string} sha256

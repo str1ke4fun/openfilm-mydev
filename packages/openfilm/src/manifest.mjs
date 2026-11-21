@@ -4,7 +4,7 @@
  * file under the project (L0 only: `inspect.mjs`), keeps the id and role a person gave an asset before, and records
  * empty coverage that later observation fills. `--check` validates the file as it is and writes nothing.
  *
- * The file's shape is docs/design/clip-perception.zh-CN.md §4. `role` is the only field a person is expected to
+ * The file's shape is docs/superpowers/specs/2026-11-20-clip-perception-design.zh-CN.md §4. `role` is the only field a person is expected to
  * override: a re-scan never takes it back.
  */
 import { createHash } from 'node:crypto';

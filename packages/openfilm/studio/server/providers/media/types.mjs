@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * The shapes the media provider contract is written in (docs/design/media-provider-contract.zh-CN.md §4).
+ * The shapes the media provider contract is written in (docs/superpowers/specs/2026-11-20-media-provider-contract-design.zh-CN.md §4).
  *
  * These are types only: nothing here runs, and nothing here reads a file, a key or the network. A provider is flat
  * (`id + api + baseURL + apiKeyEnv + models[]`); its `api` chooses an adapter, and a route is an ordered list of
