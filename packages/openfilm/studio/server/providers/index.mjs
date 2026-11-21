@@ -38,6 +38,8 @@ import keenable from './keenable.mjs';
 import openfilm from './openfilm.mjs';
 import local from './local.mjs';
 import { addedProblems, addedProviders } from './added.mjs';
+import { loadCatalog } from './media/catalog.mjs';
+import { createRegistry } from './media/registry.mjs';
 
 /**
  * @typedef {import('./contract.mjs').Provider} Provider @typedef {import('./contract.mjs').Verb} Verb
@@ -55,13 +57,53 @@ const USE_VERBS = /** @type {Verb[]} */ (['tts', 'music', 'sfx', 'asr', 'cutout'
 
 export const listProviders = () => OWN;
 
+/** The catalog that ships with Studio, read once (a missing or broken one leaves the built-in providers working). */
+let shippedCatalog;
+/** @returns {Promise<import('./media/catalog.mjs').Catalog>} */
+const mediaCatalog = async () => {
+  shippedCatalog ??= await loadCatalog().catch(() => /** @type {any} */ ({ version: 2, providers: [], routes: {}, fallback: {} }));
+  return shippedCatalog;
+};
+
 /**
- * The providers brought up to date: the ones the person added read again, and the models of those whose service says
- * what it offers (`refresh`).
+ * The person's flat providers (media-provider-contract §4.2): each becomes a `Provider` `get.mjs` can use, through
+ * the adapter its `api` names. One whose api has no adapter is kept visible, so the reason is `unsupported-api` and not
+ * a silent absence. A flat provider whose id is a built-in provider's is left to the built-in module (its key and id
+ * are the same); the catalog still describes its models for routing.
+ * @param {import('../keys.mjs').ProviderSettings} settings
+ */
+async function flatProviders(settings, taken) {
+  const configured = Object.keys(settings.providers ?? {});
+  if (!configured.length) return [];
+  const catalog = await mediaCatalog();
+  const registry = createRegistry({ settings, catalog });
+  return configured
+    .filter((id) => !BUILT_IN.some((p) => p.id === id) && !taken.some((p) => p.id === id))
+    .map((id) => {
+      try {
+        return registry.runtime(id);
+      } catch {
+        const flat = registry.provider(id);
+        if (!flat) return null;
+        return {
+          id: flat.id, name: flat.name ?? flat.id, env: flat.apiKeyEnv ?? '', keysUrl: flat.keysUrl ?? '', billingUrl: flat.billingUrl ?? '',
+          verbs: [], models: {}, mediaProvider: flat, adapter: null, unsupportedApi: true,
+          run: async () => { throw Object.assign(new Error(`No media adapter for the "${flat.api}" api.`), { code: 'unsupported-api' }); },
+        };
+      }
+    })
+    .filter(Boolean);
+}
+
+/**
+ * The providers brought up to date: the ones the person added read again, their flat media providers added, and the
+ * models of those whose service says what it offers (`refresh`).
  */
 export async function freshProviders(/** @type {{ force?: boolean }} */ options = {}) {
+  const settings = await readSettings();
   const added = await addedProviders(new Set(BUILT_IN.map((p) => p.id)));
-  OWN.splice(BUILT_IN.length, OWN.length - BUILT_IN.length, ...added);
+  const flat = await flatProviders(settings, added);
+  OWN.splice(BUILT_IN.length, OWN.length - BUILT_IN.length, ...added, ...flat);
   await Promise.all(OWN.map((p) => p.refresh?.(options)));
   return OWN;
 }
@@ -75,6 +117,9 @@ async function named(id, verb, settings, strict) {
   const provider = OWN.find((p) => p.id === id);
   const fail = (/** @type {string} */ why) => { if (strict) throw new Error(why); return null; };
   if (!provider) return fail(`There is no provider "${id}": use ${OWN.map((p) => p.id).join(', ')}.`);
+  if (/** @type {{ unsupportedApi?: boolean, mediaProvider?: { api?: string } }} */ (provider).unsupportedApi) {
+    return fail(`${provider.name} uses the "${/** @type {{ mediaProvider?: { api?: string } }} */ (provider).mediaProvider?.api}" protocol, which this OpenFilm has no adapter for (unsupported-api).`);
+  }
   if (provider.ready && !provider.verbs.includes(verb)) {
     return fail(`No local model for ${verb} is installed and on: the person installs one in Studio (the OpenFilm logo at the top left opens Settings → Services → Local services).`);
   }
