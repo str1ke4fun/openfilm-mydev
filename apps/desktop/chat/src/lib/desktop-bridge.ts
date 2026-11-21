@@ -39,8 +39,32 @@ export interface RosterAgent {
   byok?: { models: Array<{ id: string; name: string; format: 'responses' | 'chat' | 'anthropic'; baseUrl: string; model: string; levels: string[]; effort: string; last4: string }> };
 }
 
-export interface LocalAgentState {
-  setupRequired?: 'code-tab' | null;
+/** One provider of a harness (apps/desktop/src/harness-profile.mjs `publicProfile`): never the key, only its source. */
+export interface HarnessProvider {
+  id: string;
+  displayName?: string;
+  api?: string;
+  baseURL?: string;
+  apiKeyEnv?: string;
+  models?: Array<{ id: string; name?: string; contextWindow?: number; maxTokens?: number }>;
+  origin?: string;
+  keyStatus?: 'openfilm' | 'dsh' | 'env' | 'missing' | string;
+  last4?: string;
+}
+
+export interface HarnessProfile {
+  harness?: string;
+  profile?: string;
+  path?: string | null;
+  profileHash?: string | null;
+  hash?: string | null;
+  providers?: HarnessProvider[];
+  defaultModel?: { provider: string; model: string } | null;
+  acpModel?: { provider: string; model: string } | null;
+  keyStatus?: Record<string, string>;
+}
+
+export interface LocalAgentState {  setupRequired?: 'code-tab' | null;
   id: LocalAgentId;
   label: string;
   /** The executable it uses: the one the person chose, one found on the PATH or in installers' folders, or the copy inside the maker's app. null = not installed. */
@@ -192,6 +216,21 @@ export interface DesktopBridge {
   };
   /** Studio's Settings, on Agents (or Providers). */
   openSettings?(section?: 'agents' | 'providers'): void;
+  /** A harness's providers (apps/desktop/src/harness-ipc.mjs): read, write the OpenFilm overlay, probe, set a key.
+   *  No key value ever comes back: `keyStatus` and `last4` only. */
+  harness?: {
+    read(opts?: { harness?: string; profile?: string }): Promise<{ ok: boolean; profile?: HarnessProfile; overlayPath?: string | null; catalog?: unknown; code?: string; error?: string }>;
+    save(opts?: Record<string, unknown>): Promise<{ ok: boolean; overlayPath?: string; warnings?: unknown[]; code?: string; error?: string }>;
+    probe(opts: { providerId: string }): Promise<{ ok: boolean; latencyMs?: number; error?: string; code?: string }>;
+    setKey(opts: { providerId: string; key: string }): Promise<{ ok: boolean; last4?: string | null; error?: string }>;
+  };
+  /** Readiness (apps/desktop/src/setup-ipc.mjs): each harness's state, dismissals, the default agent. */
+  setup?: {
+    read(): Promise<unknown>;
+    check(): Promise<unknown>;
+    dismiss(id: string): Promise<unknown>;
+    setDefaultAgent(id: string | null): Promise<unknown>;
+  };
   /** Studio's language, whenever it changes (its <html lang>). */
   onLanguage?(listener: (language: string) => void): () => void;
   localAgents?: {

@@ -15,6 +15,7 @@ import { desktopBridge, type RosterAgent } from '@/lib/desktop-bridge';
 import { useLocalAgents } from '../state/local-agent-store';
 import { AgentIcon, hasAgentIcon } from './AgentIcons';
 import { InlineRecovery } from './InlineRecovery';
+import { HarnessProviders } from './HarnessProviders';
 
 const DISMISSED = 'openfilm.readiness.dismissed.v1';
 /** The agents worth showing first when nothing is ready: the ones the app is most likely to have set up. */
@@ -58,7 +59,7 @@ function openAgentSettings(): void {
   desktopBridge()?.openSettings?.('agents');
 }
 
-function Row({ agent, onCheck }: { agent: RosterAgent; onCheck: () => void }) {
+function Row({ agent, onCheck, onProviders }: { agent: RosterAgent; onCheck: () => void; onProviders: () => void }) {
   const t = useT();
   const [open, setOpen] = React.useState(false);
   const name = agent.id === 'byok' ? t('composer.agentOwnKey') : agent.name;
@@ -84,6 +85,12 @@ function Row({ agent, onCheck }: { agent: RosterAgent; onCheck: () => void }) {
           {action.label}
           {agent.status === 'checking' ? <RefreshCw size={12} aria-hidden /> : <ArrowUpRight size={12} aria-hidden />}
         </button>
+        {agent.id === 'deepseek' ? (
+          <button type="button" onClick={onProviders} title={t('readiness.providers')}
+            className="shrink-0 rounded-full px-1.5 py-1 text-[11.5px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
+            {t('readiness.providers')}
+          </button>
+        ) : null}
       </div>
       {open ? (
         <div className="border-t border-[var(--border)] px-3 py-2">
@@ -105,6 +112,7 @@ export function ReadinessPanel() {
   const roster = useLocalAgents((s) => s.roster);
   const refresh = useLocalAgents((s) => s.refresh);
   const [dismissed, setDismissed] = React.useState(wasDismissed);
+  const [providersOpen, setProvidersOpen] = React.useState(false);
   const rows = readinessRows(roster);
 
   if (dismissed || !roster?.length || rows.length === 0) return null;
@@ -126,16 +134,22 @@ export function ReadinessPanel() {
         </button>
       </div>
       <ul className="mt-2.5 flex flex-col gap-1.5">
-        {rows.map((agent) => <Row key={agent.id} agent={agent} onCheck={() => { void refresh(); }} />)}
+        {rows.map((agent) => <Row key={agent.id} agent={agent} onCheck={() => { void refresh(); }} onProviders={() => setProvidersOpen(true)} />)}
       </ul>
       <div className="mt-2 flex items-center justify-between gap-2 px-1 text-[12px]">
         <button type="button" onClick={() => { void refresh(); }} className="text-[var(--text-muted)] transition hover:text-[var(--text)]">
           {t('readiness.recheck')}
         </button>
-        <button type="button" onClick={openAgentSettings} className="inline-flex items-center gap-1 font-medium text-[var(--text)] transition hover:underline">
-          {t('readiness.seeAll')}<ArrowUpRight size={12} aria-hidden />
-        </button>
+        <div className="flex items-center gap-3">
+          <button type="button" onClick={() => setProvidersOpen(true)} className="text-[var(--text-muted)] transition hover:text-[var(--text)]">
+            {t('readiness.providers')}
+          </button>
+          <button type="button" onClick={openAgentSettings} className="inline-flex items-center gap-1 font-medium text-[var(--text)] transition hover:underline">
+            {t('readiness.seeAll')}<ArrowUpRight size={12} aria-hidden />
+          </button>
+        </div>
       </div>
+      <HarnessProviders open={providersOpen} onClose={() => setProvidersOpen(false)} />
     </section>
   );
 }
