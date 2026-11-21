@@ -13,6 +13,7 @@ import { ConversationBar } from '@/components/ConversationSessionBar';
 import { ProjectConversation, TurnUndoContext, primeStoredTranscript } from '@/components/ProjectConversation';
 import type { ProjectVersion } from '@/components/project-version';
 import { ProjectStarters } from '@/components/ProjectStarters';
+import { ReadinessPanel } from '@/components/ReadinessPanel';
 import { AttachmentPreview, type AttachmentPreviewItem } from '@/components/AttachmentPreview';
 import { ModelPopover } from '@/components/ModelPopover';
 import { Popover } from '@/components/Popover';
@@ -1212,6 +1213,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
                     {blank ? (
                       <div ref={thread.contentRef}>
                         <ProjectStarters />
+                        <ReadinessPanel />
                       </div>
                     ) : (
                       <div ref={thread.contentRef} className="min-w-0 shrink-0">
