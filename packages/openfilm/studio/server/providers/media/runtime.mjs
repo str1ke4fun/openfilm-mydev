@@ -1,0 +1,111 @@
+// @ts-check
+/**
+ * The thin wrapper that makes a flat MediaProvider look like the `Provider` shape `get.mjs` already uses
+ * (contract §4.4). It groups the flat `models[]` by capability for the old UI, adds `voice`/`web-fetch`, and sends
+ * runs through the adapter chosen by `api`.
+ */
+
+/** @typedef {import('./types.mjs').MediaAdapter} MediaAdapter */
+/** @typedef {import('./types.mjs').MediaProvider} MediaProvider */
+/** @typedef {import('./types.mjs').RuntimeProvider} RuntimeProvider */
+/** @typedef {import('./types.mjs').Capability} Capability */
+
+/** Group a flat model list by capability, keeping the spec and dialogue flag the old UI reads. */
+function groupModels(models) {
+  /** @type {Record<string, any[]>} */
+  const grouped = {};
+  for (const model of models ?? []) {
+    const capability = model?.capability;
+    if (!capability) continue;
+    (grouped[capability] ??= []).push({
+      id: model.id,
+      ...(model.name ? { name: model.name } : {}),
+      ...(model.spec ? { spec: model.spec } : {}),
+      ...(model.features?.dialogue ? { dialogue: true } : {}),
+      ...(model.features ? { features: model.features } : {}),
+    });
+  }
+  return grouped;
+}
+
+/** The verbs a grouped model list serves: its capabilities, plus voice for tts and web-fetch for web-search. */
+function verbsFor(grouped) {
+  const verbs = Object.keys(grouped);
+  if (grouped.tts) verbs.push('voice');
+  if (grouped['web-search']) verbs.push('web-fetch');
+  return /** @type {any[]} */ ([...new Set(verbs)]);
+}
+
+/**
+ * A flat provider as the runtime Provider `get.mjs` calls, bound to one adapter.
+ * @param {MediaProvider} flat
+ * @param {MediaAdapter} adapter
+ * @param {{ keys?: Record<string, string>, off?: string[] }} [settings]
+ * @param {Record<string, string | undefined>} [env]
+ * @returns {RuntimeProvider}
+ */
+export function createRuntimeProvider(flat, adapter, settings = {}, env = {}) {
+  /** The key this provider would run with, for free probes and refreshes. */
+  const key = () => settings.keys?.[flat.id] || (flat.apiKeyEnv ? env[flat.apiKeyEnv] ?? '' : '');
+
+  /** @type {RuntimeProvider & { degraded?: boolean }} */
+  const runtime = {
+    id: flat.id,
+    name: flat.name ?? flat.id,
+    env: flat.apiKeyEnv ?? '',
+    keysUrl: flat.keysUrl ?? '',
+    billingUrl: flat.billingUrl ?? '',
+    ...(flat.pricingUrl ? { pricingUrl: flat.pricingUrl } : {}),
+    verbs: [],
+    models: {},
+    mediaProvider: flat,
+    adapter,
+    degraded: false,
+
+    modelFor(capability, requested) {
+      const models = flat.models.filter((model) => model.capability === capability);
+      return models.find((model) => model.id === requested) ?? models[0] ?? null;
+    },
+
+    async run(verb, args, ctx) {
+      return adapter.run(flat, verb, args, { ...ctx, provider: flat });
+    },
+
+    /**
+     * Ask the adapter what models it offers now. Never throws: on failure the previous list stays and the provider is
+     * marked degraded, so a route can still explain itself.
+     * @param {{ force?: boolean, fetch?: typeof fetch }} [options]
+     */
+    async refresh(options = {}) {
+      if (!adapter.refresh) return;
+      try {
+        const models = await adapter.refresh(flat, { key: key(), ...options });
+        if (Array.isArray(models) && models.length) {
+          flat.models = models;
+          runtime.models = groupModels(flat.models);
+          runtime.verbs = verbsFor(runtime.models);
+        }
+        runtime.degraded = false;
+      } catch {
+        runtime.degraded = true;
+      }
+    },
+
+    /**
+     * A cheap, non-generating check. Adapters without one answer `unknown` rather than pretending a paid run passed.
+     * @param {{ fetch?: typeof fetch }} [options]
+     */
+    async probe(options = {}) {
+      if (!adapter.probe) return { status: 'unknown', checkedAt: Date.now() };
+      try {
+        return await adapter.probe(flat, { key: key(), ...options });
+      } catch (e) {
+        return { status: 'unreachable', checkedAt: Date.now(), detail: e instanceof Error ? e.message : String(e) };
+      }
+    },
+  };
+
+  runtime.models = groupModels(flat.models);
+  runtime.verbs = verbsFor(runtime.models);
+  return runtime;
+}
