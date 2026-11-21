@@ -38,8 +38,6 @@ import keenable from './keenable.mjs';
 import openfilm from './openfilm.mjs';
 import local from './local.mjs';
 import { addedProblems, addedProviders } from './added.mjs';
-import { loadCatalog } from './media/catalog.mjs';
-import { createRegistry } from './media/registry.mjs';
 
 /**
  * @typedef {import('./contract.mjs').Provider} Provider @typedef {import('./contract.mjs').Verb} Verb
@@ -61,7 +59,10 @@ export const listProviders = () => OWN;
 let shippedCatalog;
 /** @returns {Promise<import('./media/catalog.mjs').Catalog>} */
 const mediaCatalog = async () => {
-  shippedCatalog ??= await loadCatalog().catch(() => /** @type {any} */ ({ version: 2, providers: [], routes: {}, fallback: {} }));
+  if (!shippedCatalog) {
+    const { loadCatalog } = await import('./media/catalog.mjs');
+    shippedCatalog = await loadCatalog().catch(() => /** @type {any} */ ({ version: 2, providers: [], routes: {}, fallback: {} }));
+  }
   return shippedCatalog;
 };
 
@@ -76,6 +77,7 @@ async function flatProviders(settings, taken) {
   const configured = Object.keys(settings.providers ?? {});
   if (!configured.length) return [];
   const catalog = await mediaCatalog();
+  const { createRegistry } = await import('./media/registry.mjs');
   const registry = createRegistry({ settings, catalog });
   return configured
     .filter((id) => !BUILT_IN.some((p) => p.id === id) && !taken.some((p) => p.id === id))
@@ -151,6 +153,105 @@ function fill(s) {
     /* the kind had no route at all: it gets this one; a route whose provider went stays, to be explained */
     if (!s.routes[verb]?.length) s.routes[verb] = [{ provider: next.id }];
   }
+}
+
+/** The project's route overrides, when the project keeps any (`<project>/.film/settings.json`); never a key. */
+async function projectRoutesFor(root) {
+  if (!root) return {};
+  try {
+    const [{ readFile }, { join }] = await Promise.all([import('node:fs/promises'), import('node:path')]);
+    const raw = JSON.parse(await readFile(join(root, '.film', 'settings.json'), 'utf8'));
+    return raw && typeof raw.mediaRoutes === 'object' && raw.mediaRoutes ? raw.mediaRoutes : {};
+  } catch { return {}; }
+}
+
+/**
+ * The registry the resolver needs over both worlds: the built-in provider modules (their own `run`) and the person's
+ * flat providers (through an adapter). `key` answers a key or '' for nothing needed, null for missing.
+ * @param {import('../keys.mjs').ProviderSettings} settings
+ */
+export async function routeRegistry(settings) {
+  const catalog = await mediaCatalog();
+  const [{ createRegistry }, { flatFromProviders, isBuiltIn }] = await Promise.all([
+    import('./media/registry.mjs'), import('./media/builtin.mjs'),
+  ]);
+  const flat = createRegistry({ settings, catalog });
+  const builtins = flatFromProviders(BUILT_IN).map((provider) => ({ ...provider, enabled: !(settings.off ?? []).includes(provider.id) }));
+  const byId = new Map([...builtins, ...flat.providers].map((provider) => [provider.id, provider]));
+  const existing = (id) => OWN.find((p) => p.id === id) ?? null;
+  return {
+    providers: [...byId.values()],
+    provider: (id) => byId.get(id) ?? null,
+    model(provider, id) {
+      const found = typeof provider === 'string' ? byId.get(provider) : provider;
+      return found?.models?.find((model) => model.id === id) ?? null;
+    },
+    key(provider) {
+      const builtIn = isBuiltIn(provider) ? existing(provider.id) : null;
+      if (builtIn) {
+        const found = providerKey(builtIn, settings);
+        return found ? found.key : null;
+      }
+      if (provider.enabled === false) return null;
+      const kept = settings.keys?.[provider.id];
+      if (typeof kept === 'string' && kept) return kept;
+      if (!provider.apiKeyEnv) return '';
+      const fromEnv = process.env[provider.apiKeyEnv];
+      return typeof fromEnv === 'string' && fromEnv ? fromEnv : null;
+    },
+    unsupported: (provider) => (isBuiltIn(provider) ? false : flat.adapterFor(provider) === null),
+    runtime(id) {
+      const builtIn = existing(id);
+      return builtIn ?? flat.runtime(id);
+    },
+    adapterFor: flat.adapterFor,
+  };
+}
+
+/**
+ * The plan for one request, as `get` and `openfilm models explain` both need it: the project's routes, the person's
+ * global routes and a v1 fallback, with `--via/--model/--fallback` on top. Pure after the settings and project file
+ * are read; makes no request and reads no key value.
+ * @param {string} verb @param {Record<string, unknown>} args
+ * @param {{ settings: import('../keys.mjs').ProviderSettings, root?: string | null, via?: string, model?: string,
+ *   fallback?: 'manual' | 'retryable' | 'always', maxCost?: 'free' | 'metered', privacy?: 'local' | 'cloud' | 'either',
+ *   maxAttempts?: number }} options
+ */
+export async function routePlanFor(verb, args, { settings, root = null, via, model, fallback, maxCost, privacy, maxAttempts } = /** @type {any} */ ({})) {
+  const [{ planRoute }, { requirementOf }] = await Promise.all([
+    import('./media/route.mjs'), import('./media/capabilities.mjs'),
+  ]);
+  const registry = await routeRegistry(settings);
+  const projectRoutes = await projectRoutesFor(root);
+  const planArgs = {
+    ...args,
+    ...(maxCost ? { 'max-cost': maxCost } : {}),
+    ...(privacy ? { privacy } : {}),
+  };
+  /* a candidate that names no model is the provider's first for this capability (a v1 use/model migration) */
+  const capability = requirementOf(verb, planArgs).capability;
+  const withFirstModel = (list) => (Array.isArray(list) ? list.map((entry) => ({
+    ...entry,
+    model: entry.model || registry.provider(entry.provider)?.models?.find((model) => model.capability === capability)?.id || '',
+  })) : list);
+  const globalRoutes = withFirstModel(settings.routes?.[capability]);
+  const projectCapability = withFirstModel(projectRoutes[capability]);
+  /* `--model` without `--via` pins the model on the first provider of the route (contract §5.1): it never silently
+     moves the request to another provider. */
+  const pinned = via ?? (model ? (projectCapability?.[0]?.provider ?? globalRoutes?.[0]?.provider) : undefined);
+  const planned = planRoute({
+    verb,
+    args: planArgs,
+    settings: {
+      ...settings,
+      projectRoutes: { ...projectRoutes, [capability]: projectCapability },
+      routes: { ...settings.routes, [capability]: globalRoutes },
+      ...(maxAttempts ? { maxAttempts } : {}),
+    },
+    registry,
+    cli: { ...(pinned ? { via: pinned } : {}), ...(model ? { model } : {}), ...(fallback ? { fallback } : {}) },
+  });
+  return { ...planned, registry };
 }
 
 /** The saved choices. */

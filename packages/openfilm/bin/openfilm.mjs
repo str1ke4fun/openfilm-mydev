@@ -13,6 +13,9 @@ ${[
   '  openfilm look    [what] [t | a-b]    check the film and draw it: a contact sheet with its sound and loudness',
   '  openfilm render  [a-b]               the MP4, saved beside film.html',
   '  openfilm get     [what] [--options]  media: the person\'s own, OpenFilm\'s free library (music, sound effects, stickers), else a connected service',
+  '  openfilm inspect [file|dir]          what the footage is: streams, duration, role, duplicates (--json)',
+  '  openfilm manifest [project]          the project\'s asset manifest: scan, --write, or --check (.film/assets.json)',
+  '  openfilm models  list|explain …      media models, capabilities and why a route would use one (no model calls)',
   '  openfilm skills                      the skills installed for this film; `openfilm skill <name>` prints one',
   '  openfilm publish [folder]            check a workbench or a skill as the community\'s review will, before you publish it',
   '  openfilm <name> [command] …          a command a plugin or a skill brings; its skill or its --help says what it does',
@@ -88,6 +91,41 @@ openfilm skill remove <name>
                   black, each with its time
   --loudness=<n>  say how far the mix is from n LUFS and -1 dBTP, the target render --loudness brings it to
   --json          one JSON object instead of the human lines (ok, duration, clips, mix, warnings, files)`,
+  inspect: `openfilm inspect [file|dir]
+
+  Reads what the footage is, without changing the project: each file's duration, size, streams, audio loudness, its
+  inferred role (primary / reference / example / music / sfx / graphic / discard), its sha256, and duplicates.
+  A folder is walked, hidden folders and .film left out.
+
+  --json          one JSON object: { assets, duplicates, problems }
+  --audio         read loudness and peak (slower)
+  --shots         accepted for the P1 shot list (not computed yet)
+  --quality       accepted for the P1 quality pass (not computed yet)`,
+  manifest: `openfilm manifest [project]
+
+  The project's asset manifest, .film/assets.json: scan the project's media, infer each role, keep roles the person
+  changed, and report duplicates. Without --write it only says what it found.
+
+  --write         write/update .film/assets.json (roles the person set are kept)
+  --check         check the saved manifest against the files; exit 1 when it is missing or stale
+  --json          one JSON object: { manifest, problems, wrote }`,
+  models: `openfilm models list|explain <capability>
+
+  What media models there are, what each can take, and why a route would use one. Read-only: no request, no model
+  call, no key value in the output.
+
+  list            every provider and model, by capability
+  explain <cap>   the candidates a get would try, and every reason one is skipped
+
+  --capability <c>   list only this capability
+  --inputs <a,b>     explain: the inputs the request has (text, image, video, audio, voice-sample, mask, markup, url, lines)
+  --refs <n>         explain: how many reference pictures
+  --seconds <n>      explain: how long the made media is
+  --ratio <r>        explain: the aspect ratio asked for
+  --max-cost <free|metered>   explain: the cost ceiling
+  --privacy <local|cloud|either>  explain: the privacy boundary
+  --via <provider> --model <id>   explain: what a pinned run would do
+  --json          one JSON object`,
   render: `openfilm render [a-b]
 
   Render the project around the current folder to video.
@@ -148,7 +186,7 @@ const keptNotice = async (/** @type {string} */ from = '.') => {
 };
 /* a command a plugin brings (src/plugin-commands.mjs): every word after its name is its own, as typed. OpenFilm's own
    commands are never a plugin's */
-const OWN = ['open', 'look', 'render', 'get', 'skills', 'skill', 'update', 'doctor'];
+const OWN = ['open', 'look', 'render', 'get', 'inspect', 'manifest', 'models', 'skills', 'skill', 'update', 'doctor'];
 const ofPlugin = RAW[0] && !RAW[0].startsWith('-') && !OWN.includes(RAW[0])
   ? await (await import('../src/plugin-commands.mjs')).runPluginCommand(RAW, RUN) : null;
 if (ofPlugin != null) {
@@ -172,7 +210,11 @@ if (ofPlugin != null) {
       options: {
         count: { type: 'string' }, full: { type: 'boolean' }, out: { type: 'string', short: 'o' }, '4k': { type: 'boolean' }, scale: { type: 'string' },
         blur: { type: 'boolean' }, samples: { type: 'string' }, shutter: { type: 'string' }, alpha: { type: 'boolean' }, subtitles: { type: 'boolean' },
-        fps: { type: 'string' }, workers: { type: 'string' }, loudness: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
+        fps: { type: 'string' }, workers: { type: 'string' }, loudness: { type: 'string' }, json: { type: 'boolean' },
+        write: { type: 'boolean' }, check: { type: 'boolean' }, shots: { type: 'boolean' }, audio: { type: 'boolean' }, quality: { type: 'boolean' },
+        capability: { type: 'string' }, inputs: { type: 'string' }, seconds: { type: 'string' }, refs: { type: 'string' }, ratio: { type: 'string' },
+        language: { type: 'string' }, chars: { type: 'string' }, 'max-cost': { type: 'string' }, privacy: { type: 'string' },
+        via: { type: 'string' }, model: { type: 'string' }, help: { type: 'boolean', short: 'h' },
       },
     });
   } catch (e) {
@@ -197,6 +239,37 @@ if (ofPlugin != null) {
   const commands = {
     open: () => open(args[0] ?? null),
     look: () => import('../src/look.mjs').then((m) => m.look(args, opts)),
+    inspect: () => import('../src/inspect.mjs').then(async (m) => {
+      const { statSync } = await import('node:fs');
+      const { resolve } = await import('node:path');
+      const target = resolve(args[0] ?? '.');
+      let result;
+      try {
+        result = statSync(target).isFile()
+          ? { assets: [await m.inspectFile(target, { audio: o.audio === true, shots: o.shots === true, quality: o.quality === true })], duplicates: [], problems: [] }
+          : await m.inspectPath(target, { root: target });
+      } catch (e) {
+        return { ok: false, lines: [`openfilm inspect: ${e instanceof Error ? e.message : String(e)}`] };
+      }
+      if (o.json) return { ok: result.problems.length === 0, lines: [JSON.stringify(result, null, 2)] };
+      const seconds = (n) => (typeof n === 'number' && Number.isFinite(n) ? `${n.toFixed(2)}s` : '-');
+      const lines = result.assets.map((a) => `${String(a.id).padEnd(4)} ${String(a.role).padEnd(9)} ${seconds(a.duration).padStart(8)}  ${a.width ?? '-'}×${a.height ?? '-'}  ${a.path}`);
+      for (const duplicate of result.duplicates) lines.push(`duplicate ${duplicate.sha256.slice(0, 12)}  ${duplicate.paths.join(', ')}`);
+      for (const problem of result.problems) lines.push(`! ${problem}`);
+      return { ok: result.problems.length === 0, lines: lines.length ? lines : ['no media found'] };
+    }),
+    manifest: () => import('../src/manifest.mjs').then(async (m) => {
+      const project = args[0] ?? '.';
+      let result;
+      try { result = await m.manifestFor(project, { write: o.write === true, check: o.check === true }); }
+      catch (e) { return { ok: false, usage: true, lines: [`openfilm manifest: ${e instanceof Error ? e.message : String(e)}`] }; }
+      if (o.json) return { ok: result.problems.length === 0, lines: [JSON.stringify(result, null, 2)] };
+      const assets = result.manifest?.assets?.length ?? 0;
+      const lines = [`${m.manifestPath(project)}  ${assets} asset${assets === 1 ? '' : 's'}${result.wrote ? ' · written' : ''}`];
+      for (const problem of result.problems) lines.push(`! ${problem.code}: ${problem.message}`);
+      return { ok: result.problems.length === 0, lines };
+    }),
+    models: () => import('../src/models-cli.mjs').then((m) => m.modelsCommand(args, opts)),
     /* below the person's own apps, with every browser and encoder it starts: a render takes the computer whole only
        while nothing else wants it */
     render: () => {
@@ -326,7 +399,7 @@ if (ofPlugin != null) {
     const { spawnSync } = await import('node:child_process');
     return ['ffmpeg', 'ffprobe'].some((bin) => spawnSync(bin, ['-version'], { stdio: 'ignore', windowsHide: true }).error);
   };
-  if ((cmd === 'look' || cmd === 'render') && await noFfmpeg()) {
+  if (['look', 'render', 'inspect', 'manifest'].includes(cmd) && await noFfmpeg()) {
     console.error(`${RUN} ${cmd}: needs ffmpeg and ffprobe on the PATH (${FFMPEG_HELP})`);
     process.exit(2);
   }

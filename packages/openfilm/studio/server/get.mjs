@@ -39,7 +39,7 @@ import { dropTranscripts, readTranscript, transcriptIsCurrent, transcriptPath, w
 import { readable } from './files.mjs';
 import { HttpError, json, readJson } from './http.mjs';
 import { kindOf, modelFor, providerKey } from './keys.mjs';
-import { chooseProvider, freshProviders, listProviders, providerSettings } from './providers/index.mjs';
+import { chooseProvider, freshProviders, listProviders, providerSettings, routePlanFor } from './providers/index.mjs';
 import { noteMade } from './media-made.mjs';
 import { addedDir } from './providers/added.mjs';
 import { isOutputName, mediaSeconds, translatedLines, translationAsk } from './providers/common.mjs';
@@ -312,7 +312,7 @@ async function projectFile(root, rel, name, want) {
  * `tell`: says a Notice to the person in Studio. `made`: told once how the files it landed were made is on record.
  * @param {{ via?: string, model?: string, yes?: boolean, ask?: Ask, tell?: (notice: Notice) => void, made?: (root: string) => void, signal?: AbortSignal, recoverOnly?: boolean }} [options] `recoverOnly`: only collect a run already taken (pendingRuns), never start one
  */
-export async function runGet(root, verb, given, { via, model, yes = false, ask, tell, made, signal = new AbortController().signal, recoverOnly = false } = {}) {
+async function runGetOnce(root, verb, given, { via, model, yes = false, ask, tell, made, signal = new AbortController().signal, recoverOnly = false, onCheckpoint, providerInstance } = {}) {
   const args = await checkArgs(root, verb, given);
   const fresh = args.fresh === true;
   delete args.fresh;
@@ -340,8 +340,9 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
     else args.voice = voice.voiceId;
     args.language = voice.language;
   }
-  /* `--via` names one: when it cannot, it says why (no such provider, not this verb, no key) */
-  const provider = await chooseProvider(/** @type {Verb} */ (verb), { via: via ?? null, settings }).catch((e) => { throw usage(e.message); });
+  /* `--via` names one: when it cannot, it says why (no such provider, not this verb, no key). A routed run already
+     resolved the provider and model and hands it over, so a flat provider need not be in the legacy list. */
+  const provider = providerInstance ?? await chooseProvider(/** @type {Verb} */ (verb), { via: via ?? null, settings }).catch((e) => { throw usage(e.message); });
   if (!provider) {
     throw new GetError(`${notConnected([verb])} Tell the person. Until then, make it in code, or use a service the person has a key for (with its API docs), and save it under assets/.`);
   }
@@ -413,7 +414,7 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
     const identity = { verb, args: { ...args, fresh: undefined }, model: runModel ?? null, inputs: await inputVersions(root, spec, args) };
     journal = await mediaTransfer(root, clock.signal).then((t) => t?.request(`${provider.id}\0${keyTag(ctx.key)}`, identity, fresh, ctx.about) ?? null).catch(() => null);
   }
-  if (journal) Object.assign(ctx, { resume: journal.reply?.job, checkpoint: (/** @type {unknown} */ job) => journal.remember({ job }) });
+  if (journal || typeof onCheckpoint === 'function') Object.assign(ctx, { ...(journal?.reply?.job !== undefined ? { resume: journal.reply.job } : {}), checkpoint: (/** @type {unknown} */ job) => { onCheckpoint?.(job); return journal?.remember({ job }); } });
   if (recoverOnly && RESUMABLE.has(provider.id) && !journal?.reply?.job) {
     await journal?.finish(); await journal?.release(); clock.clear();
     throw new GetError(`${provider.name} never took this run, so there is nothing to collect and nothing was paid. Make it again to have it.`);
@@ -463,6 +464,46 @@ export async function runGet(root, verb, given, { via, model, yes = false, ask, 
     await journal?.release();
     clock.clear();
   }
+}
+
+/**
+ * Run `verb` for the project at `root`, landing what it makes. When the kind has a route (v2 `routes`, or a v1
+ * `use/model` migrated to one), the candidates are tried in order and the accepted guard applies; otherwise the
+ * person's choice is used exactly as before. `--via/--model/--fallback/--max-cost/--privacy` narrow this run.
+ * @param {string} root @param {string} verb @param {Record<string, unknown>} given
+ * @param {{ via?: string, model?: string, yes?: boolean, ask?: Ask, tell?: (notice: Notice) => void, made?: (root: string) => void,
+ *   signal?: AbortSignal, recoverOnly?: boolean, fallback?: 'manual' | 'retryable' | 'always', maxCost?: 'free' | 'metered',
+ *   privacy?: 'local' | 'cloud' | 'either', noRoute?: boolean }} [options]
+ */
+export async function runGet(root, verb, given, options = {}) {
+  const { via, model, fallback, maxCost, privacy, recoverOnly = false, noRoute = false } = options;
+  const settings = await providerSettings();
+  const kind = kindOf(verb);
+  /* an explicit --via without --fallback pins a provider (its own path, exactly as before); a route matters when one
+     exists, and --fallback explicitly opens the rest of the chain behind a pinned provider */
+  const routed = !noRoute && !recoverOnly && (Boolean(fallback) || (!via && (settings.routes?.[kind]?.length ?? 0) > 0));
+  if (!routed) return runGetOnce(root, verb, given, options);
+
+  const { plan, registry } = await routePlanFor(verb, given, { settings, root, model, fallback, maxCost, privacy });
+  if (!plan.candidates.length) {
+    const why = plan.diagnostics.map((d) => `${d.code}: ${d.detail}`).join('; ');
+    throw new GetError(`${verb}: no usable provider. ${why || 'Choose a provider and model in Settings → Services.'}`, 1, 'no-route');
+  }
+  const { runRoute } = await import('./providers/media/execute.mjs');
+  const outcome = await runRoute({
+    verb,
+    args: given,
+    plan,
+    ctx: { yes: options.yes === true },
+    run: ({ candidate, model: candidateModel, ctx }) => runGetOnce(root, verb, given, {
+      ...options, via: candidate.provider, model: candidateModel?.id ?? candidate.model, noRoute: true, onCheckpoint: ctx.checkpoint,
+      providerInstance: registry.runtime(candidate.provider),
+    }),
+  });
+  const text = String(outcome.result ?? '');
+  if (!outcome.fallbackUsed) return text;
+  const failed = outcome.attempts.filter((a) => a.status === 'failed').map((a) => `${a.provider}/${a.model} (${a.code ?? 'failed'})`).join('; ');
+  return `${text}\nroute     ${failed}; used ${outcome.provider}/${outcome.model} as the fallback`;
 }
 
 /**
@@ -914,7 +955,8 @@ export async function getRoute(req, res, parts, asks, made) {
     return json(res, 200, parts[0] === 'pending' ? { runs: await pendingRuns(root) } : await recoverRuns(root, made ? { made } : {}));
   }
   if (parts.length || req.method !== 'POST') throw new HttpError(404, 'no such API');
-  const body = /** @type {{ folder?: unknown, verb?: unknown, args?: unknown, via?: unknown, model?: unknown, yes?: unknown }} */ (await readJson(req));
+  const body = /** @type {{ folder?: unknown, verb?: unknown, args?: unknown, via?: unknown, model?: unknown, yes?: unknown,
+   *   fallback?: unknown, maxCost?: unknown, privacy?: unknown }} */ (await readJson(req));
   /* the CLI gone (Ctrl-C): the run stops with it */
   const controller = new AbortController();
   res.once('close', () => { if (!res.writableEnded) controller.abort(); });
@@ -925,6 +967,9 @@ export async function getRoute(req, res, parts, asks, made) {
     const text = await runGet(root, String(body.verb ?? ''), given, {
       ...(typeof body.via === 'string' && body.via ? { via: body.via } : {}),
       ...(typeof body.model === 'string' && body.model ? { model: body.model } : {}),
+      ...(typeof body.fallback === 'string' && ['manual', 'retryable', 'always'].includes(body.fallback) ? { fallback: body.fallback } : {}),
+      ...(typeof body.maxCost === 'string' && ['free', 'metered'].includes(body.maxCost) ? { maxCost: /** @type {'free' | 'metered'} */ (body.maxCost) } : {}),
+      ...(typeof body.privacy === 'string' && ['local', 'cloud', 'either'].includes(body.privacy) ? { privacy: /** @type {'local' | 'cloud' | 'either'} */ (body.privacy) } : {}),
       yes: body.yes === true,
       ask: (spend) => asks.ask(root, spend, controller.signal),
       tell: (notice) => asks.tell(root, notice),

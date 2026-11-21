@@ -385,9 +385,16 @@ export async function getMedia(argv, say) {
     const had = flags[name];
     flags[name] = had === undefined ? value : [...[had].flat(), value];
   }
-  const { help, via, model, yes, ...args } = flags;
+  const { help, via, model, yes, fallback, 'max-cost': maxCost, privacy, 'no-fallback': noFallback, ...args } = flags;
   if (via !== undefined && typeof via !== 'string') return { code: 2, lines: ['openfilm get: --via names a provider, e.g. --via elevenlabs'] };
   if (model !== undefined && typeof model !== 'string') return { code: 2, lines: ['openfilm get: --model names a model, e.g. --model eleven_v4'] };
+  if (fallback !== undefined && !['manual', 'retryable', 'always'].includes(String(fallback))) {
+    return { code: 2, lines: ['openfilm get: --fallback is manual, retryable or always'] };
+  }
+  if (maxCost !== undefined && !['free', 'metered'].includes(String(maxCost))) return { code: 2, lines: ['openfilm get: --max-cost is free or metered'] };
+  if (privacy !== undefined && !['local', 'cloud', 'either'].includes(String(privacy))) return { code: 2, lines: ['openfilm get: --privacy is local, cloud or either'] };
+  /* --no-fallback is --fallback manual, said the other way */
+  const fallbackChoice = noFallback === true ? 'manual' : typeof fallback === 'string' ? fallback : undefined;
   /* OpenFilm's own library: searched here, offline and free, with no Studio (src/library-search.mjs) */
   const library = await import('../src/library-search.mjs');
   if (verb && verb in library.LIBRARY_VERBS && help === undefined) {
@@ -407,7 +414,8 @@ export async function getMedia(argv, say) {
   /* the listing is read from a Studio already running, else here: asking what there is starts nothing */
   const run = listing ? await running() : await ensureStudio(say);
   if (!listing && run) {
-    const answer = await post(run, '/api/get', { folder, verb, args, ...(via ? { via } : {}), ...(model ? { model } : {}), yes: yes === true });
+    const answer = await post(run, '/api/get', { folder, verb, args, ...(via ? { via } : {}), ...(model ? { model } : {}), yes: yes === true,
+      ...(fallbackChoice ? { fallback: fallbackChoice } : {}), ...(typeof maxCost === 'string' ? { maxCost } : {}), ...(typeof privacy === 'string' ? { privacy } : {}) });
     if (typeof answer?.text !== 'string') return { code: 1, lines: [`openfilm get: ${answer?.error ?? 'Studio did not say how it went'}`] };
     return { code: answer.ok ? 0 : answer.code === 2 ? 2 : 1, lines: [answer.text] };
   }
