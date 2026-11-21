@@ -124,7 +124,7 @@ export function normalizeMediaError(error) {
   let retryable = typeof e?.retryable === 'boolean' ? e.retryable : RETRYABLE_CODES.has(code);
   if (!retryable && code === 'rate-limited') retryable = true;
 
-  const message = text || ({
+  const message = text || (/** @type {Record<string, string>} */ ({
     auth: 'The service did not accept the key.',
     'rate-limited': 'The service is rate-limiting this account.',
     quota: 'The account has no quota left.',
@@ -135,7 +135,7 @@ export function normalizeMediaError(error) {
     moderation: 'The service refused this content.',
     'job-in-flight': 'The service already accepted this task.',
     'unsupported-api': 'This provider protocol is not supported.',
-  }[code] ?? 'The media request failed.');
+  })[String(code)] ?? 'The media request failed.');
 
   return new MediaError(code, message, { ...(status !== undefined ? { status } : {}), retryable, accepted, cause: error });
 }

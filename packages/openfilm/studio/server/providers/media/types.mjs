@@ -129,6 +129,9 @@
  *   maxAttempts: number,
  *   source: 'cli' | 'project' | 'global' | 'legacy' | 'none',
  *   diagnostics: RouteDiagnostic[],
+ *   skipped?: EvaluatedCandidate[],
+ *   needsConfirmation?: boolean,
+ *   privacy?: 'local' | 'cloud' | 'either',
  *   req?: MediaRequirement,
  * }} RoutePlan
  *
@@ -163,7 +166,9 @@
  * @typedef {import('../contract.mjs').Provider & {
  *   mediaProvider: MediaProvider,
  *   adapter: MediaAdapter,
+ *   degraded?: boolean,
  *   modelFor: (capability: Capability, requested?: string) => MediaModel | null,
+ *   probe?: (options?: Record<string, unknown>) => Promise<{ status: string, checkedAt?: number, latencyMs?: number, source?: string, detail?: string }>,
  * }} RuntimeProvider
  */
 

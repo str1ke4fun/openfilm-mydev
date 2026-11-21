@@ -35,11 +35,13 @@ export function canFallback(plan, err, index) {
   return true;
 }
 
-/** A stable representation of flags, so the same request hashes the same whatever the key order. */
+/** A stable representation of flags, so the same request hashes the same whatever the key order.
+ * @param {unknown} value @returns {unknown} */
 function stable(value) {
   if (Array.isArray(value)) return value.map(stable);
   if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, stable(value[key])]));
+    const object = /** @type {Record<string, unknown>} */ (value);
+    return Object.fromEntries(Object.keys(object).sort().map((key) => [key, stable(object[key])]));
   }
   return value;
 }
@@ -67,15 +69,15 @@ export function idempotencyKey(req, candidate, args) {
  *   approve?: (spend: Record<string, unknown>) => Promise<boolean> | boolean,
  *   run?: (call: {
  *     verb: string, args: Record<string, unknown>, candidate: RouteEntry,
- *     model: import('./types.mjs').MediaModel, provider?: any, index: number, ctx: Record<string, any>,
- *   }) => Promise<import('../contract.mjs').RunResult>,
+ *     model: import('./types.mjs').MediaModel | undefined, provider?: any, index: number, ctx: Record<string, any>,
+ *   }) => Promise<any>,
  * }} options
- * @returns {Promise<{ result: import('../contract.mjs').RunResult, provider: string, model: string, attempts: Attempt[], fallbackUsed: boolean }>}
+ * @returns {Promise<{ result: any, provider: string, model: string, attempts: Attempt[], fallbackUsed: boolean }>}
  */
 export async function runRoute(options) {
   const { verb } = options;
   const args = options.args ?? {};
-  const routePlan = /** @type {RoutePlan} */ (options.plan?.plan ?? options.plan);
+  const routePlan = /** @type {RoutePlan} */ (/** @type {{ plan?: RoutePlan }} */ (options.plan)?.plan ?? options.plan);
   const registry = options.registry;
   const baseCtx = options.ctx ?? {};
   const candidates = routePlan?.candidates ?? [];
@@ -117,7 +119,7 @@ export async function runRoute(options) {
       route: { capability: routePlan.capability, candidateIndex: i, candidateCount: maxAttempts },
       attempt: { id: attempt.id, startedAt },
       idempotencyKey: idempotencyKey(routePlan.req ?? { capability: routePlan.capability, inputs: [], output: 'text' }, candidate, args),
-      checkpoint: async (job) => {
+      checkpoint: async (/** @type {unknown} */ job) => {
         attempt.accepted = true;
         return baseCtx.checkpoint?.(job);
       },

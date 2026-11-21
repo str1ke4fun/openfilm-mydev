@@ -26,16 +26,20 @@ export function defaultFallbackFor(capability) {
   return RETRYABLE.has(capability) ? 'retryable' : 'manual';
 }
 
-/** The first model of a provider that serves the capability, or '' when the registry cannot say. */
+/** The first model of a provider that serves the capability, or '' when the registry cannot say.
+ * @param {{ provider?: (id: string) => MediaProvider | null } | null | undefined} registry
+ * @param {string} providerId @param {string} capability */
 function firstModelOf(registry, providerId, capability) {
   const provider = registry?.provider?.(providerId);
   return provider?.models?.find((model) => model.capability === capability)?.id ?? '';
 }
 
-/** The first non-empty candidate list of the given layers. */
+/** The first non-empty candidate list of the given layers.
+ * @param {Array<RouteEntry[] | null | undefined>} layers @returns {RouteEntry[]} */
 const firstRoute = (...layers) => layers.find((route) => Array.isArray(route) && route.length > 0) ?? [];
 
-/** Route entries with the same provider and model: the first stays, later duplicates are dropped. */
+/** Route entries with the same provider and model: the first stays, later duplicates are dropped.
+ * @param {RouteEntry[]} entries @returns {RouteEntry[]} */
 function dedupe(entries) {
   /** @type {Set<string>} */
   const seen = new Set();
@@ -76,7 +80,8 @@ export function expandCandidates(verb, req, sources = {}) {
   return dedupe(firstRoute(sources.project, sources.global, sources.legacy));
 }
 
-/** The layer that supplied the chain, for the receipt's `source`. */
+/** The layer that supplied the chain, for the receipt's `source`.
+ * @param {{ cli?: { via?: string }, project?: RouteEntry[], global?: RouteEntry[], legacy?: RouteEntry[] }} sources */
 function sourceOf(sources) {
   if (sources.cli?.via) return 'cli';
   if (sources.project?.length) return 'project';
@@ -133,7 +138,10 @@ export function evaluateCandidate(candidate, req, registry, now = Date.now(), po
   return { candidate, status: 'usable', reasons: [], model };
 }
 
-/** A v1 `use/model` pair as one route entry (contract §6.3); 'auto' is no choice. */
+/** A v1 `use/model` pair as one route entry (contract §6.3); 'auto' is no choice.
+ * @param {{ use?: Record<string, string>, model?: Record<string, string> }} settings
+ * @param {string} verb @param {string} capability
+ * @param {{ provider?: (id: string) => MediaProvider | null } | null | undefined} registry @returns {RouteEntry[]} */
 function legacyRoute(settings, verb, capability, registry) {
   const use = settings.use?.[verb] ?? settings.use?.[capability];
   if (!use || use === 'auto') return [];
@@ -141,7 +149,9 @@ function legacyRoute(settings, verb, capability, registry) {
   return [{ provider: use, model }];
 }
 
-/** The project's routes, accepting the field names a project may use. */
+/** The project's routes, accepting the field names a project may use.
+ * @param {{ projectRoutes?: Record<string, RouteEntry[]>, project?: { mediaRoutes?: Record<string, RouteEntry[]> }, mediaRoutes?: Record<string, RouteEntry[]> }} settings
+ * @returns {Record<string, RouteEntry[]>} */
 const projectRoutes = (settings) => settings.projectRoutes ?? settings.project?.mediaRoutes ?? settings.mediaRoutes ?? {};
 
 /**

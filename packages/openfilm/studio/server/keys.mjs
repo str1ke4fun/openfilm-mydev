@@ -115,10 +115,11 @@ export function migrateSettings(raw) {
       routes[verb] = [{ provider, ...(model[verb] ? { model: model[verb] } : {}) }];
     }
   }
-  return { use, model, routes, providers: plain(source.providers), fallback: /** @type {Record<string, 'manual' | 'retryable' | 'always'>} */ (strings(source.fallback)), version: 2, migrated: version !== 2 };
+  return { use, model, routes, providers: /** @type {Record<string, Record<string, unknown>>} */ (plain(source.providers)), fallback: /** @type {Record<string, 'manual' | 'retryable' | 'always'>} */ (strings(source.fallback)), version: 2, migrated: version !== 2 };
 }
 
-/** What a route's first candidate writes into the v1 fields, so an older OpenFilm reads the same choice. */
+/** What a route's first candidate writes into the v1 fields, so an older OpenFilm reads the same choice.
+ * @param {Record<string, RouteEntry[]>} routes */
 function legacyOf(routes) {
   const use = /** @type {Record<string, string>} */ ({});
   const model = /** @type {Record<string, string>} */ ({});

@@ -70,17 +70,18 @@ export async function loadCatalog(file = catalogFile()) {
 /** An object of objects; anything else reads as none. */
 const plain = (/** @type {unknown} */ value) => value && typeof value === 'object' && !Array.isArray(value) ? /** @type {Record<string, any>} */ (value) : {};
 
-/** @param {unknown} value */
-const asProviders = (/** @type {unknown} */ value) => {
+/** @param {unknown} value @returns {MediaProvider[]} */
+const asProviders = (value) => {
   if (Array.isArray(value)) return /** @type {MediaProvider[]} */ (value);
-  if (value && typeof value === 'object') return Object.entries(value).map(([id, p]) => ({ id, .../** @type {Record<string, unknown>} */ (p) }));
+  if (value && typeof value === 'object') return /** @type {MediaProvider[]} */ (Object.entries(value).map(([id, p]) => ({ id, .../** @type {Record<string, unknown>} */ (p) })));
   return [];
 };
 
 /**
  * Merge user overrides into catalog providers: user fields win, a user model of the same id overrides the catalog
  * model's fields, and a catalog model nobody overrides remains. Unknown fields survive both ways.
- * @param {Catalog | MediaProvider[]} catalog @param {Record<string, Partial<MediaProvider>> | Partial<MediaProvider>[]} userProviders
+ * @param {Catalog | MediaProvider[] | { providers?: MediaProvider[] }} catalog
+ * @param {Record<string, Partial<MediaProvider>> | Partial<MediaProvider>[]} userProviders
  * @returns {MediaProvider[]}
  */
 export function mergeProviders(catalog, userProviders) {

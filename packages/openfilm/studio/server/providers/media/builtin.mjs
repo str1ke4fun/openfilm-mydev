@@ -13,14 +13,14 @@
  * `cost/privacy`; a cloud service with the person's key is metered and cloud, Local services are free and local, and
  * OpenFilm's own service is metered and cloud. `unknown` is kept where the free tier makes either untrue.
  */
-function defaultsOf(id) {
+function defaultsOf(/** @type {string} */ id) {
   if (id === 'local') return { cost: { kind: /** @type {const} */ ('free') }, privacy: /** @type {const} */ ('local') };
   if (id === 'keenable') return { cost: { kind: /** @type {const} */ ('unknown') }, privacy: /** @type {const} */ ('cloud') };
   return { cost: { kind: /** @type {const} */ ('metered') }, privacy: /** @type {const} */ ('cloud') };
 }
 
 /** A model as the flat shape keeps it: the old `spec` and `dialogue` become `spec` and `features.dialogue`. */
-function flatModel(model, capability) {
+function flatModel(/** @type {{ id: string, name?: string } & Record<string, unknown>} */ model, /** @type {string} */ capability) {
   const { dialogue, ...spec } = /** @type {{ dialogue?: boolean, [key: string]: unknown }} */ (model);
   return /** @type {MediaModel} */ ({
     id: model.id,

@@ -209,7 +209,7 @@ const BILLING = new Set(['budget', 'balance', 'spent', 'plan', 'planName', 'pric
 
 /** Why a get did not run; `code` is the CLI's exit status (2: not a project or a wrong command, 1: it did not run). */
 export class GetError extends Error {
-  /** @param {string} message @param {1 | 2} [code] @param {'balance'} [reason] why it did not run, for a page to say in its own words */
+  /** @param {string} message @param {1 | 2} [code] @param {'balance' | 'no-route'} [reason] why it did not run, for a page to say in its own words */
   constructor(message, code = 1, reason) {
     super(message);
     this.code = code;
@@ -311,6 +311,14 @@ async function projectFile(root, rel, name, want) {
  * @param {string} root @param {string} verb @param {Record<string, unknown>} given
  * `tell`: says a Notice to the person in Studio. `made`: told once how the files it landed were made is on record.
  * @param {{ via?: string, model?: string, yes?: boolean, ask?: Ask, tell?: (notice: Notice) => void, made?: (root: string) => void, signal?: AbortSignal, recoverOnly?: boolean }} [options] `recoverOnly`: only collect a run already taken (pendingRuns), never start one
+ */
+/**
+ * One candidate's run, without routing: the provider and model are already chosen. `onCheckpoint` lets the route
+ * executor see the accepted signal; `providerInstance` is a provider resolved from the route registry (a flat one).
+ * @param {string} root @param {string} verb @param {Record<string, unknown>} given
+ * @param {{ via?: string, model?: string, yes?: boolean, ask?: Ask, tell?: (notice: Notice) => void, made?: (root: string) => void,
+ *   signal?: AbortSignal, recoverOnly?: boolean, noRoute?: boolean, onCheckpoint?: (job: unknown) => void,
+ *   providerInstance?: import('./providers/contract.mjs').Provider }} [options]
  */
 async function runGetOnce(root, verb, given, { via, model, yes = false, ask, tell, made, signal = new AbortController().signal, recoverOnly = false, onCheckpoint, providerInstance } = {}) {
   const args = await checkArgs(root, verb, given);
@@ -419,7 +427,7 @@ async function runGetOnce(root, verb, given, { via, model, yes = false, ask, tel
     await journal?.finish(); await journal?.release(); clock.clear();
     throw new GetError(`${provider.name} never took this run, so there is nothing to collect and nothing was paid. Make it again to have it.`);
   }
-  /** @type {RunResult | undefined} */
+  /** @type {any} */
   let result;
   try {
     if (verb === 'video' && !yes) {
@@ -486,7 +494,7 @@ export async function runGet(root, verb, given, options = {}) {
 
   const { plan, registry } = await routePlanFor(verb, given, { settings, root, model, fallback, maxCost, privacy });
   if (!plan.candidates.length) {
-    const why = plan.diagnostics.map((d) => `${d.code}: ${d.detail}`).join('; ');
+    const why = plan.diagnostics.map((/** @type {any} */ d) => `${d.code}: ${d.detail}`).join('; ');
     throw new GetError(`${verb}: no usable provider. ${why || 'Choose a provider and model in Settings → Services.'}`, 1, 'no-route');
   }
   const { runRoute } = await import('./providers/media/execute.mjs');
@@ -497,7 +505,7 @@ export async function runGet(root, verb, given, options = {}) {
     ctx: { yes: options.yes === true },
     run: ({ candidate, model: candidateModel, ctx }) => runGetOnce(root, verb, given, {
       ...options, via: candidate.provider, model: candidateModel?.id ?? candidate.model, noRoute: true, onCheckpoint: ctx.checkpoint,
-      providerInstance: registry.runtime(candidate.provider),
+      providerInstance: /** @type {any} */ (registry.runtime(candidate.provider)),
     }),
   });
   const text = String(outcome.result ?? '');
@@ -967,7 +975,7 @@ export async function getRoute(req, res, parts, asks, made) {
     const text = await runGet(root, String(body.verb ?? ''), given, {
       ...(typeof body.via === 'string' && body.via ? { via: body.via } : {}),
       ...(typeof body.model === 'string' && body.model ? { model: body.model } : {}),
-      ...(typeof body.fallback === 'string' && ['manual', 'retryable', 'always'].includes(body.fallback) ? { fallback: body.fallback } : {}),
+      ...(typeof body.fallback === 'string' && ['manual', 'retryable', 'always'].includes(body.fallback) ? { fallback: /** @type {'manual' | 'retryable' | 'always'} */ (body.fallback) } : {}),
       ...(typeof body.maxCost === 'string' && ['free', 'metered'].includes(body.maxCost) ? { maxCost: /** @type {'free' | 'metered'} */ (body.maxCost) } : {}),
       ...(typeof body.privacy === 'string' && ['local', 'cloud', 'either'].includes(body.privacy) ? { privacy: /** @type {'local' | 'cloud' | 'either'} */ (body.privacy) } : {}),
       yes: body.yes === true,

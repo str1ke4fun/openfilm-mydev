@@ -56,6 +56,7 @@ const USE_VERBS = /** @type {Verb[]} */ (['tts', 'music', 'sfx', 'asr', 'cutout'
 export const listProviders = () => OWN;
 
 /** The catalog that ships with Studio, read once (a missing or broken one leaves the built-in providers working). */
+/** @type {any} */
 let shippedCatalog;
 /** @returns {Promise<import('./media/catalog.mjs').Catalog>} */
 const mediaCatalog = async () => {
@@ -72,6 +73,7 @@ const mediaCatalog = async () => {
  * a silent absence. A flat provider whose id is a built-in provider's is left to the built-in module (its key and id
  * are the same); the catalog still describes its models for routing.
  * @param {import('../keys.mjs').ProviderSettings} settings
+ * @param {any[]} taken
  */
 async function flatProviders(settings, taken) {
   const configured = Object.keys(settings.providers ?? {});
@@ -80,7 +82,7 @@ async function flatProviders(settings, taken) {
   const { createRegistry } = await import('./media/registry.mjs');
   const registry = createRegistry({ settings, catalog });
   return configured
-    .filter((id) => !BUILT_IN.some((p) => p.id === id) && !taken.some((p) => p.id === id))
+    .filter((id) => !BUILT_IN.some((p) => p.id === id) && !taken.some((/** @type {{ id?: string }} */ p) => p.id === id))
     .map((id) => {
       try {
         return registry.runtime(id);
@@ -96,7 +98,6 @@ async function flatProviders(settings, taken) {
     })
     .filter(Boolean);
 }
-
 /**
  * The providers brought up to date: the ones the person added read again, their flat media providers added, and the
  * models of those whose service says what it offers (`refresh`).
@@ -104,7 +105,7 @@ async function flatProviders(settings, taken) {
 export async function freshProviders(/** @type {{ force?: boolean }} */ options = {}) {
   const settings = await readSettings();
   const added = await addedProviders(new Set(BUILT_IN.map((p) => p.id)));
-  const flat = await flatProviders(settings, added);
+  const flat = /** @type {any[]} */ (await flatProviders(settings, added));
   OWN.splice(BUILT_IN.length, OWN.length - BUILT_IN.length, ...added, ...flat);
   await Promise.all(OWN.map((p) => p.refresh?.(options)));
   return OWN;
@@ -155,7 +156,8 @@ function fill(s) {
   }
 }
 
-/** The project's route overrides, when the project keeps any (`<project>/.film/settings.json`); never a key. */
+/** The project's route overrides, when the project keeps any (`<project>/.film/settings.json`); never a key.
+ * @param {string | null | undefined} root @returns {Promise<Record<string, any[]>>} */
 async function projectRoutesFor(root) {
   if (!root) return {};
   try {
@@ -169,6 +171,7 @@ async function projectRoutesFor(root) {
  * The registry the resolver needs over both worlds: the built-in provider modules (their own `run`) and the person's
  * flat providers (through an adapter). `key` answers a key or '' for nothing needed, null for missing.
  * @param {import('../keys.mjs').ProviderSettings} settings
+ * @returns {Promise<any>}
  */
 export async function routeRegistry(settings) {
   const catalog = await mediaCatalog();
@@ -178,15 +181,16 @@ export async function routeRegistry(settings) {
   const flat = createRegistry({ settings, catalog });
   const builtins = flatFromProviders(BUILT_IN).map((provider) => ({ ...provider, enabled: !(settings.off ?? []).includes(provider.id) }));
   const byId = new Map([...builtins, ...flat.providers].map((provider) => [provider.id, provider]));
+  /** @param {string} id */
   const existing = (id) => OWN.find((p) => p.id === id) ?? null;
   return {
     providers: [...byId.values()],
-    provider: (id) => byId.get(id) ?? null,
-    model(provider, id) {
+    provider: (/** @type {string} */ id) => byId.get(id) ?? null,
+    model(/** @type {any} */ provider, /** @type {string} */ id) {
       const found = typeof provider === 'string' ? byId.get(provider) : provider;
-      return found?.models?.find((model) => model.id === id) ?? null;
+      return found?.models?.find((/** @type {any} */ model) => model.id === id) ?? null;
     },
-    key(provider) {
+    key(/** @type {any} */ provider) {
       const builtIn = isBuiltIn(provider) ? existing(provider.id) : null;
       if (builtIn) {
         const found = providerKey(builtIn, settings);
@@ -199,8 +203,8 @@ export async function routeRegistry(settings) {
       const fromEnv = process.env[provider.apiKeyEnv];
       return typeof fromEnv === 'string' && fromEnv ? fromEnv : null;
     },
-    unsupported: (provider) => (isBuiltIn(provider) ? false : flat.adapterFor(provider) === null),
-    runtime(id) {
+    unsupported: (/** @type {any} */ provider) => (isBuiltIn(provider) ? false : flat.adapterFor(provider) === null),
+    runtime(/** @type {string} */ id) {
       const builtIn = existing(id);
       return builtIn ?? flat.runtime(id);
     },
@@ -216,6 +220,7 @@ export async function routeRegistry(settings) {
  * @param {{ settings: import('../keys.mjs').ProviderSettings, root?: string | null, via?: string, model?: string,
  *   fallback?: 'manual' | 'retryable' | 'always', maxCost?: 'free' | 'metered', privacy?: 'local' | 'cloud' | 'either',
  *   maxAttempts?: number }} options
+ * @returns {Promise<any>}
  */
 export async function routePlanFor(verb, args, { settings, root = null, via, model, fallback, maxCost, privacy, maxAttempts } = /** @type {any} */ ({})) {
   const [{ planRoute }, { requirementOf }] = await Promise.all([
@@ -230,9 +235,10 @@ export async function routePlanFor(verb, args, { settings, root = null, via, mod
   };
   /* a candidate that names no model is the provider's first for this capability (a v1 use/model migration) */
   const capability = requirementOf(verb, planArgs).capability;
+  /** @param {any[] | undefined} list */
   const withFirstModel = (list) => (Array.isArray(list) ? list.map((entry) => ({
     ...entry,
-    model: entry.model || registry.provider(entry.provider)?.models?.find((model) => model.capability === capability)?.id || '',
+    model: entry.model || registry.provider(entry.provider)?.models?.find((/** @type {any} */ model) => model.capability === capability)?.id || '',
   })) : list);
   const globalRoutes = withFirstModel(settings.routes?.[capability]);
   const projectCapability = withFirstModel(projectRoutes[capability]);

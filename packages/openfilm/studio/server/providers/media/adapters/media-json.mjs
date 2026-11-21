@@ -41,7 +41,7 @@ export function createMediaJsonAdapter({ fetch: injected } = {}) {
       const type = res.headers.get('content-type') ?? '';
       if (!/json/i.test(type)) {
         const bytes = new Uint8Array(await res.arrayBuffer());
-        const path = `${DIR[verb] ?? 'media'}/${args.out ?? verb}.${extOf(type, 'bin')}`;
+        const path = `${/** @type {Record<string, string>} */ (DIR)[verb] ?? 'media'}/${args.out ?? verb}.${extOf(type, 'bin')}`;
         return { files: [{ path, bytes }], index: [], receipt: { provider: provider.id, model: ctx.model ?? null } };
       }
       const answer = /** @type {any} */ (await res.json());
@@ -95,6 +95,6 @@ export function createMediaJsonAdapter({ fetch: injected } = {}) {
 }
 
 /** Unused marker kept for the type checker: what a result type a verb makes. */
-export const outputTypeOf = (/** @type {MediaVerb} */ verb) => TYPE[verb] ?? 'text';
+export const outputTypeOf = (/** @type {MediaVerb} */ verb) => /** @type {Record<string, string>} */ (TYPE)[verb] ?? 'text';
 
 export default createMediaJsonAdapter();

@@ -37,7 +37,8 @@ export function createRegistry({ settings = {}, catalog = { providers: [] }, env
     if (off.has(provider.id)) provider.enabled = false;
   }
 
-  /** The adapter for a provider (or an api name), or null when this build has none. */
+  /** The adapter for a provider (or an api name), or null when this build has none.
+   * @param {MediaProvider | string | null | undefined} providerOrApi */
   const adapter = (providerOrApi) => {
     const api = typeof providerOrApi === 'string' ? providerOrApi : providerOrApi?.api;
     if (!api) return null;
@@ -48,6 +49,7 @@ export function createRegistry({ settings = {}, catalog = { providers: [] }, env
     }
   };
 
+  /** @param {MediaProvider | null | undefined} provider */
   const keyOf = (provider) => {
     if (!provider) return null;
     const kept = settings.keys?.[provider.id];
@@ -83,7 +85,7 @@ export function createRegistry({ settings = {}, catalog = { providers: [] }, env
     /** The adapter for a provider or api, or null (unsupported-api). */
     adapterFor: adapter,
 
-    /** Whether this build has no adapter for a provider's api. */
+    /** Whether this build has no adapter for a provider's api. @param {MediaProvider | null} provider */
     unsupported: (provider) => Boolean(provider) && adapter(provider) === null,
 
     /**

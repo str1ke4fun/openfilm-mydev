@@ -11,6 +11,7 @@ import { MediaError } from '../errors.mjs';
 /** @typedef {import('../types.mjs').MediaVerb} MediaVerb */
 
 const baseOf = (/** @type {MediaProvider} */ provider) => String(provider.baseURL ?? '').replace(/\/+$/, '');
+/** @returns {Record<string, string>} */
 const authOf = (/** @type {{ key?: string }} */ ctx) => (ctx.key ? { authorization: `Key ${ctx.key}` } : {});
 
 /** A non-OK answer as a throwable with its HTTP status. */

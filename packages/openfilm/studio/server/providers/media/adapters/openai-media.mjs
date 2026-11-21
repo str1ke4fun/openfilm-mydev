@@ -10,7 +10,7 @@ import { MediaError } from '../errors.mjs';
 
 /** @typedef {import('../types.mjs').MediaProvider} MediaProvider */
 /** @typedef {import('../types.mjs').MediaVerb} MediaVerb */
-/** @typedef {import('../contract.mjs').RunContext} RunContext */
+/** @typedef {import('../../contract.mjs').RunContext} RunContext */
 
 const baseOf = (/** @type {MediaProvider} */ provider) => String(provider.baseURL ?? '').replace(/\/+$/, '');
 
@@ -101,7 +101,7 @@ export function createOpenAIMediaAdapter({ fetch: injected } = {}) {
         if (!src) throw new MediaError('invalid-request', '--src is required.', { retryable: false });
         const bytes = await ctx.read(src);
         const form = new FormData();
-        form.append('file', new Blob([bytes], { type: mimeOf(src) }), basename(src));
+        form.append('file', new Blob([/** @type {BlobPart} */ (bytes)], { type: mimeOf(src) }), basename(src));
         form.append('model', model);
         form.append('response_format', 'verbose_json');
         form.append('timestamp_granularities[]', 'word');

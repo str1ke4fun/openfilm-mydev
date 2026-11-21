@@ -37,8 +37,9 @@ const DEFAULTS = /** @type {Record<Capability, { inputs: MediaInput[], outputs: 
   'web-search': { inputs: ['text'], outputs: ['urls'] },
 });
 
-/** The least of the numbers that are there. */
-const least = (...values) => values.filter((v) => typeof v === 'number' && Number.isFinite(v)).reduce((a, b) => Math.min(a, b), Infinity);
+/** The least of the numbers that are there.
+ * @param {...(number | undefined)} values @returns {number} */
+const least = (...values) => /** @type {number} */ (values.reduce((a, b) => (typeof b === 'number' && Number.isFinite(b) ? Math.min(Number(a), b) : a), Infinity));
 
 /**
  * A model's capabilities, read only from `io`, `spec`, `limits` and `features`: explicit `io` wins over what `spec`
@@ -53,9 +54,9 @@ export function toCapabilities(model) {
   const features = model.features ?? {};
 
   const explicitInputs = Array.isArray(model.io?.inputs);
-  const inputs = new Set(/** @type {MediaInput[]} */ (explicitInputs ? model.io.inputs : defaults.inputs));
+  const inputs = new Set(/** @type {MediaInput[]} */ (explicitInputs ? model.io?.inputs : defaults.inputs));
   const explicitOutputs = Array.isArray(model.io?.outputs);
-  const outputs = new Set(/** @type {MediaOutput[]} */ (explicitOutputs ? model.io.outputs : defaults.outputs));
+  const outputs = new Set(/** @type {MediaOutput[]} */ (explicitOutputs ? model.io?.outputs : defaults.outputs));
   const featureSet = new Set();
 
   /** @param {MediaInput} input */
@@ -152,6 +153,7 @@ export function toCapabilities(model) {
   const voices = least(limits.voices, typeof spec.voice === 'number' ? spec.voice : undefined);
 
   /* firstFrame from spec.frames, unless explicit features said otherwise */
+  /** @type {'optional' | 'required' | undefined} */
   let firstFrame = features.firstFrame
     ? (features.firstFrame === 'required' ? 'required' : 'optional')
     : spec.frames === 'first-required' ? 'required' : spec.frames ? 'optional' : undefined;
@@ -176,8 +178,9 @@ export function toCapabilities(model) {
   };
 }
 
-/** The verb's routing capability (voice -> tts, web-fetch -> web-search). */
-export const capabilityOf = (verb) => CAPABILITY_OF[verb] ?? /** @type {Capability} */ (verb);
+/** The verb's routing capability (voice -> tts, web-fetch -> web-search).
+ * @param {string} verb @returns {Capability} */
+export const capabilityOf = (verb) => /** @type {Record<string, Capability>} */ (CAPABILITY_OF)[verb] ?? /** @type {Capability} */ (verb);
 
 const VIDEO_FILE = /\.(?:mp4|mov|webm|mkv|avi|m4v|mpeg|mpg)$/i;
 
@@ -208,7 +211,7 @@ export function requirementOf(verb, args = {}) {
     output = 'text';
   } else {
     inputs.add('text');
-    output = /** @type {MediaOutput} */ (capability === 'image' || capability === 'cutout' ? 'image'
+    output = /** @type {MediaOutput} */ (capability === 'image' ? 'image'
       : capability === 'video' ? 'video'
         : capability === 'tts' || capability === 'music' || capability === 'sfx' ? 'audio'
           : 'urls');

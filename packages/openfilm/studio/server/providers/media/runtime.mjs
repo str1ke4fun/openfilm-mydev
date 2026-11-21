@@ -10,7 +10,9 @@
 /** @typedef {import('./types.mjs').RuntimeProvider} RuntimeProvider */
 /** @typedef {import('./types.mjs').Capability} Capability */
 
-/** Group a flat model list by capability, keeping the spec and dialogue flag the old UI reads. */
+/** Group a flat model list by capability, keeping the spec and dialogue flag the old UI reads.
+ * @param {import('./types.mjs').MediaModel[] | null | undefined} models
+ * @returns {Record<string, any[]>} */
 function groupModels(models) {
   /** @type {Record<string, any[]>} */
   const grouped = {};
@@ -28,7 +30,8 @@ function groupModels(models) {
   return grouped;
 }
 
-/** The verbs a grouped model list serves: its capabilities, plus voice for tts and web-fetch for web-search. */
+/** The verbs a grouped model list serves: its capabilities, plus voice for tts and web-fetch for web-search.
+ * @param {Record<string, any[]>} grouped @returns {any[]} */
 function verbsFor(grouped) {
   const verbs = Object.keys(grouped);
   if (grouped.tts) verbs.push('voice');
@@ -56,7 +59,7 @@ export function createRuntimeProvider(flat, adapter, settings = {}, env = {}) {
     keysUrl: flat.keysUrl ?? '',
     billingUrl: flat.billingUrl ?? '',
     ...(flat.pricingUrl ? { pricingUrl: flat.pricingUrl } : {}),
-    verbs: [],
+    verbs: /** @type {any[]} */ ([]),
     models: {},
     mediaProvider: flat,
     adapter,
