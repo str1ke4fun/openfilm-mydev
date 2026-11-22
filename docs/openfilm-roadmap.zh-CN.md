@@ -4,7 +4,7 @@
 > 交叉对象：
 > - 目标形态：`F:\yudao\jianying-demo\OpenFilm-用户旅程与Agent旅程-单页原型.html`（下称“原型”），J1–J12 旅程、人类 48 + Agent 48 原子、RULES、Q1–Q23、API 建议
 > - 现状：本仓库代码（`packages/openfilm`）
-> - 诊断：`docs/openfilm-agent-ooda-r.html`（两层诊断：工具粒度 / 决策引导）、`docs/openfilm-capability-boundary-analysis.zh-CN.md`、`docs/design/clip-perception.zh-CN.md`（R-503）
+> - 诊断：`docs/openfilm-agent-ooda-r.zh-CN.html`（两层诊断：工具粒度 / 决策引导）、`docs/openfilm-capability-boundary-analysis.zh-CN.md`、`docs/design/clip-perception.zh-CN.md`（R-503）
 >
 > 状态标记：**有** = 代码里已有且 Agent 能用；**半** = 有但粒度不够或只有 Studio 能用；**缺** = 没有；**引导** = 只能靠提示词/skill 约束。标“待核”的是没逐行验证的判断。
 

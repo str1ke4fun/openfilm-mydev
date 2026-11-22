@@ -47,5 +47,5 @@ git apply -R patches/0001-dsh-next-agent.patch
 
 ```sh
 git checkout -- apps/desktop/src/agent-installation.mjs apps/desktop/src/agent-installation.test.mjs
-rm .changeset/dsh-next-agent.md docs/dsh-next.md
+rm .changeset/dsh-next-agent.md docs/dsh-next.zh-CN.md
 ```

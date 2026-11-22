@@ -40,8 +40,8 @@ const { values: opts } = parseArgs({
 });
 const ROOT = resolve(opts.dir ?? join(import.meta.dirname, '..'));
 
-const SKIP_DIR = /(^|\/)(node_modules|dist|\.dev|\.release|\.git)\//;
-const LOCALE = /(^|\/)(i18n|locales)\/|\/whats-new\.ts$|\.(zh-CN|zh-TW|ja|ko|es)\.md$|(^|\/)(skills|manual|plugins)\/[^/]+\/openfilm\.json$|(^|\/)library\/(index|voices|audio|stickers|tags|search|catalogs\/[^/]+|covers\/covers)\.json$|\/scripts\/library-(voice-lines|text-names|sticker-groups|templates)\.json$|\/src\/zh-script\.json$/;
+const SKIP_DIR = /(^|\/)(node_modules|dist|\.dev|\.release|\.git|\.claude|\.worktrees)\//;
+const LOCALE = /(^|\/)(i18n|locales)\/|\/whats-new\.ts$|\.(zh-CN|zh-TW|ja|ko|es)\.(md|html)$|(^|\/)(docs\/design|docs\/releases|patches)\/|(^|\/)(skills|manual|plugins)\/[^/]+\/openfilm\.json$|(^|\/)library\/(index|voices|audio|stickers|tags|search|catalogs\/[^/]+|covers\/covers)\.json$|\/scripts\/library-(voice-lines|text-names|sticker-groups|templates)\.json$|\/src\/zh-script\.json$/;
 const TESTISH = /(\.test\.[cm]?[jt]sx?$|(^|\/)(test|tests|fixtures?|__fixtures__)\/)/;
 
 /** A home folder with a real name in it; the placeholders docs and tests use are fine. */
@@ -60,6 +60,7 @@ const ALLOWED = [
   { file: 'packages/openfilm/studio/ui/src/components/library/DocSections.tsx', check: 'cjk', match: /^const (HOW|OFF|COST) = \/\^\(/, why: "a guide's section headings as they are written in each language" },
   { file: /^packages\/openfilm\/library\/covers\/[\w-]+\/look\.html$/, check: 'cjk', match: /class="t1"/, why: "a cover's sample words: the template's own example in its language" },
   { file: 'packages/openfilm/scripts/doubao-voices.test.mjs', check: 'cjk', match: /./, why: "the voice list's page as the service writes it, which the script reads" },
+  { file: 'apps/desktop/chat/src/components/ModelPlatform.tsx', check: 'cjk', match: /./, why: 'the chat model platform keeps its two languages inline, beside the page it belongs to' },
 ];
 
 const matches = (pattern, value) => (pattern instanceof RegExp ? pattern.test(value) : pattern === value);
@@ -92,7 +93,8 @@ function filesOf() {
   if (existsSync(join(ROOT, '.git'))) {
     const r = spawnSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
     if (r.status !== 0) throw new Error(`git ls-files: ${r.stderr}`);
-    return [...new Set(r.stdout.split('\0').filter(Boolean))].filter((f) => !SKIP_DIR.test(f) && existsSync(join(ROOT, f))).sort();
+    return [...new Set(r.stdout.split('\0').filter(Boolean))]
+      .filter((f) => !SKIP_DIR.test(f) && isFile(join(ROOT, f))).sort();
   }
   const out = [];
   const walk = (dir) => {
@@ -106,8 +108,14 @@ function filesOf() {
   return out.sort();
 }
 
+/** Whether a path is a regular file (a symlink to a folder, a worktree's node_modules, is not). */
+function isFile(path) {
+  try { return statSync(path).isFile(); } catch { return false; }
+}
+
 function textOf(file) {
-  const buf = readFileSync(join(ROOT, file));
+  let buf;
+  try { buf = readFileSync(join(ROOT, file)); } catch { return null; }
   if (buf.length > 4 * 1024 * 1024 || buf.subarray(0, 8000).includes(0)) return null;
   return buf.toString('utf8');
 }
