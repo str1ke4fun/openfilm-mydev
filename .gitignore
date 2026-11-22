@@ -23,6 +23,7 @@ dist/
 
 # worktrees (superpowers)
 .worktrees/
+.claude/
 
 # local Windows tooling caches (WSL + Windows share this checkout)
 .corepack/
