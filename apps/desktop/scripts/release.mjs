@@ -52,6 +52,9 @@ const win = process.argv.includes('--platform=win');
 const work = join(desktop, '.release', win ? `win-${arch}` : arch);
 const stage = join(work, 'app');
 const out = join(work, 'out');
+/* the downloaded programs and browser outlive one build: a rebuild reuses them instead of fetching hundreds of MB
+   again (the stage and the installer are cleared, these are not) */
+const runtime = join(desktop, '.release', 'runtime', win ? `win-${arch}` : arch);
 /* the Developer ID ("Name (TEAMID)") and its team, from the environment (the release pipeline's secrets) */
 const IDENTITY = process.env.OPENFILM_SIGN_IDENTITY?.trim() || '';
 const TEAM_ID = process.env.APPLE_TEAM_ID?.trim() || '';
@@ -115,7 +118,6 @@ if (offLock.length) {
 cpSync(productFile, join(stage, 'node_modules/openfilm/product.json'));
 
 /* 2b. ffmpeg and the headless browser, for the platform and chip built for */
-const runtime = join(work, 'runtime');
 const { ffmpegDownloadable, fetchFfmpeg } = await import(pathToFileURL(join(desktop, 'src/ffmpeg-runtime.mjs')).href);
 const platform = win ? 'win32' : 'darwin';
 if (ffmpegDownloadable(platform, arch)) await fetchFfmpeg(join(runtime, 'ffmpeg'), { platform, arch, license: true });
