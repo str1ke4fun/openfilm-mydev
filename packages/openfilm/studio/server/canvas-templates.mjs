@@ -158,7 +158,7 @@ export async function copyBoardInto(root, from, board, into) {
 export async function useTemplate(root, id) {
   if (!ID.test(id)) throw new HttpError(404, 'no such template');
   const dir = join(templatesDir(), id);
-  const kept = await readFile(join(dir, 'template.json'), 'utf8').then(JSON.parse, () => null);
+  const kept = await readFile(join(dir, 'template.json'), 'utf8').then((text) => { try { return JSON.parse(text); } catch { return null; } }, () => null);
   if (!kept) throw new HttpError(404, 'no such template');
   return copyBoardInto(root, dir, kept, `assets/templates/${slug(String(kept.name ?? id))}`);
 }

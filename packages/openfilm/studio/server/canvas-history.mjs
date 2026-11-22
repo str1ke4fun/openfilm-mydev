@@ -32,7 +32,7 @@ const inProject = (path) => path.length > 0 && path.length <= 1024 && !path.star
 
 /** @param {string} root @returns {Promise<Made[]>} */
 export async function readMade(root) {
-  const raw = await readFile(join(root, MADE_FILE), 'utf8').then(JSON.parse, () => null);
+  const raw = await readFile(join(root, MADE_FILE), 'utf8').then((text) => { try { return JSON.parse(text); } catch { return null; } }, () => null);
   const list = Array.isArray(raw?.made) ? raw.made : [];
   return list.filter((/** @type {any} */ m) => m && typeof m.path === 'string' && inProject(m.path) && KINDS.includes(m.make) && typeof m.at === 'number');
 }
@@ -74,7 +74,7 @@ export async function noteMade(root, canvas, { byFile = false } = {}) {
 /** what each of a project's boards holds, as written (`.film/canvas.json`, `.film/canvases/*.json`) @param {string} root */
 async function boardNodes(root) {
   const files = [join(root, TOOL_DIR, 'canvas.json'), ...(await readdir(join(root, TOOL_DIR, 'canvases')).catch(() => [])).filter((f) => f.endsWith('.json')).map((f) => join(root, TOOL_DIR, 'canvases', f))];
-  const boards = await Promise.all(files.map((f) => readFile(f, 'utf8').then(JSON.parse, () => null)));
+  const boards = await Promise.all(files.map((f) => readFile(f, 'utf8').then((text) => { try { return JSON.parse(text); } catch { return null; } }, () => null)));
   return boards.flatMap((b) => (Array.isArray(b?.nodes) ? b.nodes.filter((/** @type {unknown} */ n) => n && typeof n === 'object') : []));
 }
 
