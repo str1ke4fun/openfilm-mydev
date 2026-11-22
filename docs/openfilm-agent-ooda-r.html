@@ -177,7 +177,7 @@ html{scroll-behavior:smooth}
 <section class="stack" aria-labelledby="diag-h">
   <h2 id="diag-h">两层诊断：粒度断在哪</h2>
   <div class="thesis">
-    <p>八个痛点底下是同一个形状。film.html 本身够细：<code>#t</code> 精确到毫秒，一个视频的声音可以用 <code>&lt;audio src="同一文件#t=…"&gt;</code> 单独拿出来，<code>hidden</code> 轨能放着不出画不出声。断的是模型和它之间的两层。</p>
+    <p>八个痛点底下是同一个形状。film.html 本身够细：<code>#t</code> 精确到毫秒，一个视频的声音可以用 <code>&lt;audio src=同一文件#t=…&gt;</code> 单独拿出来，<code>hidden</code> 轨能放着不出画不出声。断的是模型和它之间的两层。</p>
     <p><b>第一层，工具。</b>观察给的要么是整块（整首 BPM、整片 LUFS、整文件转写），要么是图（联系表、波形 PNG），文本模型读不到；改动只能 <code>edit add</code> 追加到末尾，或手改整份 film.html。按段看和按段改的成本都很高。</p>
     <p><b>第二层，引导。</b>skill 教的是语法（一个 clip 怎么写），没教方法（先看到什么粒度、按什么粒度定、不用的东西去哪）；有几句还把模型推向整块删除。</p>
     <p>两层叠在一起，模型在每个问题上都退回块级决策：整轨静音、固定格子、按文件名对剧本、整个参考文件当素材、整份重写 film.html。工具缺的地方，它自己临时造（librosa 现场算 BPM、自写 ps1 改文件），造出来的更粗、更容易错。</p>
@@ -382,7 +382,7 @@ const ATOMS=[
 ['AC-03','混音','T2',['P1','P4'],'按 DE-04 写电平、闪避、淡化；同一条原声的不同段可以不同电平。','film.html 的声音属性',[['h','<code>volume</code>、<code>muted</code>、<code>fade</code>，都按整条 clip'],['n','区间音量：先用 AC-06 切开再分段设；之后进契约做音量曲线与闪避，预览与渲染一致']],'预览与渲染听起来一致。'],
 ['AC-04','字幕与图文','T2',['P6','P7'],'字幕从 vtt 来，按停顿断行；标题卡、名称条。','字幕轨、图文页',[['h','vtt；CSS 动画'],['d','模板、画布模板对 agent 只读开放']],'对白都有字幕，或计划里写明不加。'],
 ['AC-05','失败保护','T1',['P6'],'每次写入前有快照；回合失败时把片标为“未验证”。','历史快照 + 状态标记',[['h','<code>.film/history</code> 快照'],['n','回合失败标记']],'中断不会留下“改了但没解释”的片子。'],
-['AC-06','细粒度剪辑操作','T1',['P8','P4','P1'],'按 clip id 与片内时间寻址：在 t 处切开；插入、删除时可选让后面的 clip 跟着移（ripple）；挪动；按增量修入点出点；把视频某一区间的原声分离成 <code>&lt;audio src="同一文件#t=…"&gt;</code>；切点可吸附到拍、镜头边界、对白停顿。每个操作校验 <code>#t</code> 不超出素材长度，返回改动的 <code>film.html#id</code>。','film.html 的局部改动',[['x','Studio <code>editProjectFilm</code> 的 split / insert / move / remove / props（契约 §7：不是给 agent 的稳定 API）'],['n','<code>openfilm edit split|insert|remove|move|trim|detach</code>，带 <code>--ripple</code>、<code>--snap beat|shot|pause</code>、<code>--json</code>']],'局部改动不整份重写；后面 clip 的 <code>at</code> 不靠手算；没有出点早于入点或越界的 <code>#t</code>；agent 不再自写脚本改 film.html。'],
+['AC-06','细粒度剪辑操作','T1',['P8','P4','P1'],'按 clip id 与片内时间寻址：在 t 处切开；插入、删除时可选让后面的 clip 跟着移（ripple）；挪动；按增量修入点出点；把视频某一区间的原声分离成 <code>&lt;audio src=同一文件#t=…&gt;</code>；切点可吸附到拍、镜头边界、对白停顿。每个操作校验 <code>#t</code> 不超出素材长度，返回改动的 <code>film.html#id</code>。','film.html 的局部改动',[['x','Studio <code>editProjectFilm</code> 的 split / insert / move / remove / props（契约 §7：不是给 agent 的稳定 API）'],['n','<code>openfilm edit split|insert|remove|move|trim|detach</code>，带 <code>--ripple</code>、<code>--snap beat|shot|pause</code>、<code>--json</code>']],'局部改动不整份重写；后面 clip 的 <code>at</code> 不靠手算；没有出点早于入点或越界的 <code>#t</code>；agent 不再自写脚本改 film.html。'],
 ['AC-07','备用区','T1',['P4','P3','P7'],'不上片但可能有用的东西放备用、不删：换下来的原声段、换下的镜头、候选镜头、参考片。每条记来源区间和理由；人在 Studio 能看到、一键放回。删除只用于 agent 自己生成、确认无用的中间文件。','备用轨或 bin 清单',[['h','<code>hidden</code> 轨：不出画、不出声、不计时长'],['d','放 hidden 备用轨还是 <code>.film/bin.json</code>；SKILL:13、SKILL:43 随之改'],['n','<code>openfilm edit stash / unstash</code>'],['x','Saved（<code>studio/server/saved.mjs</code>）没有 agent 命令']],'人的素材和换下来的片段都能找回；删掉的只有 agent 自己的中间件。'],
 ['RV-01','结构自检','T1',['P6','P8'],'同一 t 同一画面；没有重叠、越界；<code>#t</code> 不超过素材长度。','<code>look</code> 输出',[['h','<code>look</code>']],'无 ✗。'],
 ['RV-02','内容警告','T2',['P3','P4','P1'],'原声丢失、reference 被使用、AI 声明未处理、音乐未分析、用了未观察区间。','警告码列表',[['n','<code>look --json</code> 警告码（R-503 §5.3）']],'没有未解释的警告。这是兜底：按段观察和备用区做到了，它们很少该触发。'],
