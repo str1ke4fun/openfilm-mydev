@@ -2,7 +2,7 @@
 
 > 状态：调研 / 实验计划（不锁定实现）
 > 日期：2026-11-20
-> 依据：`docs/openfilm-agent-ooda-r.html`、`docs/openfilm-capability-boundary-analysis.zh-CN.md`、`docs/design/clip-perception.zh-CN.md`（R-503）、`docs/openfilm-agent-editing-atomic-model.zh-CN.md` §11，以及 `packages/openfilm` 当前源码
+> 依据：`docs/openfilm-agent-ooda-r.zh-CN.html`、`docs/openfilm-capability-boundary-analysis.zh-CN.md`、`docs/design/clip-perception.zh-CN.md`（R-503）、`docs/openfilm-agent-editing-atomic-model.zh-CN.md` §11，以及 `packages/openfilm` 当前源码
 > 标记：**[代码]** 有文件或行号；**[实测]** 已跑过的命令；**[推断]** 未实测；**[需核对]** 依赖外部文档、许可或服务字段
 > 一句话：**这份文档只回答“哪些能力必须再接一个模型、接什么、接上以后能测到什么程度”，不代替 R-503 的 manifest / role / coverage 设计。**
 
@@ -562,7 +562,7 @@ deepfake / voice clone
 
 ## 10. 相关文档
 
-- `docs/openfilm-agent-ooda-r.html`：OB-07/OB-08/OB-09、OB-05 的原子与工具状态。
+- `docs/openfilm-agent-ooda-r.zh-CN.html`：OB-07/OB-08/OB-09、OB-05 的原子与工具状态。
 - `docs/openfilm-capability-boundary-analysis.zh-CN.md`：§1 服务清单、§4a 音乐、§4b 长片。
 - `docs/design/clip-perception.zh-CN.md`：R-503，音频语义、AI 声明、manifest / role / coverage。
 - `docs/openfilm-agent-editing-atomic-model.zh-CN.md`：§11 回合 A 复盘、§12 优先级。

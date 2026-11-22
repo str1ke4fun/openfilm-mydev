@@ -1,20 +1,21 @@
 name: custom-release
 
-# 定制客户端交付流水线。
+# Custom-client delivery pipeline.
 #
-# 规则：可交付的东西只有一种——从 tag 构建出来、带版本号、可安装的 release 包。
-# 本流水线产出 Windows NSIS 安装包（per-user，无需管理员），并附带 SHA-256。
+# One deliverable: a versioned, installable release built from a tag.
+# This workflow produces the Windows NSIS installer (per-user, no administrator) and its SHA-256.
 #
-# 触发：
+# Triggers:
 #   - push tag v<version>-custom.<n>
-#   - 手动触发，填入已存在的 tag
+#   - manual dispatch with an existing tag
 #
-# 为什么跑在 macos-15：
-#   apps/desktop/scripts/release.mjs 通过 execFileSync 调用 `npm` / `pnpm`。
-#   Windows 上它们是 .cmd，execFileSync 不能直接启动（EINVAL），所以上游也在 macOS 上构建 Windows 包。
-#   如果以后改成 Windows runner，先给 release.mjs 加一个经 cmd.exe 启动的 runTool()，见设计文档 7.4。
+# Why macos-15:
+#   apps/desktop/scripts/release.mjs calls `npm` / `pnpm` through execFileSync.
+#   On Windows those are .cmd files, which execFileSync cannot start directly (EINVAL), so upstream builds the
+#   Windows package on macOS too. If this moves to a Windows runner, add a runTool() that starts tools through
+#   cmd.exe first; see design section 7.4.
 #
-# 需要：仓库 Settings → Actions 允许创建 release；私有仓库会消耗 macOS 分钟数。
+# Requires: repository Settings → Actions may create releases; private repositories spend macOS minutes.
 
 on:
   push:
@@ -22,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: '要构建的标签（v<version>-custom.<n>）'
+        description: 'Tag to build (v<version>-custom.<n>)'
         required: true
         type: string
 
@@ -35,7 +36,7 @@ concurrency:
 
 jobs:
   build:
-    # 上游仓库不跑；只在 fork / 定制仓库里跑
+    # Never in the upstream repository; only in a fork or a custom repository
     if: github.repository != 'openfilm/openfilm'
     runs-on: macos-15
     timeout-minutes: 120
@@ -53,14 +54,14 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      - name: 版本与 tag 一致
+      - name: The version matches the tag
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           VERSION="${TAG#v}"
           PACKAGE="$(node -p "require('./apps/desktop/package.json').version")"
           if [ "$VERSION" != "$PACKAGE" ]; then
-            echo "::error::$TAG 与 apps/desktop/package.json ($PACKAGE) 不一致"
+            echo "::error::$TAG does not match apps/desktop/package.json ($PACKAGE)"
             exit 1
           fi
           echo "building $TAG ($VERSION)"
@@ -69,11 +70,11 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm --filter @openfilm/desktop test
 
-      - name: 构建 NSIS 安装包
+      - name: Build the NSIS installer
         working-directory: apps/desktop
         run: node scripts/release.mjs --platform=win --arch=x64
 
-      - name: 产物名带版本号
+      - name: Put the version in the artifact name
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
@@ -87,16 +88,16 @@ jobs:
             esac
           done
           ls -l "$OUT"
-          # 注意：只关更新时这样改名是安全的；如果以后启用 latest.yml，要么保留原名，要么同步改 feed。
+          # Safe while updates are off. If latest.yml is enabled later, keep the name or update the feed too.
 
-      - name: 生成校验清单
+      - name: Write the checksum list
         run: |
           OUT="apps/desktop/.release/win-x64/out"
           ls -l "$OUT"
-          test -n "$(find "$OUT" -maxdepth 1 -name '*.exe' -print -quit)" || { echo "::error::没有生成安装包"; exit 1; }
+          test -n "$(find "$OUT" -maxdepth 1 -name '*.exe' -print -quit)" || { echo "::error::no installer was produced"; exit 1; }
           ( cd "$OUT" && shasum -a 256 *.exe > SHA256SUMS.txt && cat SHA256SUMS.txt )
 
-      - name: 生成 release.json
+      - name: Write release.json
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
@@ -132,7 +133,7 @@ jobs:
           NODE
           cat "$OUT/release.json"
 
-      - name: 组装 release bundle
+      - name: Assemble the release bundle
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
@@ -163,7 +164,7 @@ jobs:
             apps/desktop/.release/win-x64/out/release.json
             dist/*.zip
 
-      - name: 建 draft release
+      - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || github.ref_name }}

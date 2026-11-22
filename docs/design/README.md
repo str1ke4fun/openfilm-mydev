@@ -18,6 +18,7 @@
 | `clip-perception.zh-CN.md` | 素材全片盘点、二次观察、音频语义、参考片排除 | 调研中 | R-503 |
 | `novice-onboarding.zh-CN.md` | 非专业用户的嵌入式引导、状态恢复、模型与风险 | 待审 | R-504、R-508 |
 | `providers.catalog.example.json` | 内置 provider catalog 示例 | 参考 | R-507 |
+| `research/` | 原版 OpenFilm 的按钮清单、旅程原型与界面清单（调研原始产物） | 参考 | — |
 | `media.catalog.example.json` | 媒体 provider/模型/路由示例 | 参考 | R-509 |
 | `REQUIREMENT-TEMPLATE.md` | 新需求设计模板 | 模板 | — |
 

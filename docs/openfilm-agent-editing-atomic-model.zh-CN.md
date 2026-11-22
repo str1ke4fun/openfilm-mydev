@@ -328,7 +328,7 @@ OpenFilm 没有给 agent 一个“剪辑 AI”，而是用四层约束把原子�
 
 | 事实 | 证据 |
 |---|---|
-| 项目 | `C:\Users\ASUS\Videos\OpenFilm\Projects\未命名` |
+| 项目 | `C:\Users\me\Videos\OpenFilm\Projects\未命名` |
 | 任务 | “帮我做精彩镜头的混剪，注意 BGM 是灵魂，需要你在混剪时也能保持高潮片段” |
 | Agent / 模型 | `deepseek` / `DeepSeek-V4.1-Flash · High`；`promptCapabilities.image=false`、`audio=false`，但工具结果里的 `read_image` 仍能把本地图送给模型 |
 | 源视频 | 731.136s、1920×1200、60fps、H.264 High、AAC 2ch/48kHz/317kbps、9,860,081,973 bytes |
@@ -342,7 +342,7 @@ OpenFilm 没有给 agent 一个“剪辑 AI”，而是用四层约束把原子�
 
 **证据索引（便于复核）：**
 
-- 回合日志：`C:\Users\ASUS\Videos\OpenFilm\Projects\未命名\.film\logs\local-m6n4dlflng.jsonl`
+- 回合日志：`C:\Users\me\Videos\OpenFilm\Projects\未命名\.film\logs\local-m6n4dlflng.jsonl`
 - 关键行：1（prompt）、22（初始 film.html）、163/212（BGM RMS/120 BPM）、232/366/370（“全 muted / 只留 BGM / 说明”）、250（write）、254（merge 警告）、265（删除原始两段）、389–398（scene/seek 调试）、403（余额不足）
 - 历史：`.film/history` 提交 `3d82c5a` 的 `agent.html` 与 `merged.html`
 - 当前片：`film.html`（39 条 video、39 条 `muted`、1 条 BGM）

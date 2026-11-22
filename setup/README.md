@@ -71,5 +71,6 @@ Get-Content .\SHA256SUMS.txt
 - **Exit 2**: install DeepSeek Harness, or pass a `dsh` on PATH; OpenFilm can also find DSH NEXT on its own.
 - **Exit 3**: the `dsh` that was found does not run. Repair or reinstall it, then check again.
 - **Exit 4**: open DSH once so its `acp` profile is created, then add a provider and a default model (in OpenFilm,
-  Settings → Agents → DeepSeek Harness → Providers; the built-in provider can be applied in one step).
+  the Model services chip in the chat, also in the readiness panel; the built-in provider can be applied in one
+  step).
 - **Exit 5**: OpenFilm itself is not installed; install it or omit `-RequireOpenFilm`.

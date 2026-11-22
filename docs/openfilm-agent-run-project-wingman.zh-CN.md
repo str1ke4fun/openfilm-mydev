@@ -225,7 +225,7 @@ write(film.html)
 版本文件留存在：
 
 ```text
-C:\Users\ASUS\AppData\Local\Temp\wingman_versions\
+C:\Users\me\AppData\Local\Temp\wingman_versions\
   v95.html
   v114.html
   v121.html

@@ -1,0 +1,4284 @@
+{
+  "source": "OpenFilm 0.4.0 上游（代码事实）",
+  "generatedAt": "2026-11-21",
+  "screens": [
+    {
+      "id": "OF-LAUNCHER",
+      "name": "启动页 / 资源中心",
+      "journey": "打开项目",
+      "entry": [
+        "启动应用且地址中没有项目",
+        "点顶部 OpenFilm 标志→全部项目…",
+        "桌面版新建标签页"
+      ],
+      "evidence": [
+        "packages/openfilm/studio/ui/src/components/Launcher.tsx:20-26",
+        "packages/openfilm/studio/ui/src/App.tsx:56-76",
+        "packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx:508-538",
+        "packages/openfilm/studio/ui/src/components/ProjectsSidebar.tsx:30-50"
+      ],
+      "buttons": [
+        {
+          "label": "项目",
+          "kind": "tab",
+          "shortcut": "",
+          "when": "资源中心打开，左侧栏在项目/示例之间",
+          "action": "把资源中心切到项目列表",
+          "stateAfter": "右侧显示项目浏览器（ProjectsView）",
+          "fail": "无特定失败提示",
+          "next": "OF-PROJECTS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectsSidebar.tsx:44"
+          ]
+        },
+        {
+          "label": "示例",
+          "kind": "tab",
+          "shortcut": "",
+          "when": "资源中心打开",
+          "action": "把资源中心切到示例画廊（ExamplesGallery）",
+          "stateAfter": "显示示例卡片；可从示例开始一个项目，或在已有项目里用示例画布",
+          "fail": "示例列表读取失败由画廊自身提示",
+          "next": "OF-PROJECTS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectsSidebar.tsx:45",
+            "packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx:479-506"
+          ]
+        },
+        {
+          "label": "剪辑",
+          "kind": "button",
+          "shortcut": "",
+          "when": "左侧栏“开始创作”，starting 为 false",
+          "action": "新建一个未命名项目，并指定打开在剪辑工作台",
+          "stateAfter": "创建项目文件夹、写入 film.html，进入编辑器",
+          "fail": "创建失败时提示 projects.localProjectFailed",
+          "next": "OF-SHELL",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectsSidebar.tsx:49",
+            "packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx:365-375"
+          ]
+        },
+        {
+          "label": "画布",
+          "kind": "button",
+          "shortcut": "",
+          "when": "左侧栏“开始创作”，starting 为 false",
+          "action": "新建一个未命名项目，并指定打开在画布工作台",
+          "stateAfter": "创建项目并进入画布（openOn(project.id, 'canvas')）",
+          "fail": "创建失败时提示 projects.localProjectFailed",
+          "next": "OF-CANVAS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectsSidebar.tsx:50",
+            "packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx:365-375"
+          ]
+        },
+        {
+          "label": "登录 OpenFilm",
+          "kind": "button",
+          "shortcut": "",
+          "when": "本地账户，且不在登录中",
+          "action": "发起 OpenFilm 账号登录（浏览器完成）",
+          "stateAfter": "登录中显示 projects.accountSigningIn；成功后账号卡片显示头像与名字",
+          "fail": "登录失败由账号服务返回，界面保持本地账户",
+          "next": "OF-SETTINGS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectsSidebar.tsx:61-87"
+          ]
+        },
+        {
+          "label": "新建项目",
+          "kind": "button",
+          "shortcut": "",
+          "when": "项目浏览器在根目录或当前文件夹，creating 为 false",
+          "action": "以“Untitled/Untitled 2…”创建项目并立即打开",
+          "stateAfter": "项目写入最近列表并进入编辑器",
+          "fail": "创建失败时底部 flash 提示 projects.localProjectFailed",
+          "next": "OF-SHELL",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectsView.tsx:763",
+            "packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx:365-375"
+          ]
+        },
+        {
+          "label": "打开文件夹",
+          "kind": "button",
+          "shortcut": "",
+          "when": "项目浏览器工具栏",
+          "action": "打开系统文件夹选择器；有 film.html 则作为项目打开，没有则询问是否新建 film.html",
+          "stateAfter": "进入项目，或弹出“在此开始影片”确认框",
+          "fail": "文件夹不可读/不是项目时提示 projects.openFolderFailed；无系统对话框时改用 Studio 文件夹浏览器",
+          "next": "OF-PROJECTS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectsView.tsx:767",
+            "packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx:397-425"
+          ]
+        },
+        {
+          "label": "从 GitHub 获取",
+          "kind": "button",
+          "shortcut": "",
+          "when": "项目浏览器工具栏",
+          "action": "打开 GitHub 对话框，填入仓库地址并复制为本地项目",
+          "stateAfter": "完成后打开该项目",
+          "fail": "GitHub 对话框内提示具体克隆/网络错误",
+          "next": "OF-PROJECTS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectsView.tsx:771",
+            "packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx:647-655"
+          ]
+        },
+        {
+          "label": "搜索项目和文件夹",
+          "kind": "input",
+          "shortcut": "",
+          "when": "项目浏览器工具栏",
+          "action": "按名称过滤当前文件夹内容",
+          "stateAfter": "列表实时过滤；搜索中显示“搜索结果”面包屑",
+          "fail": "无结果时显示 projectBrowser.empty / library.noMatches",
+          "next": "OF-PROJECTS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectsView.tsx:809",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:344"
+          ]
+        },
+        {
+          "label": "新建文件夹",
+          "kind": "button",
+          "shortcut": "",
+          "when": "项目浏览器工具栏",
+          "action": "在当前层级创建项目文件夹",
+          "stateAfter": "列表出现可重命名的新文件夹",
+          "fail": "创建失败时保留原列表并提示删除/重命名错误",
+          "next": "OF-PROJECTS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectsView.tsx:819",
+            "packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx:161-169"
+          ]
+        },
+        {
+          "label": "更多",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "项目浏览器工具栏，已有选中项或需要批量操作",
+          "action": "打开批量菜单（复制、剪切、粘贴、移动到文件夹、删除等）",
+          "stateAfter": "菜单打开；命令作用于当前选中项",
+          "fail": "无可执行项时仅显示可用命令",
+          "next": "OF-PROJECTS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectsView.tsx:822"
+          ]
+        },
+        {
+          "label": "回收站",
+          "kind": "button",
+          "shortcut": "",
+          "when": "项目浏览器工具栏",
+          "action": "切换到 OpenFilm 回收站视图",
+          "stateAfter": "显示可还原/永久删除的文件、项目与技能",
+          "fail": "读取失败由回收站视图提示",
+          "next": "OF-LAUNCHER",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectsView.tsx:824",
+            "packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx:530"
+          ]
+        },
+        {
+          "label": "关闭",
+          "kind": "button",
+          "shortcut": "",
+          "when": "资源中心有项目在后方（onClose 存在）",
+          "action": "关闭资源中心，回到当前项目",
+          "stateAfter": "窗口关闭",
+          "fail": "没有项目时该按钮不出现",
+          "next": "OF-SHELL",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx:536"
+          ]
+        },
+        {
+          "label": "Esc 关闭资源中心",
+          "kind": "shortcut",
+          "shortcut": "Escape",
+          "when": "资源中心打开，且没有待确认的删除/移动/新建影片询问",
+          "action": "关闭窗口",
+          "stateAfter": "回到编辑器或空启动页",
+          "fail": "有确认框时 Esc 先交给确认框",
+          "next": "OF-SHELL",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx:299-304"
+          ]
+        },
+        {
+          "label": "拖入项目文件夹",
+          "kind": "input",
+          "shortcut": "",
+          "when": "桌面版（可取得拖入文件夹的真实路径）",
+          "action": "把拖入的文件夹作为项目打开",
+          "stateAfter": "进入项目；没有 film.html 时询问是否新建",
+          "fail": "取不到路径时提示 projects.dropFolder",
+          "next": "OF-PROJECTS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx:452-462"
+          ]
+        },
+        {
+          "label": "隐藏社区消息",
+          "kind": "button",
+          "shortcut": "",
+          "when": "左栏底部有社区消息卡片",
+          "action": "把该消息记入 localStorage 并隐藏",
+          "stateAfter": "消息卡消失，之后不再显示同一条",
+          "fail": "localStorage 不可用时仅本次隐藏",
+          "next": "OF-LAUNCHER",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectsSidebar.tsx:112-124"
+          ]
+        },
+        {
+          "label": "OpenFilm {version} · 看看新功能",
+          "kind": "button",
+          "shortcut": "",
+          "when": "左栏底部版本卡片，且没有待安装更新",
+          "action": "打开 What's New",
+          "stateAfter": "显示本版本更新说明",
+          "fail": "无",
+          "next": "OF-LAUNCHER",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectsSidebar.tsx:136-143"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "OF-PROJECTS",
+      "name": "项目浏览器 / 项目卡片",
+      "journey": "管理并打开项目",
+      "entry": [
+        "资源中心 → 项目",
+        "项目卡片的“全部项目…”",
+        "桌面版打开项目（CmdOrCtrl+O）"
+      ],
+      "evidence": [
+        "packages/openfilm/studio/ui/src/components/ProjectsView.tsx:585-683",
+        "packages/openfilm/studio/ui/src/components/ProjectMenu.tsx:90-113",
+        "packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx:326-345"
+      ],
+      "buttons": [
+        {
+          "label": "项目/文件夹（单击）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "项目浏览器列表或卡片",
+          "action": "选中该项；⌘/Ctrl 多选，Shift 连选，Shift+方向键在范围内移动",
+          "stateAfter": "底部显示已选数量；更多菜单作用于整个选择",
+          "fail": "无",
+          "next": "OF-PROJECTS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectsView.tsx:600-618",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:358"
+          ]
+        },
+        {
+          "label": "项目（双击）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "项目浏览器列表或卡片，非按钮/输入框上",
+          "action": "打开该项目；文件夹则进入文件夹",
+          "stateAfter": "进入编辑器或进入该文件夹",
+          "fail": "项目缺失时提示 projects.missingFilmOpen / missingOpen；打开失败提示 openFolderFailed",
+          "next": "OF-SHELL",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectsView.tsx:608-611",
+            "packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx:326-345"
+          ]
+        },
+        {
+          "label": "…（项目菜单）",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "项目卡片/行的更多按钮，或右键项目",
+          "action": "打开该项目（或整个多选）的固定顺序菜单",
+          "stateAfter": "菜单打开，命令作用于当前选择",
+          "fail": "缺失项目的菜单改为“定位/从列表中移除”",
+          "next": "OF-PROJECTS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectsView.tsx:567-583",
+            "packages/openfilm/studio/ui/src/components/ProjectMenu.tsx:36-59"
+          ]
+        },
+        {
+          "label": "打开",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "项目菜单（onOpen 存在）",
+          "action": "打开项目",
+          "stateAfter": "进入编辑器",
+          "fail": "同双击打开",
+          "next": "OF-SHELL",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectMenu.tsx:96"
+          ]
+        },
+        {
+          "label": "重命名",
+          "kind": "menu-item",
+          "shortcut": "F2",
+          "when": "项目菜单",
+          "action": "就地编辑项目名，Enter/失焦提交，Esc 取消；服务端会清理文件系统非法字符",
+          "stateAfter": "项目名与文件夹名一起改；标签页标题同步",
+          "fail": "Agent 运行中、导出中、Windows 文件夹被占用、重名时分别提示；失败回滚旧名",
+          "next": "OF-PROJECTS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectMenu.tsx:97",
+            "packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx:213-231"
+          ]
+        },
+        {
+          "label": "复制工程",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "项目菜单（onDuplicate 存在），busy 为 false",
+          "action": "复制整个项目文件夹，命名“{name} 副本”并打开副本",
+          "stateAfter": "副本出现在列表并进入编辑器",
+          "fail": "失败提示 duplicateFailed；项目已不存在时刷新列表",
+          "next": "OF-SHELL",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectMenu.tsx:98",
+            "packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx:377-389"
+          ]
+        },
+        {
+          "label": "剪切",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "项目菜单（onCut 存在），项目可移动",
+          "action": "把项目放入剪切板（移动语义）",
+          "stateAfter": "卡片变淡；可在文件夹上“粘贴到此处”",
+          "fail": "缺失项目不可剪切",
+          "next": "OF-PROJECTS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectMenu.tsx:99",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:340-341"
+          ]
+        },
+        {
+          "label": "移到文件夹",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "项目菜单（onMoveToFolder 存在）",
+          "action": "打开移动对话框，选择目标文件夹",
+          "stateAfter": "项目归入该文件夹",
+          "fail": "移动失败时恢复列表",
+          "next": "OF-PROJECTS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectMenu.tsx:100",
+            "packages/openfilm/studio/ui/src/components/ProjectsView.tsx:1150-1220"
+          ]
+        },
+        {
+          "label": "更换封面…",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "项目菜单（onChangeCover 存在）",
+          "action": "打开封面选择器，为项目卡片挑一张图",
+          "stateAfter": "卡片与最近项目列表刷新为新封面",
+          "fail": "失败提示 projects.coverFailed",
+          "next": "OF-PROJECTS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectMenu.tsx:101",
+            "packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx:105-112"
+          ]
+        },
+        {
+          "label": "设定当前帧为封面",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "项目菜单（onCoverFromFrame 存在；需要工作台能提供画面）",
+          "action": "把预览当前帧作为项目封面",
+          "stateAfter": "项目卡片与顶栏卡片显示新封面",
+          "fail": "失败提示 projects.coverFailed",
+          "next": "OF-PROJECTS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectMenu.tsx:102",
+            "packages/openfilm/studio/ui/src/shell/top-bar.tsx:102-124"
+          ]
+        },
+        {
+          "label": "恢复自动封面",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "项目已有自定义封面",
+          "action": "清除自定义封面，回到影片中间帧",
+          "stateAfter": "卡片重新显示自动封面",
+          "fail": "失败提示 projects.coverFailed",
+          "next": "OF-PROJECTS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectMenu.tsx:103"
+          ]
+        },
+        {
+          "label": "在文件管理器中显示",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "项目菜单（onReveal 存在）",
+          "action": "在访达/资源管理器中打开项目文件夹",
+          "stateAfter": "系统文件管理器聚焦该文件夹",
+          "fail": "无项目文件夹时不可用",
+          "next": "OF-PROJECTS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectMenu.tsx:104",
+            "packages/openfilm/studio/ui/src/shell/ProjectFrame.tsx:286-288"
+          ]
+        },
+        {
+          "label": "定位…",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "项目文件夹已移动/重命名（missing）",
+          "action": "选择项目现在所在文件夹，重新关联",
+          "stateAfter": "项目恢复可用；列表刷新",
+          "fail": "该文件夹没有 film.html 时提示 projects.locateNoFilm；失败提示 locateFailed",
+          "next": "OF-PROJECTS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectMenu.tsx:105",
+            "packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx:427-448"
+          ]
+        },
+        {
+          "label": "从列表中移除",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "项目只缺文件夹/film.html（不可打开）",
+          "action": "只从列表移除，保留磁盘剩余文件",
+          "stateAfter": "卡片消失，磁盘不删",
+          "fail": "无",
+          "next": "OF-PROJECTS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectMenu.tsx:106",
+            "packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx:466-474"
+          ]
+        },
+        {
+          "label": "删除",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "项目可删除且没有 Agent 在其中运行",
+          "action": "确认后把项目文件夹移到系统回收站",
+          "stateAfter": "卡片消失；相关标签页关闭；若是当前项目则离开",
+          "fail": "Agent 运行中先提示 agentRunningDelete；Windows 回收站拒收时提示原因；失败回滚卡片",
+          "next": "OF-LAUNCHER",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectMenu.tsx:107-111",
+            "packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx:135-159",
+            "packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx:619-637"
+          ]
+        },
+        {
+          "label": "后退 / 前进",
+          "kind": "button",
+          "shortcut": "",
+          "when": "项目浏览器工具栏；后退在 history.index 为 0 时禁用，前进在末尾时禁用",
+          "action": "在访问过的文件夹之间前后移动",
+          "stateAfter": "面包屑与列表更新",
+          "fail": "无更多历史时按钮禁用",
+          "next": "OF-PROJECTS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectsView.tsx:783-784"
+          ]
+        },
+        {
+          "label": "文件夹路径（面包屑）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "项目浏览器工具栏",
+          "action": "点击任一级回到该文件夹；也可把项目拖到面包屑上移动",
+          "stateAfter": "列表切到该层",
+          "fail": "无",
+          "next": "OF-PROJECTS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectsView.tsx:789-798"
+          ]
+        },
+        {
+          "label": "名称 / 最近打开 / 时长（排序）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "列表视图表头",
+          "action": "按该列排序",
+          "stateAfter": "列表顺序改变",
+          "fail": "无",
+          "next": "OF-PROJECTS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectsView.tsx:830-849"
+          ]
+        },
+        {
+          "label": "新建项目（空文件夹）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "当前文件夹为空",
+          "action": "在该文件夹内新建项目",
+          "stateAfter": "创建并打开项目",
+          "fail": "创建失败提示 localProjectFailed",
+          "next": "OF-SHELL",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectsView.tsx:868-872"
+          ]
+        },
+        {
+          "label": "移动到文件夹 · 移动",
+          "kind": "button",
+          "shortcut": "",
+          "when": "移动对话框已选中目标文件夹",
+          "action": "提交项目/文件夹的移动",
+          "stateAfter": "列表与文件夹计数更新",
+          "fail": "失败恢复原位置",
+          "next": "OF-PROJECTS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectsView.tsx:1150-1220"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "OF-SHELL",
+      "name": "编辑器外壳 / 顶栏与全局入口",
+      "journey": "在编辑器里导航与切换工作台",
+      "entry": [
+        "打开任一项目",
+        "桌面版标签页",
+        "资源中心关闭后"
+      ],
+      "evidence": [
+        "packages/openfilm/studio/ui/src/shell/top-bar.tsx:127-176",
+        "packages/openfilm/studio/ui/src/components/AppMenu.tsx:156-188",
+        "packages/openfilm/studio/ui/src/components/ProjectCard.tsx:124-175",
+        "packages/openfilm/studio/ui/src/components/ProjectLayoutMenu.tsx:83-94",
+        "packages/openfilm/studio/ui/src/shell/workbenches.tsx:192-209"
+      ],
+      "buttons": [
+        {
+          "label": "设置",
+          "kind": "menu-item",
+          "shortcut": "CmdOrCtrl+,",
+          "when": "点左上 OpenFilm 标志打开应用菜单",
+          "action": "打开 Settings 的 General 页",
+          "stateAfter": "Settings 对话框出现",
+          "fail": "无",
+          "next": "OF-SETTINGS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/AppMenu.tsx:158-160",
+            "apps/desktop/src/menu.mjs:26"
+          ]
+        },
+        {
+          "label": "社区",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "浏览器版编辑器（桌面版没有该项，社区从对话的 + 进入）",
+          "action": "打开 Community 窗口",
+          "stateAfter": "社区窗口出现",
+          "fail": "无",
+          "next": "OF-SHELL",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/AppMenu.tsx:162-165"
+          ]
+        },
+        {
+          "label": "加入社群",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "应用菜单",
+          "action": "向右展开社群/创作者账号的二级菜单（官方社区与作者）",
+          "stateAfter": "二级菜单出现",
+          "fail": "无",
+          "next": "OF-SHELL",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/AppMenu.tsx:167-187"
+          ]
+        },
+        {
+          "label": "反馈",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "应用菜单",
+          "action": "在新标签页打开反馈链接",
+          "stateAfter": "菜单关闭，外部页面打开",
+          "fail": "无",
+          "next": "OF-SHELL",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/AppMenu.tsx:173"
+          ]
+        },
+        {
+          "label": "Star on GitHub",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "应用菜单",
+          "action": "在新标签页打开 OpenFilm GitHub 仓库",
+          "stateAfter": "菜单关闭，外部页面打开",
+          "fail": "无",
+          "next": "OF-SHELL",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/AppMenu.tsx:174"
+          ]
+        },
+        {
+          "label": "项目卡片（点项目名/箭头）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "浏览器版顶栏中央，或桌面版标签页",
+          "action": "打开项目卡片：封面、时长、画幅、帧率、片段数、文件夹路径",
+          "stateAfter": "卡片弹层打开",
+          "fail": "封面加载失败会重试；项目信息不可读时只显示项目名",
+          "next": "OF-SHELL",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectTitle.tsx:54-66",
+            "packages/openfilm/studio/ui/src/components/ProjectCard.tsx:124-154"
+          ]
+        },
+        {
+          "label": "重命名",
+          "kind": "button",
+          "shortcut": "F2",
+          "when": "项目卡片动作区",
+          "action": "进入顶栏标题的行内重命名",
+          "stateAfter": "标题变输入框，Enter/失焦提交",
+          "fail": "重名/Agent 运行/导出中/文件夹占用时 toast 说明并回滚",
+          "next": "OF-SHELL",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectCard.tsx:149",
+            "packages/openfilm/studio/ui/src/shell/top-bar.tsx:101-120"
+          ]
+        },
+        {
+          "label": "设定当前帧为封面",
+          "kind": "button",
+          "shortcut": "",
+          "when": "项目卡片动作区（工作台提供 coverFromFrame）",
+          "action": "把预览当前帧设为项目封面",
+          "stateAfter": "卡片与项目列表封面刷新",
+          "fail": "失败提示 projects.coverFailed",
+          "next": "OF-PROJECTS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectCard.tsx:150",
+            "packages/openfilm/studio/ui/src/shell/top-bar.tsx:121-125"
+          ]
+        },
+        {
+          "label": "打开文件夹",
+          "kind": "button",
+          "shortcut": "",
+          "when": "项目卡片动作区",
+          "action": "在系统文件管理器中显示项目文件夹",
+          "stateAfter": "系统文件管理器打开",
+          "fail": "无",
+          "next": "OF-SHELL",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectCard.tsx:151"
+          ]
+        },
+        {
+          "label": "全部项目…",
+          "kind": "button",
+          "shortcut": "",
+          "when": "项目卡片底部",
+          "action": "打开资源中心的项目库",
+          "stateAfter": "资源中心出现",
+          "fail": "无",
+          "next": "OF-LAUNCHER",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectCard.tsx:170-174"
+          ]
+        },
+        {
+          "label": "其它已打开（切换/关闭标签页）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "桌面版，且打开了不止一个项目",
+          "action": "点项目名切到该标签页；点 × 关闭该标签页",
+          "stateAfter": "焦点/窗口切换；关闭后标签页消失",
+          "fail": "Agent 运行中的关闭由桌面端策略处理",
+          "next": "OF-SHELL",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectCard.tsx:155-169"
+          ]
+        },
+        {
+          "label": "布局",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "顶栏右侧，layoutEditing 为 false",
+          "action": "打开布局菜单：预览/资源库/图层/时间轴/检查器/对话",
+          "stateAfter": "菜单打开，当前布局以缩略图显示",
+          "fail": "布局编辑中按钮禁用",
+          "next": "OF-SHELL",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectLayoutMenu.tsx:83-84",
+            "packages/openfilm/studio/ui/src/shell/top-bar.tsx:155"
+          ]
+        },
+        {
+          "label": "恢复默认布局",
+          "kind": "button",
+          "shortcut": "",
+          "when": "布局菜单",
+          "action": "把当前工作台的布局恢复为默认预设",
+          "stateAfter": "面板位置/显隐恢复默认",
+          "fail": "无",
+          "next": "OF-SHELL",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectLayoutMenu.tsx:85"
+          ]
+        },
+        {
+          "label": "默认 / 预设（布局缩略图）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "布局菜单的预设区",
+          "action": "点击套用该布局预设",
+          "stateAfter": "页面面板重排，当前预设高亮",
+          "fail": "无",
+          "next": "OF-SHELL",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectLayoutMenu.tsx:87",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:2458-2467"
+          ]
+        },
+        {
+          "label": "编辑布局",
+          "kind": "button",
+          "shortcut": "",
+          "when": "布局菜单",
+          "action": "进入布局编辑模式，可拖面板边缘/交换位置、显隐面板",
+          "stateAfter": "出现布局编辑浮层与“完成”",
+          "fail": "无",
+          "next": "OF-SHELL",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectLayoutMenu.tsx:88"
+          ]
+        },
+        {
+          "label": "保存当前布局",
+          "kind": "button",
+          "shortcut": "",
+          "when": "布局菜单，已保存布局数未到上限",
+          "action": "命名并保存当前布局",
+          "stateAfter": "布局出现在“已保存布局”下",
+          "fail": "达到上限时按钮禁用；重名提示 layout.nameTaken",
+          "next": "OF-SHELL",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectLayoutMenu.tsx:89-90"
+          ]
+        },
+        {
+          "label": "导入布局 / 导出布局",
+          "kind": "button",
+          "shortcut": "",
+          "when": "布局菜单底部",
+          "action": "从 JSON 导入布局，或把已保存布局导出为 JSON",
+          "stateAfter": "导入后布局出现在列表；导出触发下载",
+          "fail": "导入文件无效时提示",
+          "next": "OF-SHELL",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectLayoutMenu.tsx:94"
+          ]
+        },
+        {
+          "label": "版本历史",
+          "kind": "button",
+          "shortcut": "",
+          "when": "顶栏右侧（任何工作台）",
+          "action": "打开项目版本历史窗口，可查看/恢复保存的版本",
+          "stateAfter": "版本历史窗口出现",
+          "fail": "读取失败 toast 提示",
+          "next": "OF-SHELL",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/shell/top-bar.tsx:156-158",
+            "packages/openfilm/studio/ui/src/shell/history.tsx:51"
+          ]
+        },
+        {
+          "label": "导出",
+          "kind": "button",
+          "shortcut": "",
+          "when": "剪辑/调色/放映等影片工作台；画布上隐藏",
+          "action": "打开导出中心；影片为空或预览出错时只提示",
+          "stateAfter": "ExportCenter 对话框打开，或 toast 说明不能导出",
+          "fail": "previewError 时提示 project.filmCannotExport；总时长为 0 时提示 filmNotReady",
+          "next": "OF-EXPORT",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectView.tsx:5226-5246"
+          ]
+        },
+        {
+          "label": "编辑器（工作台切换）",
+          "kind": "button",
+          "shortcut": "Alt/⌥+1…9；⌘E",
+          "when": "顶栏右侧，启用两个以上工作台（剪辑/画布/调色/放映等）",
+          "action": "打开工作台菜单，选一个切换；⌥数字直接切，⌘E 回到上一个或下一个",
+          "stateAfter": "页面切换到该工作台，按钮显示其名称",
+          "fail": "布局编辑中按钮禁用；打字或对话框打开时快捷键不触发",
+          "next": "OF-CANVAS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ModeSwitcher.tsx:42-77",
+            "packages/openfilm/studio/ui/src/shell/workbenches.tsx:192-209",
+            "packages/openfilm/studio/ui/src/shell/top-bar.tsx:162-169"
+          ]
+        },
+        {
+          "label": "剪辑 / 画布（单键切换）",
+          "kind": "button",
+          "shortcut": "⌘E",
+          "when": "只有剪辑和画布两个工作台时，顶栏右侧显示一个切换按钮",
+          "action": "在剪辑与画布之间切换",
+          "stateAfter": "画布出现/隐藏，按钮文案在“画布/剪辑”之间变化",
+          "fail": "布局编辑中禁用",
+          "next": "OF-CANVAS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/shell/top-bar.tsx:164-168",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:2527-2528"
+          ]
+        },
+        {
+          "label": "桌面版（下载）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "浏览器版顶栏",
+          "action": "打开桌面版介绍对话框，按系统下载或跳转",
+          "stateAfter": "对话框出现；点下载打开外部链接",
+          "fail": "无",
+          "next": "OF-SHELL",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/shell/top-bar.tsx:144-150",
+            "packages/openfilm/studio/ui/src/components/DesktopDialog.tsx:132-203"
+          ]
+        },
+        {
+          "label": "检查更新 / 重启并更新",
+          "kind": "button",
+          "shortcut": "",
+          "when": "顶栏更新按钮：有可用更新或已下载",
+          "action": "检查/下载更新；就绪时重启并安装",
+          "stateAfter": "显示下载进度；就绪后按钮变为重启",
+          "fail": "下载/安装失败显示 update.* 文案",
+          "next": "OF-SHELL",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/UpdateButton.tsx:36",
+            "packages/openfilm/studio/ui/src/components/UpdateButton.tsx:95"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "OF-MEDIA",
+      "name": "素材库 / 媒体池",
+      "journey": "导入、整理并取用素材",
+      "entry": [
+        "编辑器左侧/悬浮素材面板",
+        "画布的资源库",
+        "素材抽屉的“素材”分类"
+      ],
+      "evidence": [
+        "packages/openfilm/studio/ui/src/components/MediaPool.tsx:1129-1205",
+        "packages/openfilm/studio/ui/src/components/MediaPool.tsx:723-794",
+        "packages/openfilm/studio/ui/src/components/MediaPool.tsx:831-844",
+        "packages/openfilm/studio/ui/src/components/MediaPool.tsx:1493-1514"
+      ],
+      "buttons": [
+        {
+          "label": "后退 / 前进 / 上一级",
+          "kind": "button",
+          "shortcut": "",
+          "when": "媒体池工具栏；无历史/无上级时对应按钮禁用",
+          "action": "在浏览历史或文件夹层级中移动",
+          "stateAfter": "列表与面包屑更新；选中与搜索被清空",
+          "fail": "不可用时禁用",
+          "next": "OF-MEDIA",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/MediaPool.tsx:1129-1131"
+          ]
+        },
+        {
+          "label": "文件夹路径（面包屑）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "媒体池工具栏",
+          "action": "点击回到某级文件夹；也可把文件拖到任一级",
+          "stateAfter": "列表切到该层",
+          "fail": "无",
+          "next": "OF-MEDIA",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/MediaPool.tsx:1132-1134"
+          ]
+        },
+        {
+          "label": "新建文件夹",
+          "kind": "button",
+          "shortcut": "",
+          "when": "媒体池工具栏，非只读",
+          "action": "在当前文件夹新建子文件夹",
+          "stateAfter": "列表出现新文件夹并进入行内命名",
+          "fail": "失败提示 assets.newFolderFailed",
+          "next": "OF-MEDIA",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/MediaPool.tsx:1138",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:1155"
+          ]
+        },
+        {
+          "label": "导入媒体 / 上传",
+          "kind": "button",
+          "shortcut": "",
+          "when": "媒体池工具栏，非只读",
+          "action": "有原生对话框时打开“导入文件/链接文件/链接文件夹”菜单；否则直接选文件",
+          "stateAfter": "文件复制或链接进当前文件夹；进度显示在行内",
+          "fail": "不可读媒体提示 assets.unreadable；上传失败提示 assets.uploadFailed",
+          "next": "OF-MEDIA",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/MediaPool.tsx:1140",
+            "packages/openfilm/studio/ui/src/components/MediaPool.tsx:1180-1182",
+            "packages/openfilm/studio/ui/src/components/MediaPool.tsx:831-844"
+          ]
+        },
+        {
+          "label": "连接文件夹",
+          "kind": "button",
+          "shortcut": "",
+          "when": "浏览外部位置（browser.explorer.onConnect 存在）",
+          "action": "连接 NAS/网络磁盘里的共享文件夹",
+          "stateAfter": "该位置出现在素材库",
+          "fail": "无系统对话框时提示 media.noDialog",
+          "next": "OF-MEDIA",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/MediaPool.tsx:1141"
+          ]
+        },
+        {
+          "label": "显示（筛选）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "媒体池工具栏",
+          "action": "弹出筛选菜单：全部/视频/图片/音频/页面/其他，带数量",
+          "stateAfter": "列表只显示该类型",
+          "fail": "无",
+          "next": "OF-MEDIA",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/MediaPool.tsx:1144",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:1977-1983"
+          ]
+        },
+        {
+          "label": "排序",
+          "kind": "button",
+          "shortcut": "",
+          "when": "媒体池工具栏",
+          "action": "按名称/添加时间/时长/类型排序",
+          "stateAfter": "列表顺序改变",
+          "fail": "无",
+          "next": "OF-MEDIA",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/MediaPool.tsx:1145",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:1990-1993"
+          ]
+        },
+        {
+          "label": "更多",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "媒体池工具栏",
+          "action": "打开综合菜单：粘贴、排序、筛选、新建文件夹、导入/链接等",
+          "stateAfter": "菜单打开",
+          "fail": "无",
+          "next": "OF-MEDIA",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/MediaPool.tsx:1147"
+          ]
+        },
+        {
+          "label": "搜索媒体",
+          "kind": "input",
+          "shortcut": "",
+          "when": "媒体池工具栏",
+          "action": "按文件名过滤当前文件夹",
+          "stateAfter": "列表实时过滤；无结果显示 media.noMatch",
+          "fail": "无",
+          "next": "OF-MEDIA",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/MediaPool.tsx:1148",
+            "packages/openfilm/studio/ui/src/components/MediaPool.tsx:1164-1165"
+          ]
+        },
+        {
+          "label": "素材库 / 回到项目素材（作用域切换）",
+          "kind": "toggle",
+          "shortcut": "",
+          "when": "素材抽屉的媒体分类",
+          "action": "在“本项目的素材”和“我的素材库”之间切换",
+          "stateAfter": "面板内容切到对应作用域；标题显示返回",
+          "fail": "素材库未就绪时保持项目素材",
+          "next": "OF-MEDIA",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/MediaPool.tsx:1189",
+            "packages/openfilm/studio/ui/src/shell/library.tsx:95-100"
+          ]
+        },
+        {
+          "label": "网格显示 / 列表显示",
+          "kind": "toggle",
+          "shortcut": "",
+          "when": "素材抽屉的媒体分类",
+          "action": "切换网格或列表视图",
+          "stateAfter": "视图布局改变并记住",
+          "fail": "无",
+          "next": "OF-MEDIA",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/MediaPool.tsx:1194-1196"
+          ]
+        },
+        {
+          "label": "空文件夹 · 导入媒体",
+          "kind": "button",
+          "shortcut": "",
+          "when": "文件夹为空且允许导入",
+          "action": "打开文件选择并导入",
+          "stateAfter": "文件进入该文件夹",
+          "fail": "同导入媒体",
+          "next": "OF-MEDIA",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/MediaPool.tsx:1284-1286"
+          ]
+        },
+        {
+          "label": "加载更多",
+          "kind": "button",
+          "shortcut": "",
+          "when": "长列表已渲染数量小于总数",
+          "action": "再渲染 160 项",
+          "stateAfter": "列表追加一页",
+          "fail": "无",
+          "next": "OF-MEDIA",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/MediaPool.tsx:1362"
+          ]
+        },
+        {
+          "label": "文件（单击）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "媒体池卡片/行",
+          "action": "选中文件；工作台会把它在预览/检查器中打开（画布上只在手）",
+          "stateAfter": "选中高亮；预览面板显示该文件",
+          "fail": "文件不可预览时显示 media.cannotPreview",
+          "next": "OF-VIEWER",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/MediaPool.tsx:1493",
+            "packages/openfilm/studio/ui/src/components/MediaPool.tsx:1514",
+            "packages/openfilm/studio/ui/src/shell/library.tsx:164-166"
+          ]
+        },
+        {
+          "label": "文件（双击 / Enter）",
+          "kind": "button",
+          "shortcut": "Enter",
+          "when": "媒体池卡片/行，且 onAdd 可用",
+          "action": "把文件加到影片播放头处（页面/声音/图片/视频按类型插入）",
+          "stateAfter": "时间线新增片段",
+          "fail": "不能放的素材提示 timeline.dropNotClip",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/MediaPool.tsx:1102-1105",
+            "packages/openfilm/studio/ui/src/shell/library.tsx:203-270"
+          ]
+        },
+        {
+          "label": "文件右键菜单",
+          "kind": "context-item",
+          "shortcut": "",
+          "when": "媒体池卡片/行",
+          "action": "打开文件菜单：显示原文件、复制路径、重新链接、复制到项目、移动、保存到素材库、引用、提取音频、设为封面、重命名、删除",
+          "stateAfter": "菜单打开，命令作用于该文件",
+          "fail": "只读/链接/缺失文件按情况禁用或替换为“移除链接”",
+          "next": "OF-MEDIA",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/MediaPool.tsx:723-794"
+          ]
+        },
+        {
+          "label": "重命名",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "文件菜单（mg 页面/有 bundle 的文件除外）",
+          "action": "行内改名；保留同类扩展名",
+          "stateAfter": "文件名与引用更新",
+          "fail": "重名提示 assets.renameTaken；改扩展名提示 assets.renameKind；失败提示 renameFailed",
+          "next": "OF-MEDIA",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/MediaPool.tsx:792",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:1157-1160"
+          ]
+        },
+        {
+          "label": "删除",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "文件菜单，非只读",
+          "action": "确认后把文件移到系统回收站；使用它的时间线片段一并移除",
+          "stateAfter": "文件消失，相关片段被移除",
+          "fail": "确认框说明会连带删除的片段数量；失败提示 assets.deleteFailed",
+          "next": "OF-MEDIA",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/MediaPool.tsx:794",
+            "packages/openfilm/studio/ui/src/components/MediaPool.tsx:1385-1393"
+          ]
+        },
+        {
+          "label": "提取音频为新文件",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "视频文件的菜单",
+          "action": "把视频音轨提取成项目里的新音频文件",
+          "stateAfter": "媒体池出现音频文件",
+          "fail": "失败提示 assets.extractAudioFailed",
+          "next": "OF-MEDIA",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/MediaPool.tsx:786-788"
+          ]
+        },
+        {
+          "label": "设为项目封面",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "图片文件的菜单",
+          "action": "把该图片设为项目卡片封面",
+          "stateAfter": "项目封面与卡片刷新",
+          "fail": "失败提示 projects.coverFailed",
+          "next": "OF-PROJECTS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/MediaPool.tsx:789",
+            "packages/openfilm/studio/ui/src/shell/ProjectFrame.tsx:275-282"
+          ]
+        },
+        {
+          "label": "显示原文件 / 重新链接 / 复制到项目",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "链接文件或缺失媒体",
+          "action": "打开原文件位置；重新指定文件位置；把链接文件复制进项目",
+          "stateAfter": "链接状态/文件位置更新",
+          "fail": "无法链接提示 media.relinkFailed；复制失败提示 media.collectFailed",
+          "next": "OF-MEDIA",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/MediaPool.tsx:746-748"
+          ]
+        },
+        {
+          "label": "移动到…",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "文件菜单，项目内",
+          "action": "选择目标文件夹并移动文件",
+          "stateAfter": "文件出现在目标文件夹",
+          "fail": "目标有同名文件时提示 media.moveTaken；移动失败提示 moveFailed",
+          "next": "OF-MEDIA",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/MediaPool.tsx:757",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:1960-1966"
+          ]
+        },
+        {
+          "label": "保存到素材库",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "文件菜单，且已配置素材库文件夹",
+          "action": "把文件复制到“我的”素材库的某个文件夹",
+          "stateAfter": "素材库出现副本；toast 说已保存",
+          "fail": "失败提示 saved.failed",
+          "next": "OF-MEDIA",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/MediaPool.tsx:780",
+            "packages/openfilm/studio/ui/src/shell/library.tsx:80-94"
+          ]
+        },
+        {
+          "label": "引用（给 Agent）",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "桌面版且有对话（onReferFile 或 fileRef/onRefer）",
+          "action": "把该文件作为引用放进 Agent 对话输入框",
+          "stateAfter": "对话出现文件引用 pill",
+          "fail": "素材库外部文件先取回项目，失败时 toast",
+          "next": "OF-AGENT",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/MediaPool.tsx:772-778",
+            "packages/openfilm/studio/ui/src/shell/library.tsx:64-75"
+          ]
+        },
+        {
+          "label": "复制路径",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "文件菜单",
+          "action": "把项目内相对路径写入剪贴板",
+          "stateAfter": "剪贴板更新",
+          "fail": "剪贴板不可用时静默失败",
+          "next": "OF-MEDIA",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/MediaPool.tsx:724"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "OF-VIEWER",
+      "name": "预览舞台 / 播放",
+      "journey": "查看画面、播放与对比",
+      "entry": [
+        "编辑器中央预览",
+        "剪辑/调色/放映工作台"
+      ],
+      "evidence": [
+        "packages/openfilm/studio/ui/src/components/ProjectView.tsx:5369-5556",
+        "packages/openfilm/studio/ui/src/components/ViewerBar.tsx:50-83",
+        "packages/openfilm/studio/ui/src/components/PlaybackMenu.tsx:67-138"
+      ],
+      "buttons": [
+        {
+          "label": "播放 / 暂停",
+          "kind": "button",
+          "shortcut": "Space",
+          "when": "影片总时长 > 0；无长度时按钮半透明且不动作",
+          "action": "开始/暂停播放（或按住 J/K/L 穿梭）",
+          "stateAfter": "播放头与画面走动；按钮图标切换",
+          "fail": "无长度时禁用（aria-disabled）",
+          "next": "OF-VIEWER",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ViewerBar.tsx:60-72",
+            "packages/openfilm/studio/ui/src/lib/keymap.ts:43-47"
+          ]
+        },
+        {
+          "label": "播放设置（循环/速度）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "ViewerBar 提供 playback 且有长度",
+          "action": "打开播放设置浮层：循环开关与速度分段",
+          "stateAfter": "浮层出现；非默认值（循环/1.5×）直接显示在按钮上",
+          "fail": "无长度时禁用",
+          "next": "OF-VIEWER",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/PlaybackMenu.tsx:68-81"
+          ]
+        },
+        {
+          "label": "循环播放 / 循环播放范围",
+          "kind": "toggle",
+          "shortcut": "Shift+L",
+          "when": "播放设置浮层",
+          "action": "开启/关闭循环；有标记区间时循环该区间，否则整片",
+          "stateAfter": "开关打开，按钮显示循环图标",
+          "fail": "无",
+          "next": "OF-VIEWER",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/PlaybackMenu.tsx:85-94",
+            "packages/openfilm/studio/ui/src/lib/keymap.ts:46"
+          ]
+        },
+        {
+          "label": "播放速度（分段）",
+          "kind": "toggle",
+          "shortcut": "",
+          "when": "播放设置浮层",
+          "action": "选择 PLAYBACK_SPEEDS 中的速度",
+          "stateAfter": "播放速度改变，按钮显示倍率",
+          "fail": "无",
+          "next": "OF-VIEWER",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/PlaybackMenu.tsx:120-136"
+          ]
+        },
+        {
+          "label": "全屏",
+          "kind": "button",
+          "shortcut": "`",
+          "when": "有长度且 ViewerBar 提供 onFullscreen",
+          "action": "进入全屏预览",
+          "stateAfter": "全屏播放器与 FilmFullscreenBar 出现",
+          "fail": "无长度时禁用",
+          "next": "OF-VIEWER",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ViewerBar.tsx:78-80",
+            "packages/openfilm/studio/ui/src/lib/keymap.ts:42"
+          ]
+        },
+        {
+          "label": "全屏播放条：播放/进度/音量/速度/退出",
+          "kind": "button",
+          "shortcut": "Escape 退出",
+          "when": "全屏预览中",
+          "action": "播放暂停、拖动进度、调音量/静音、改速度、退出全屏",
+          "stateAfter": "播放器状态同步回编辑器",
+          "fail": "无",
+          "next": "OF-VIEWER",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectView.tsx:5492-5508"
+          ]
+        },
+        {
+          "label": "画面缩放",
+          "kind": "button",
+          "shortcut": "",
+          "when": "ViewerBar 右侧（非全屏）",
+          "action": "打开缩放控制：适应窗口/百分比",
+          "stateAfter": "预览缩放改变",
+          "fail": "无",
+          "next": "OF-VIEWER",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectView.tsx:5553",
+            "packages/openfilm/studio/ui/src/components/ViewerZoom.tsx:234-249"
+          ]
+        },
+        {
+          "label": "调色对比：已调色 / 分屏 / 原片",
+          "kind": "toggle",
+          "shortcut": "Shift+D（原片）",
+          "when": "workMode 为 color",
+          "action": "在整段调色、分屏对比、未调色原片之间切换",
+          "stateAfter": "画面与舞台分割线按选择改变",
+          "fail": "无",
+          "next": "OF-COLOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectView.tsx:5538-5551",
+            "packages/openfilm/studio/ui/src/lib/keymap.ts:43"
+          ]
+        },
+        {
+          "label": "未调色（按住查看原片）",
+          "kind": "button",
+          "shortcut": "Shift+D",
+          "when": "调色工作台且当前显示未调色",
+          "action": "点按钮或按 Shift+D 回到调色画面",
+          "stateAfter": "ungraded 关闭",
+          "fail": "无",
+          "next": "OF-COLOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectView.tsx:5473-5477"
+          ]
+        },
+        {
+          "label": "把素材拖到画面",
+          "kind": "input",
+          "shortcut": "",
+          "when": "非全屏预览；拖入项目文件或素材",
+          "action": "按放置位置把素材加到影片/替换画面（页面元素可替换）",
+          "stateAfter": "时间线新增/替换片段；预览刷新",
+          "fail": "不支持的类型提示不能用",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectView.tsx:5369-5376"
+          ]
+        },
+        {
+          "label": "找回缺失素材",
+          "kind": "button",
+          "shortcut": "",
+          "when": "预览上方提示某文件缺失且不在 Agent 工作中",
+          "action": "选择缺失素材现在所在文件夹并重连",
+          "stateAfter": "找回的文件恢复播放；toast 报告找回数量",
+          "fail": "没有找到时提示 media.reconnectNone；部分找回提示 reconnectedSome",
+          "next": "OF-MEDIA",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectView.tsx:5396-5400",
+            "packages/openfilm/studio/ui/src/shell/ProjectFrame.tsx:208-220"
+          ]
+        },
+        {
+          "label": "恢复 / 不恢复被撤销的编辑",
+          "kind": "button",
+          "shortcut": "",
+          "when": "页面内编辑被跳过或片段编辑被改回（dropped/undone 非空）",
+          "action": "“恢复”重新应用这些编辑；“不恢复”把它们留在撤销状态",
+          "stateAfter": "横幅消失，影片/页面更新",
+          "fail": "恢复失败由编辑层 toast",
+          "next": "OF-INSPECTOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectView.tsx:5354-5366"
+          ]
+        },
+        {
+          "label": "舞台元素（点选/拖动/缩放/双击改字）",
+          "kind": "button",
+          "shortcut": "方向键微调（聚焦时）",
+          "when": "非全屏、非调色、影片有内容",
+          "action": "点选图层；拖动移动；拖角缩放/旋转；双击文字就地编辑；右键打开舞台菜单",
+          "stateAfter": "检查器显示该图层；改动写入 film.html",
+          "fail": "锁定图层不可改；失败由检查器 toast",
+          "next": "OF-INSPECTOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/ProjectView.tsx:5433-5469"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "OF-TIMELINE",
+      "name": "时间线",
+      "journey": "粗剪、修剪与轨道编辑",
+      "entry": [
+        "编辑器底部时间轴",
+        "剪辑/动画视图",
+        "画布“送到剪辑”后"
+      ],
+      "evidence": [
+        "packages/openfilm/studio/ui/src/components/Timeline.tsx:4251-4419",
+        "packages/openfilm/studio/ui/src/components/Timeline.tsx:3938-4200",
+        "packages/openfilm/studio/ui/src/components/Timeline.tsx:2069-2080",
+        "packages/openfilm/studio/ui/src/components/Timeline.tsx:5016-5078",
+        "packages/openfilm/studio/ui/src/lib/keymap.ts:26-87"
+      ],
+      "buttons": [
+        {
+          "label": "剪辑 / 动画（视图）",
+          "kind": "toggle",
+          "shortcut": "",
+          "when": "时间线工具栏，工作台同时提供 edit 与 motion 视图",
+          "action": "在剪辑视图（片段/剪切/转场）与动画视图（图层/关键帧/缓动）之间切换",
+          "stateAfter": "时间线轨道与检查器切换到对应视图",
+          "fail": "无",
+          "next": "OF-INSPECTOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/Timeline.tsx:5016-5041"
+          ]
+        },
+        {
+          "label": "选择 / 分割（模式）",
+          "kind": "toggle",
+          "shortcut": "A 或 V（选择）；B（分割）",
+          "when": "时间线工具栏，非图层视图",
+          "action": "切换指针工具：选择/拖动，或刀刃分割",
+          "stateAfter": "指针形状与点击行为改变",
+          "fail": "无",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/Timeline.tsx:5044-5078",
+            "packages/openfilm/studio/ui/src/lib/keymap.ts:29-30"
+          ]
+        },
+        {
+          "label": "撤销",
+          "kind": "button",
+          "shortcut": "⌘/Ctrl+Z",
+          "when": "有可撤销步骤（canUndo）",
+          "action": "回退上一步影片编辑",
+          "stateAfter": "影片与时间线回到上一步",
+          "fail": "无可撤销时按钮禁用",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/Timeline.tsx:4268-4275"
+          ]
+        },
+        {
+          "label": "重做",
+          "kind": "button",
+          "shortcut": "⌘/Ctrl+Shift+Z",
+          "when": "有可重做步骤（canRedo）",
+          "action": "重放上一步被撤销的编辑",
+          "stateAfter": "影片回到下一步",
+          "fail": "无可重做时禁用",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/Timeline.tsx:4276-4283"
+          ]
+        },
+        {
+          "label": "编辑历史",
+          "kind": "button",
+          "shortcut": "",
+          "when": "history.ops 与 rollbackTo 存在",
+          "action": "打开操作历史，可回滚到某一步",
+          "stateAfter": "弹出历史面板；选中步骤后影片回滚",
+          "fail": "无",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/Timeline.tsx:4285-4287",
+            "packages/openfilm/studio/ui/src/components/OperationHistory.tsx:115-181"
+          ]
+        },
+        {
+          "label": "添加标记",
+          "kind": "button",
+          "shortcut": "M",
+          "when": "影片可播放",
+          "action": "在播放头处加一个标记；再点可命名/移动",
+          "stateAfter": "标尺上出现标记，可作为吸附点",
+          "fail": "无长度时禁用",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/Timeline.tsx:4291-4294",
+            "packages/openfilm/studio/ui/src/lib/keymap.ts:40"
+          ]
+        },
+        {
+          "label": "分割",
+          "kind": "button",
+          "shortcut": "⌘/Ctrl+B",
+          "when": "选中至少一个可裁剪片段",
+          "action": "在播放头处分割所选片段",
+          "stateAfter": "片段一分为二，可分别修剪",
+          "fail": "播放头不在片段上时菜单项禁用并说明；分割失败提示 splitFail",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/Timeline.tsx:4308-4318",
+            "packages/openfilm/studio/ui/src/components/Timeline.tsx:4010-4020"
+          ]
+        },
+        {
+          "label": "复合片段（面包屑返回）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "时间线正显示一个复合片段的内部",
+          "action": "返回上一层影片",
+          "stateAfter": "时间线回到外层",
+          "fail": "无",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/Timeline.tsx:4321-4328"
+          ]
+        },
+        {
+          "label": "吸附",
+          "kind": "toggle",
+          "shortcut": "N",
+          "when": "时间线工具栏",
+          "action": "拖动时吸附到片段边缘、播放头和标记",
+          "stateAfter": "开关状态改变并记住",
+          "fail": "无",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/Timeline.tsx:4367-4373",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:3154-3156"
+          ]
+        },
+        {
+          "label": "主轨磁吸",
+          "kind": "toggle",
+          "shortcut": "P / Shift+N",
+          "when": "时间线工具栏（非图层视图）",
+          "action": "主轨片段自动首尾相接，不留空隙",
+          "stateAfter": "后续编辑按磁吸规则移动片段",
+          "fail": "无",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/Timeline.tsx:4374-4379",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:3158-3160"
+          ]
+        },
+        {
+          "label": "联动",
+          "kind": "toggle",
+          "shortcut": "Shift+`",
+          "when": "时间线工具栏（非图层视图）",
+          "action": "字幕/画中画/声音跟随主轨片段一起移动、删除",
+          "stateAfter": "关联编辑行为改变",
+          "fail": "无",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/Timeline.tsx:4380-4385",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:3161-3163"
+          ]
+        },
+        {
+          "label": "缩小 / 缩放滑块 / 放大",
+          "kind": "button",
+          "shortcut": "- / +；⌘0 复位；Shift+Z 适应",
+          "when": "时间线有轨道且跨度 > 0",
+          "action": "改变时间线缩放；按钮到极限时禁用",
+          "stateAfter": "时间线横向比例改变",
+          "fail": "无轨道/跨度时禁用",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/Timeline.tsx:4389-4418",
+            "packages/openfilm/studio/ui/src/lib/keymap.ts:35-39"
+          ]
+        },
+        {
+          "label": "右键片段 · 在播放头处分割",
+          "kind": "context-item",
+          "shortcut": "⌘/Ctrl+B",
+          "when": "右键单个片段，播放头落在片段内部",
+          "action": "在该位置分割",
+          "stateAfter": "片段分成两段",
+          "fail": "播放头不在片段上时禁用并提示 menuSplitOutside",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/Timeline.tsx:4010-4020"
+          ]
+        },
+        {
+          "label": "波纹裁剪开头 / 结尾到播放头",
+          "kind": "context-item",
+          "shortcut": "Q / W",
+          "when": "右键单个片段，播放头在其内部，轨道未锁定",
+          "action": "从开头裁到播放头（或从播放头裁到结尾），后续片段补上",
+          "stateAfter": "片段缩短，后续内容前移",
+          "fail": "轨道锁定/播放头不在片段上时禁用并提示",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/Timeline.tsx:4023-4041"
+          ]
+        },
+        {
+          "label": "补齐缝隙",
+          "kind": "context-item",
+          "shortcut": "",
+          "when": "所选片段之后存在间隙且可补",
+          "action": "把每个间隙补到下一个片段",
+          "stateAfter": "片段按顺序延长/首尾相接",
+          "fail": "无",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/Timeline.tsx:4043-4050"
+          ]
+        },
+        {
+          "label": "变速（拖动边缘）",
+          "kind": "toggle",
+          "shortcut": "⌘/Ctrl+R",
+          "when": "所选片段可变速且轨道未锁定",
+          "action": "开启后片段边缘拖动改为变速而非裁剪",
+          "stateAfter": "片段时长/速度改变；再点关闭",
+          "fail": "不可变速的片段禁用并提示 speedNone",
+          "next": "OF-INSPECTOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/Timeline.tsx:4052-4058",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:3172-3174"
+          ]
+        },
+        {
+          "label": "关联 / 取消关联",
+          "kind": "context-item",
+          "shortcut": "",
+          "when": "选中多个可关联片段，或选中已关联片段",
+          "action": "把所选片段关联为一起移动/删除，或拆开",
+          "stateAfter": "片段链接关系改变",
+          "fail": "轨道锁定时禁用",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/Timeline.tsx:4060-4076"
+          ]
+        },
+        {
+          "label": "新建复合片段 / 解除复合片段",
+          "kind": "context-item",
+          "shortcut": "Alt+G / Alt+Shift+G",
+          "when": "所选片段都能定位到 film.html；或右键的是复合片段",
+          "action": "把多段合成为一个可进入的复合片段，或把复合片段拆开",
+          "stateAfter": "时间线出现复合片段（可双击进入），或恢复为普通片段",
+          "fail": "轨道锁定时禁用",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/Timeline.tsx:4078-4091",
+            "packages/openfilm/studio/ui/src/lib/keymap.ts:33-34"
+          ]
+        },
+        {
+          "label": "分离音频",
+          "kind": "context-item",
+          "shortcut": "Ctrl+Shift+S",
+          "when": "所选视频有声音且轨道未锁定",
+          "action": "把视频音轨分离到独立音频片段",
+          "stateAfter": "出现音频片段，可与画面分开编辑",
+          "fail": "无声音/轨道锁定时禁用并提示；失败提示 detachFail",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/Timeline.tsx:4093-4103"
+          ]
+        },
+        {
+          "label": "禁用素材 / 启用素材",
+          "kind": "context-item",
+          "shortcut": "Shift+E",
+          "when": "所选片段可切换启用状态",
+          "action": "禁用后片段不显示不发声，保留在时间线",
+          "stateAfter": "片段变暗/恢复",
+          "fail": "轨道锁定时禁用",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/Timeline.tsx:4104-4113"
+          ]
+        },
+        {
+          "label": "静音 / 取消静音",
+          "kind": "context-item",
+          "shortcut": "",
+          "when": "所选片段自身有声音（视频原声/配音/音效/音乐）",
+          "action": "把片段 volume 设为 0 或恢复原值",
+          "stateAfter": "片段静音状态改变",
+          "fail": "轨道锁定时禁用",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/Timeline.tsx:4114-4124"
+          ]
+        },
+        {
+          "label": "淡入 / 淡出",
+          "kind": "context-item",
+          "shortcut": "",
+          "when": "右键单个片段，存在相邻切点",
+          "action": "在片段开头/结尾添加默认长度的淡入/淡出转场",
+          "stateAfter": "切点出现转场标记，可在检查器改时长/移除",
+          "fail": "轨道锁定时菜单项不出现",
+          "next": "OF-INSPECTOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/Timeline.tsx:4126-4138"
+          ]
+        },
+        {
+          "label": "重新链接媒体",
+          "kind": "context-item",
+          "shortcut": "",
+          "when": "片段源文件缺失且项目里有候选",
+          "action": "从同名候选中选一个，或“选择文件…”重新指定",
+          "stateAfter": "片段恢复播放；缩略图/波形重取",
+          "fail": "候选为空时只能选文件；失败提示",
+          "next": "OF-MEDIA",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/Timeline.tsx:4140-4152"
+          ]
+        },
+        {
+          "label": "复制 / 粘贴 / 创建副本",
+          "kind": "context-item",
+          "shortcut": "⌘/Ctrl+C / ⌘/Ctrl+V / ⌘/Ctrl+D",
+          "when": "选中可定位到 film.html 的片段；粘贴需要剪贴板与目标轨道",
+          "action": "复制所选片段；在目标轨道/播放头粘贴；创建偏移副本",
+          "stateAfter": "时间线新增片段",
+          "fail": "没有复制内容时提示 menuPasteEmpty；轨道锁定时禁用",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/Timeline.tsx:4153-4182"
+          ]
+        },
+        {
+          "label": "导出此片段",
+          "kind": "context-item",
+          "shortcut": "",
+          "when": "右键单个 MG 页面片段且有 clipId",
+          "action": "打开只导出该片段的导出中心",
+          "stateAfter": "ExportCenter 以该片段为焦点",
+          "fail": "片段没有 id 时禁用并提示 menuExportNoId",
+          "next": "OF-EXPORT",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/Timeline.tsx:4184-4194"
+          ]
+        },
+        {
+          "label": "删除 / 波纹删除",
+          "kind": "context-item",
+          "shortcut": "Backspace/Delete；Shift+Backspace/Delete",
+          "when": "选中片段，轨道未锁定",
+          "action": "删除片段；或波纹删除并合拢后面的内容",
+          "stateAfter": "片段消失；波纹删除时后续前移",
+          "fail": "轨道锁定时禁用；失败提示 removeFail",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/Timeline.tsx:4195-4200",
+            "packages/openfilm/studio/ui/src/lib/keymap.ts:78-82"
+          ]
+        },
+        {
+          "label": "空白轨道右键 · 在这里加一条字幕",
+          "kind": "context-item",
+          "shortcut": "",
+          "when": "右键字幕轨空白处，轨道未锁定",
+          "action": "在该时间点新建一条字幕（随后在检查器输入文字）",
+          "stateAfter": "字幕片段出现在时间线，检查器选中它",
+          "fail": "轨道锁定时禁用",
+          "next": "OF-CAPTIONS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/Timeline.tsx:3958-3964"
+          ]
+        },
+        {
+          "label": "空白轨道右键 · 粘贴 / 合拢间隙 / 批量闭合",
+          "kind": "context-item",
+          "shortcut": "⌘/Ctrl+V",
+          "when": "右键轨道空白处或间隙",
+          "action": "在该轨道/播放头处粘贴；合拢这个间隙或该轨道所有间隙",
+          "stateAfter": "片段插入或前移",
+          "fail": "无剪贴板时粘贴禁用；轨道锁定时禁用",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/Timeline.tsx:3965-3997"
+          ]
+        },
+        {
+          "label": "轨道头右键 · 整理轨道",
+          "kind": "context-item",
+          "shortcut": "",
+          "when": "右键有内容的轨道头",
+          "action": "合并没有重叠的轨道",
+          "stateAfter": "轨道数量减少，片段位置不变",
+          "fail": "没有可合并轨道时菜单项不出现",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/Timeline.tsx:2668-2685"
+          ]
+        },
+        {
+          "label": "标尺右键 · 播放区间 / 清除区间",
+          "kind": "context-item",
+          "shortcut": "Shift+Space 播放区间；X 清除",
+          "when": "标尺上已标记区间",
+          "action": "播放标记区间，或清除它",
+          "stateAfter": "播放头跳到区间开头播放，或区间标记消失",
+          "fail": "无",
+          "next": "OF-VIEWER",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/Timeline.tsx:2069-2080",
+            "packages/openfilm/studio/ui/src/lib/keymap.ts:45"
+          ]
+        },
+        {
+          "label": "拖动轨道头重排轨道",
+          "kind": "button",
+          "shortcut": "",
+          "when": "时间线有多个文档轨道，非图层视图",
+          "action": "按住轨道头上下拖动，改变 film.html 的轨道顺序",
+          "stateAfter": "轨道顺序写入，展开行随之移动",
+          "fail": "无编辑权限时不动作",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/Timeline.tsx:2748-2758"
+          ]
+        },
+        {
+          "label": "时间线键盘：逐帧/逐秒、入出点、删除",
+          "kind": "shortcut",
+          "shortcut": "←/→ 帧；Shift+←/→ 秒；Home/End；I/O；Space；Backspace",
+          "when": "焦点在时间线且不在输入框",
+          "action": "移动播放头、标记区间、播放、删除所选",
+          "stateAfter": "播放头/区间/片段按按键改变",
+          "fail": "输入框聚焦时不触发",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/Timeline.tsx:2702-2720",
+            "packages/openfilm/studio/ui/src/lib/keymap.ts:47-58"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "OF-INSPECTOR",
+      "name": "检查器（属性面板）",
+      "journey": "调整选中片段/图层的属性",
+      "entry": [
+        "点选时间线片段",
+        "点选画面中的文字/图片/形状",
+        "点媒体文件的属性页"
+      ],
+      "evidence": [
+        "packages/openfilm/studio/ui/src/components/InspectorWorkspace.tsx:89-117",
+        "packages/openfilm/studio/ui/src/components/InspectorPanel.tsx:28-53",
+        "packages/openfilm/studio/ui/src/components/FilmInspector.tsx:588-645",
+        "packages/openfilm/studio/ui/src/components/FilmInspector.tsx:1723-1810",
+        "packages/openfilm/studio/ui/src/components/FilmInspector.tsx:2084-2102",
+        "packages/openfilm/studio/ui/src/components/FilmInspector.tsx:2361-2399"
+      ],
+      "buttons": [
+        {
+          "label": "属性分类（文本/花字/动画/属性/调节/效果/声音/高级/信息）",
+          "kind": "tab",
+          "shortcut": "←/→ 在标签间移动",
+          "when": "检查器显示了带分类的对象",
+          "action": "切换分类；滚动到顶部并记住该对象类型的上次分类",
+          "stateAfter": "只显示该分类下的控件",
+          "fail": "无分类时不显示标签栏",
+          "next": "OF-INSPECTOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/InspectorWorkspace.tsx:92-108",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:2093-2103"
+          ]
+        },
+        {
+          "label": "隐藏检查器（×）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "检查器面板标题栏（媒体文件页或影片属性页）",
+          "action": "关闭检查器面板；影片属性回到预览顶部按钮可再打开",
+          "stateAfter": "检查器消失，预览变宽",
+          "fail": "无",
+          "next": "OF-VIEWER",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/InspectorPanel.tsx:42-44",
+            "packages/openfilm/studio/ui/src/components/InspectorPanel.tsx:49-51"
+          ]
+        },
+        {
+          "label": "轨道已锁定（只读提示）",
+          "kind": "toggle",
+          "shortcut": "",
+          "when": "选中对象位于锁定轨道",
+          "action": "显示锁定提示；属性控件被 fieldset 禁用，只能导航",
+          "stateAfter": "控件不可改",
+          "fail": "需先在时间线解锁轨道",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/InspectorWorkspace.tsx:110",
+            "packages/openfilm/studio/ui/src/components/InspectorWorkspace.tsx:19-23"
+          ]
+        },
+        {
+          "label": "应用于（作用范围）",
+          "kind": "input",
+          "shortcut": "",
+          "when": "选中文字/图层且存在同类副本",
+          "action": "选择“此副本”“全部 N 个副本”或“所有同类”",
+          "stateAfter": "后续样式修改作用于该范围",
+          "fail": "无",
+          "next": "OF-INSPECTOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/FilmInspector.tsx:909-920"
+          ]
+        },
+        {
+          "label": "对齐（左/水平居中/右/顶/垂直居中/底）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "选中一个或多个图层，且有多选/对齐能力",
+          "action": "把所选图层按边缘或中心对齐",
+          "stateAfter": "图层位置写入 film.html",
+          "fail": "单图层时不可用",
+          "next": "OF-INSPECTOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/FilmInspector.tsx:588-620"
+          ]
+        },
+        {
+          "label": "等比缩放 / 自由缩放",
+          "kind": "toggle",
+          "shortcut": "",
+          "when": "位置与大小区，选中图层",
+          "action": "锁定/解锁宽高比例",
+          "stateAfter": "拖动或输入尺寸时按比例变化",
+          "fail": "无",
+          "next": "OF-INSPECTOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/FilmInspector.tsx:628-645",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:2229-2230"
+          ]
+        },
+        {
+          "label": "重置位置",
+          "kind": "button",
+          "shortcut": "",
+          "when": "位置与大小区，图层有偏移",
+          "action": "把图层位置偏移归零",
+          "stateAfter": "图层回到默认位置",
+          "fail": "无",
+          "next": "OF-INSPECTOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/FilmInspector.tsx:971-980",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:2203"
+          ]
+        },
+        {
+          "label": "X / Y / 宽 / 高 / 旋转 / 缩放",
+          "kind": "input",
+          "shortcut": "",
+          "when": "位置与大小区",
+          "action": "输入数值或拖动字段调整；带关键帧的属性会写关键帧",
+          "stateAfter": "画面与 film.html 更新",
+          "fail": "锁定轨道时禁用",
+          "next": "OF-VIEWER",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/FilmInspector.tsx:988-1053",
+            "packages/openfilm/studio/ui/src/components/FilmInspector.tsx:2486-2495"
+          ]
+        },
+        {
+          "label": "做动画（关键帧）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "位置区，且工作台提供 motion 视图",
+          "action": "把该图层切到动画视图并展开关键帧",
+          "stateAfter": "时间线切到动画视图，检查器显示 Motion 面板",
+          "fail": "无",
+          "next": "OF-INSPECTOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/FilmInspector.tsx:2472",
+            "packages/openfilm/studio/ui/src/components/ProjectView.tsx:5601"
+          ]
+        },
+        {
+          "label": "重置变换",
+          "kind": "button",
+          "shortcut": "",
+          "when": "位置区，图层已有变换",
+          "action": "把 box 写回初始变换",
+          "stateAfter": "位置/缩放/旋转恢复",
+          "fail": "无",
+          "next": "OF-INSPECTOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/FilmInspector.tsx:2477"
+          ]
+        },
+        {
+          "label": "时间单位（时间/帧）",
+          "kind": "toggle",
+          "shortcut": "",
+          "when": "时间区",
+          "action": "在秒与帧之间切换显示单位",
+          "stateAfter": "入点/时长字段按单位显示",
+          "fail": "无",
+          "next": "OF-INSPECTOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/FilmInspector.tsx:1723-1737",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:2224-2226"
+          ]
+        },
+        {
+          "label": "速度（滑块）",
+          "kind": "input",
+          "shortcut": "⌘/Ctrl+R",
+          "when": "视频/声音片段的时间区",
+          "action": "调整片段播放速度；主轨上受后一个片段限制",
+          "stateAfter": "片段时长变化，画面按新速度播放",
+          "fail": "过慢会提示 speedLimit/speedTooSlow；不可变速时提示 speedNone",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/FilmInspector.tsx:1885-1912",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:2229-2232"
+          ]
+        },
+        {
+          "label": "恢复为 1×",
+          "kind": "button",
+          "shortcut": "双击滑块",
+          "when": "速度不为 1×",
+          "action": "把速度归 1",
+          "stateAfter": "片段恢复原速",
+          "fail": "无",
+          "next": "OF-INSPECTOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/FilmInspector.tsx:1885",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:2232"
+          ]
+        },
+        {
+          "label": "音量（dB）",
+          "kind": "input",
+          "shortcut": "",
+          "when": "声音区，片段有声音",
+          "action": "调整增益；写入片段 volume",
+          "stateAfter": "播放音量改变",
+          "fail": "无声音的片段没有该控件",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/FilmInspector.tsx:2084-2102"
+          ]
+        },
+        {
+          "label": "取消静音（恢复音量）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "片段 volume 为 0",
+          "action": "把 volume 恢复默认（0 dB）",
+          "stateAfter": "片段重新发声",
+          "fail": "无",
+          "next": "OF-INSPECTOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/FilmInspector.tsx:2099-2102"
+          ]
+        },
+        {
+          "label": "淡入 / 淡出（秒）",
+          "kind": "input",
+          "shortcut": "",
+          "when": "片段有相邻片段，存在淡入淡出区",
+          "action": "输入淡入/淡出时长，写入转场",
+          "stateAfter": "切点转场长度改变",
+          "fail": "超过最长可用时长时被限制",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/FilmInspector.tsx:2361-2365"
+          ]
+        },
+        {
+          "label": "移除转场",
+          "kind": "button",
+          "shortcut": "",
+          "when": "时间线选中了一个转场",
+          "action": "删除该转场",
+          "stateAfter": "切点恢复硬切",
+          "fail": "失败由 toast 说明",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/FilmInspector.tsx:2394-2399"
+          ]
+        },
+        {
+          "label": "撤销此修改（页面内的修改）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "片段覆盖了页面内的修改（page changes）",
+          "action": "去掉这一条覆盖，恢复页面原样",
+          "stateAfter": "该条修改从列表消失，画面更新",
+          "fail": "修改已不在页面中时标记 pageChangeLost",
+          "next": "OF-INSPECTOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/FilmInspector.tsx:2152-2165"
+          ]
+        },
+        {
+          "label": "替换素材 / 替换图片",
+          "kind": "button",
+          "shortcut": "",
+          "when": "片段可替换，或模板图片位可替换",
+          "action": "从项目素材或本机文件里选一个替换当前素材",
+          "stateAfter": "片段保留时长/入点，换用新文件",
+          "fail": "不可替换时菜单项禁用",
+          "next": "OF-MEDIA",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/FilmInspector.tsx:1628-1647",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:2255-2258"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "OF-CAPTIONS",
+      "name": "字幕（生成、编辑与样式）",
+      "journey": "生成/导入字幕并调整文字与样式",
+      "entry": [
+        "素材抽屉 → 字幕",
+        "时间线字幕轨右键",
+        "检查器 → 字幕"
+      ],
+      "evidence": [
+        "packages/openfilm/studio/ui/src/components/library/CaptionsPane.tsx:61-67",
+        "packages/openfilm/studio/ui/src/components/library/CaptionsPane.tsx:102-207",
+        "packages/openfilm/studio/ui/src/components/CaptionInspector.tsx:82-86",
+        "packages/openfilm/studio/ui/src/components/CaptionInspector.tsx:168-265",
+        "packages/openfilm/studio/ui/src/components/CaptionInspector.tsx:340-445"
+      ],
+      "buttons": [
+        {
+          "label": "字幕（素材抽屉分类）",
+          "kind": "tab",
+          "shortcut": "",
+          "when": "工作台提供字幕能力（captions 存在）",
+          "action": "打开字幕分类；左栏在智能识别/导入字幕/手动添加之间选来源",
+          "stateAfter": "右侧显示字幕生成或手动添加面板",
+          "fail": "没有字幕能力的工作台不显示该分类",
+          "next": "OF-CAPTIONS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/library/LibraryDrawer.tsx:864",
+            "packages/openfilm/studio/ui/src/components/library/LibraryDrawer.tsx:563-566"
+          ]
+        },
+        {
+          "label": "智能识别（从语音）",
+          "kind": "tab",
+          "shortcut": "",
+          "when": "字幕分类左栏",
+          "action": "显示说话片段：已有文字稿的直接使用，没有的勾选后转写",
+          "stateAfter": "时间线上说话片段被点亮供选择",
+          "fail": "影片里没有人声时提示 captionsNoSpeech",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/library/CaptionsPane.tsx:71-145",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:1519"
+          ]
+        },
+        {
+          "label": "导入字幕",
+          "kind": "tab",
+          "shortcut": "",
+          "when": "字幕分类左栏",
+          "action": "选择或拖入 SRT/WebVTT 文件",
+          "stateAfter": "文件名显示，可勾选原文字幕/翻译后生成",
+          "fail": "非 .srt/.vtt 文件不被接受",
+          "next": "OF-CAPTIONS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/library/CaptionsPane.tsx:146-160",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:1520"
+          ]
+        },
+        {
+          "label": "手动添加",
+          "kind": "tab",
+          "shortcut": "",
+          "when": "字幕分类左栏",
+          "action": "显示“新建字幕轨”和“在播放头处加一条字幕”",
+          "stateAfter": "可创建空字幕轨/单条字幕",
+          "fail": "无",
+          "next": "OF-CAPTIONS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/library/CaptionsPane.tsx:190-207",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:1522"
+          ]
+        },
+        {
+          "label": "勾选要转写的片段",
+          "kind": "toggle",
+          "shortcut": "",
+          "when": "智能识别，片段没有文字稿",
+          "action": "把该片段加入本次转写",
+          "stateAfter": "片段打勾，时间线上对应片段点亮",
+          "fail": "无转写服务时提示并提供去设置连接",
+          "next": "OF-SETTINGS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/library/CaptionsPane.tsx:126-141"
+          ]
+        },
+        {
+          "label": "新建字幕轨",
+          "kind": "button",
+          "shortcut": "",
+          "when": "手动添加，非生成中",
+          "action": "新建一条空字幕轨，并在播放头放一条可编辑字幕",
+          "stateAfter": "时间线出现新字幕轨；检查器打开字幕",
+          "fail": "失败时按钮恢复可用",
+          "next": "OF-CAPTIONS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/library/CaptionsPane.tsx:195-199",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:3330"
+          ]
+        },
+        {
+          "label": "在播放头处手动添加一条字幕",
+          "kind": "button",
+          "shortcut": "",
+          "when": "手动添加；已有字幕轨或新轨",
+          "action": "在当前播放头加一条字幕",
+          "stateAfter": "时间线与检查器出现该字幕",
+          "fail": "生成/新建进行中禁用",
+          "next": "OF-CAPTIONS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/library/CaptionsPane.tsx:201-204"
+          ]
+        },
+        {
+          "label": "原文字幕（勾选）",
+          "kind": "toggle",
+          "shortcut": "",
+          "when": "智能识别或导入字幕的“生成什么”",
+          "action": "决定是否生成原文字幕轨；已有语音字幕轨时在其上更新",
+          "stateAfter": "按钮计划文案更新",
+          "fail": "原文字幕和翻译都不勾时生成按钮禁用",
+          "next": "OF-CAPTIONS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/library/CaptionsPane.tsx:163-171"
+          ]
+        },
+        {
+          "label": "翻译成（语言）",
+          "kind": "toggle",
+          "shortcut": "",
+          "when": "生成字幕的“生成什么”",
+          "action": "勾选翻译并选择目标语言；会另建一条同时间的新字幕轨",
+          "stateAfter": "出现语言选择器与计划说明",
+          "fail": "没有翻译服务时提示连接",
+          "next": "OF-SETTINGS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/library/CaptionsPane.tsx:166-170",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:3333-3334"
+          ]
+        },
+        {
+          "label": "生成字幕",
+          "kind": "button",
+          "shortcut": "",
+          "when": "有可用的说话片段/字幕文件，且至少勾选原文或翻译",
+          "action": "转写/读取并写入字幕轨（可同时写翻译轨）",
+          "stateAfter": "时间线出现字幕轨；toast/计划说明结果",
+          "fail": "生成中显示“正在识别字幕…”；失败提示 timeline.subtitlesFailed；无转写服务提示连接",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/library/CaptionsPane.tsx:178-184",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:1912"
+          ]
+        },
+        {
+          "label": "字幕 / 文本 / 动画（检查器标签）",
+          "kind": "tab",
+          "shortcut": "",
+          "when": "选中字幕轨上的一条字幕",
+          "action": "在字幕行列表、文本样式、动画之间切换",
+          "stateAfter": "检查器显示对应页",
+          "fail": "未选中字幕时显示“在字幕轨上选中字幕…”提示",
+          "next": "OF-CAPTIONS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/CaptionInspector.tsx:82-86",
+            "packages/openfilm/studio/ui/src/components/CaptionInspector.tsx:260"
+          ]
+        },
+        {
+          "label": "样式、排列、花字应用到全部字幕",
+          "kind": "toggle",
+          "shortcut": "",
+          "when": "字幕检查器的文本/动画页",
+          "action": "开启后修改写到整条字幕轨（::cue），并清掉各条自己的覆盖",
+          "stateAfter": "全部字幕同步改变",
+          "fail": "无",
+          "next": "OF-CAPTIONS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/CaptionInspector.tsx:168-173",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:3342"
+          ]
+        },
+        {
+          "label": "恢复为轨道样式",
+          "kind": "button",
+          "shortcut": "",
+          "when": "部分字幕有单独样式（ownCount > 0）",
+          "action": "清除所选字幕的单独样式，跟随轨道",
+          "stateAfter": "所选字幕样式回到轨道值",
+          "fail": "无",
+          "next": "OF-CAPTIONS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/CaptionInspector.tsx:174-182"
+          ]
+        },
+        {
+          "label": "字幕文字（textarea）",
+          "kind": "input",
+          "shortcut": "",
+          "when": "文本页，且只选中一条字幕",
+          "action": "编辑该条字幕文字；失焦写入 VTT",
+          "stateAfter": "时间线/画面字幕更新",
+          "fail": "多选时输入框禁用并显示“已选 N 条”",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/CaptionInspector.tsx:194-197",
+            "packages/openfilm/studio/ui/src/components/CaptionInspector.tsx:331-337"
+          ]
+        },
+        {
+          "label": "加粗 / 下划线 / 斜体",
+          "kind": "toggle",
+          "shortcut": "",
+          "when": "文本页的基础部分",
+          "action": "切换对应样式变量",
+          "stateAfter": "所选范围字幕立即改变",
+          "fail": "无",
+          "next": "OF-CAPTIONS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/CaptionInspector.tsx:204-208"
+          ]
+        },
+        {
+          "label": "字号 / 字间距 / 行间距 / 描边 / 阴影",
+          "kind": "input",
+          "shortcut": "",
+          "when": "文本页的基础部分",
+          "action": "调整字幕外观；写到样式变量或 WebVTT 的 ::cue",
+          "stateAfter": "画面字幕即时更新",
+          "fail": "无",
+          "next": "OF-VIEWER",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/CaptionInspector.tsx:202-242"
+          ]
+        },
+        {
+          "label": "对齐（左/中/右）",
+          "kind": "toggle",
+          "shortcut": "",
+          "when": "文本页基础部分",
+          "action": "设置字幕 cue 的 align（start/center/end）",
+          "stateAfter": "字幕在画面中的水平对齐改变",
+          "fail": "无",
+          "next": "OF-CAPTIONS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/CaptionInspector.tsx:223-225"
+          ]
+        },
+        {
+          "label": "位置（顶部/中间/底部）与高度",
+          "kind": "toggle",
+          "shortcut": "",
+          "when": "文本页基础部分",
+          "action": "把字幕放到画面 12%/55%/90%，或用高度滑块自由定位",
+          "stateAfter": "cue 的 line 设置改变",
+          "fail": "无",
+          "next": "OF-VIEWER",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/CaptionInspector.tsx:243-247"
+          ]
+        },
+        {
+          "label": "预设样式 / 保存样式",
+          "kind": "button",
+          "shortcut": "",
+          "when": "文本页基础部分，预设列表可用",
+          "action": "套用预设字幕样式；或把当前样式存为预设",
+          "stateAfter": "字幕样式改变；预设出现在列表",
+          "fail": "保存失败由预设组件提示",
+          "next": "OF-CAPTIONS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/CaptionInspector.tsx:250-254"
+          ]
+        },
+        {
+          "label": "搜索字幕行",
+          "kind": "input",
+          "shortcut": "",
+          "when": "字幕页的行列表",
+          "action": "按文字过滤行",
+          "stateAfter": "列表只显示匹配行",
+          "fail": "无匹配提示 captionTrack.searchNone",
+          "next": "OF-CAPTIONS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/CaptionInspector.tsx:340-345"
+          ]
+        },
+        {
+          "label": "按字幕剪掉（剪刀）",
+          "kind": "toggle",
+          "shortcut": "",
+          "when": "字幕页的行列表",
+          "action": "进入剪除模式：勾选字幕行，把对应时间段从影片中剪掉（画面+声音）",
+          "stateAfter": "时间线出现剪除预览，确认后影片缩短",
+          "fail": "无法剪除时显示原因",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/CaptionInspector.tsx:346-355",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:3341"
+          ]
+        },
+        {
+          "label": "字幕行号（跳到该条）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "字幕页的行列表",
+          "action": "把播放头跳到该字幕开始并选中它",
+          "stateAfter": "画面跳到该句，行高亮",
+          "fail": "无",
+          "next": "OF-VIEWER",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/CaptionInspector.tsx:383-385"
+          ]
+        },
+        {
+          "label": "在这一条后添加 / 删除这一条",
+          "kind": "button",
+          "shortcut": "",
+          "when": "鼠标悬停/聚焦某字幕行",
+          "action": "在该条结束后加一条空字幕，或删除该条",
+          "stateAfter": "VTT 更新，列表刷新",
+          "fail": "添加失败显示原因；删除立即生效",
+          "next": "OF-CAPTIONS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/CaptionInspector.tsx:388-392"
+          ]
+        },
+        {
+          "label": "翻译字幕",
+          "kind": "button",
+          "shortcut": "",
+          "when": "字幕页工具栏",
+          "action": "选择目标语言，生成一条同时间的新字幕轨",
+          "stateAfter": "新字幕轨出现；原字幕保留",
+          "fail": "无翻译服务时提示去设置连接；失败提示 subtitleTranslateFailed",
+          "next": "OF-SETTINGS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/CaptionInspector.tsx:398-445"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "OF-COLOR",
+      "name": "调色工作台",
+      "journey": "给镜头调色、匹配与导出 LUT",
+      "entry": [
+        "顶栏工作台切换到调色",
+        "剪辑中右键调色/检查器颜色操作进入",
+        "空间键 ⌥数字切换"
+      ],
+      "evidence": [
+        "packages/openfilm/studio/ui/src/plugins/color/ColorDesk.tsx:1-20",
+        "packages/openfilm/studio/ui/src/plugins/color/ColorDesk.tsx:524-537",
+        "packages/openfilm/studio/ui/src/plugins/color/ColorDesk.tsx:598-620",
+        "packages/openfilm/studio/ui/src/plugins/color/ColorDesk.tsx:725-732",
+        "packages/openfilm/studio/ui/src/plugins/color/ColorDesk.tsx:769-790"
+      ],
+      "buttons": [
+        {
+          "label": "镜头（镜头条）",
+          "kind": "button",
+          "shortcut": "Enter/Space（聚焦时）",
+          "when": "调色台显示有画面的视频/页面/图片片段",
+          "action": "点选一个镜头；Shift/Cmd/Ctrl 多选",
+          "stateAfter": "该镜头成为当前调色对象，示波器/画面/堆栈更新",
+          "fail": "没有可调色镜头时显示“没有可调色的镜头”",
+          "next": "OF-COLOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/plugins/color/ColorDesk.tsx:486-494",
+            "packages/openfilm/studio/ui/src/plugins/color/ColorDesk.tsx:556"
+          ]
+        },
+        {
+          "label": "调色层（素材/共用/此镜头/滤镜/输出）",
+          "kind": "button",
+          "shortcut": "Enter（聚焦时）",
+          "when": "选中一个镜头，堆栈显示其调色链",
+          "action": "选择要修改的那一层（素材输入、共用层、自身、滤镜/LUT、输出）",
+          "stateAfter": "右侧控件作用于该层",
+          "fail": "输出层不可编辑；页面/图片没有输入层",
+          "next": "OF-COLOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/plugins/color/ColorDesk.tsx:540-620"
+          ]
+        },
+        {
+          "label": "只给这个片段 / 从片段移除",
+          "kind": "button",
+          "shortcut": "",
+          "when": "共用层或滤镜层的行内操作",
+          "action": "把共用层拆成该镜头自己的层（detach），或把该层从镜头移除",
+          "stateAfter": "堆栈与调色链改变，其他镜头不受影响",
+          "fail": "文件层不可拆时只显示移除",
+          "next": "OF-COLOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/plugins/color/ColorDesk.tsx:598-599",
+            "packages/openfilm/studio/ui/src/plugins/color/ColorDesk.tsx:611"
+          ]
+        },
+        {
+          "label": "共用层（添加）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "选中一个镜头",
+          "action": "创建一层供选中的多个镜头共用：改一次，它们一起变",
+          "stateAfter": "堆栈新增共用层，链接到这些镜头",
+          "fail": "无",
+          "next": "OF-COLOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/plugins/color/ColorDesk.tsx:618",
+            "packages/openfilm/plugins/color/i18n/zh-CN.json:12"
+          ]
+        },
+        {
+          "label": "风格（滤镜）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "选中镜头",
+          "action": "打开风格库，给镜头加/换滤镜",
+          "stateAfter": "层变为滤镜层，可在风格页调强度",
+          "fail": "无",
+          "next": "OF-COLOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/plugins/color/ColorDesk.tsx:619",
+            "packages/openfilm/plugins/color/i18n/zh-CN.json:98"
+          ]
+        },
+        {
+          "label": "导入 LUT",
+          "kind": "button",
+          "shortcut": "",
+          "when": "选中镜头，非只读",
+          "action": "从本机导入 .cube/.ctf/.clf 并加到调色链",
+          "stateAfter": "堆栈出现 LUT 层",
+          "fail": "格式不支持/解析失败时提示",
+          "next": "OF-COLOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/plugins/color/ColorDesk.tsx:620"
+          ]
+        },
+        {
+          "label": "基础 / 色轮 / 曲线 / 色相 / 风格（工具标签）",
+          "kind": "tab",
+          "shortcut": "",
+          "when": "选中镜头且有可编辑层",
+          "action": "切换调色工具面",
+          "stateAfter": "中间区域显示对应工具；不可用的标签禁用",
+          "fail": "LUT/滤镜层只可用风格；全页面/图片的色相标签禁用",
+          "next": "OF-COLOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/plugins/color/ColorDesk.tsx:769-775",
+            "packages/openfilm/plugins/color/i18n/zh-CN.json:31-35"
+          ]
+        },
+        {
+          "label": "色温 / 色调 / 曝光 / 对比 / 高光 / 阴影 / 饱和（滑块）",
+          "kind": "input",
+          "shortcut": "",
+          "when": "基础标签，层可编辑",
+          "action": "拖动滑块调整；拖动时预览，松手写入一步撤销",
+          "stateAfter": "画面与示波器实时变化，调色文件写入",
+          "fail": "LUT/滤镜层不显示这些滑块",
+          "next": "OF-COLOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/plugins/color/ColorDesk.tsx:663-706",
+            "packages/openfilm/plugins/color/i18n/zh-CN.json:103-110"
+          ]
+        },
+        {
+          "label": "取白平衡（吸管）",
+          "kind": "toggle",
+          "shortcut": "",
+          "when": "基础或色轮标签，层可编辑，且有画面可点",
+          "action": "进入取色模式，在画面上点中性灰/白点自动校正",
+          "stateAfter": "色温/色调更新，按钮退出取色",
+          "fail": "页面/图片或 LUT 层不可用",
+          "next": "OF-VIEWER",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/plugins/color/ColorDesk.tsx:780-786"
+          ]
+        },
+        {
+          "label": "重置当前标签",
+          "kind": "button",
+          "shortcut": "",
+          "when": "当前标签有可重置的改动",
+          "action": "把该标签的调节归零（基础/色轮/曲线/色相/风格）",
+          "stateAfter": "该层对应数值恢复默认",
+          "fail": "没有改动时不显示",
+          "next": "OF-COLOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/plugins/color/ColorDesk.tsx:787-791"
+          ]
+        },
+        {
+          "label": "自动平衡",
+          "kind": "button",
+          "shortcut": "",
+          "when": "一键操作区，选中单镜头，busy 为 false",
+          "action": "自动做白平衡与曝光（灰的变灰，中间调到常用亮度）",
+          "stateAfter": "镜头调色更新，生成一步可撤销操作",
+          "fail": "多选或忙碌时禁用",
+          "next": "OF-COLOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/plugins/color/ColorDesk.tsx:724-726",
+            "packages/openfilm/plugins/color/i18n/zh-CN.json:18-19"
+          ]
+        },
+        {
+          "label": "匹配到…",
+          "kind": "button",
+          "shortcut": "",
+          "when": "选中单镜头，且至少有两个镜头",
+          "action": "进入匹配模式，点另一个镜头把颜色匹配过去",
+          "stateAfter": "当前镜头调色改为目标镜头的样子",
+          "fail": "镜头不足/多选/忙碌时禁用",
+          "next": "OF-COLOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/plugins/color/ColorDesk.tsx:727-728",
+            "packages/openfilm/plugins/color/i18n/zh-CN.json:20-21"
+          ]
+        },
+        {
+          "label": "复制到…",
+          "kind": "button",
+          "shortcut": "",
+          "when": "选中单镜头，且至少有两个镜头",
+          "action": "进入复制模式，点其他镜头把这个调色复制过去；可选所有视频片段",
+          "stateAfter": "目标镜头调色更新",
+          "fail": "镜头不足/多选/忙碌时禁用",
+          "next": "OF-COLOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/plugins/color/ColorDesk.tsx:729",
+            "packages/openfilm/studio/ui/src/plugins/color/ColorDesk.tsx:472-474"
+          ]
+        },
+        {
+          "label": "重置（这个镜头）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "一键操作区，busy 为 false",
+          "action": "去掉这个镜头的调色（保留素材类型）",
+          "stateAfter": "画面恢复未调色",
+          "fail": "忙碌时禁用",
+          "next": "OF-COLOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/plugins/color/ColorDesk.tsx:730",
+            "packages/openfilm/plugins/color/i18n/zh-CN.json:28-29"
+          ]
+        },
+        {
+          "label": "导出 LUT（.cube）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "有调色链，且不是全部由浏览器绘制的镜头",
+          "action": "把当前调色导出为 .cube 文件",
+          "stateAfter": "文件生成并提示导出位置",
+          "fail": "无调色链或全为页面/图片时禁用并说明",
+          "next": "OF-COLOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/plugins/color/ColorDesk.tsx:731",
+            "packages/openfilm/plugins/color/i18n/zh-CN.json:14-15"
+          ]
+        },
+        {
+          "label": "发给 Agent（⌘L）",
+          "kind": "button",
+          "shortcut": "⌘/Ctrl+L",
+          "when": "桌面版对话可用（onRefer 存在）",
+          "action": "把选中的调色文件作为引用发给 Agent",
+          "stateAfter": "对话出现调色文件引用",
+          "fail": "无",
+          "next": "OF-AGENT",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/plugins/color/ColorDesk.tsx:732"
+          ]
+        },
+        {
+          "label": "示波器类型（波形/分量/直方图）",
+          "kind": "toggle",
+          "shortcut": "",
+          "when": "调色台右侧示波器区",
+          "action": "切换波形、分量或直方图；矢量示波器固定显示",
+          "stateAfter": "示波器重绘",
+          "fail": "无",
+          "next": "OF-COLOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/plugins/color/ColorDesk.tsx:524-537"
+          ]
+        },
+        {
+          "label": "回到剪辑",
+          "kind": "button",
+          "shortcut": "⌘E",
+          "when": "调色台没有可调色镜头或已选首个镜头时的引导页",
+          "action": "离开调色工作台，回到剪辑",
+          "stateAfter": "页面切回剪辑",
+          "fail": "无",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/plugins/color/ColorDesk.tsx:547-556"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "OF-SCREENING",
+      "name": "放映室（看片与指认）",
+      "journey": "看片并把时刻/片段/画面指给 Agent",
+      "entry": [
+        "顶栏工作台切换到放映",
+        "⌥数字切换到 screening",
+        "Community/技能里打开"
+      ],
+      "evidence": [
+        "packages/openfilm/studio/ui/src/plugins/screening/index.tsx:343-397",
+        "packages/openfilm/studio/ui/src/plugins/screening/Controls.tsx:28-64",
+        "packages/openfilm/studio/ui/src/plugins/screening/Scrubber.tsx:206-250",
+        "packages/openfilm/studio/ui/src/plugins/screening/Stage.tsx:51-80"
+      ],
+      "buttons": [
+        {
+          "label": "播放 / 暂停",
+          "kind": "button",
+          "shortcut": "Space 或 K",
+          "when": "影片有内容且时长 > 0",
+          "action": "播放/暂停；画面或空格也可切换",
+          "stateAfter": "播放头与预览走动",
+          "fail": "空片时整条控制区变暗且不可点",
+          "next": "OF-SCREENING",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/plugins/screening/index.tsx:386-388",
+            "packages/openfilm/studio/ui/src/plugins/screening/index.tsx:343-350"
+          ]
+        },
+        {
+          "label": "音量 / 静音",
+          "kind": "input",
+          "shortcut": "",
+          "when": "影片有内容",
+          "action": "调整音量或切换静音",
+          "stateAfter": "播放声音改变",
+          "fail": "无",
+          "next": "OF-SCREENING",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/plugins/screening/index.tsx:389-391"
+          ]
+        },
+        {
+          "label": "播放速度",
+          "kind": "button",
+          "shortcut": "S",
+          "when": "影片有内容",
+          "action": "打开速度菜单，选择 1×/1.5×/2×（或更多）",
+          "stateAfter": "播放速度改变，按钮显示倍率",
+          "fail": "无",
+          "next": "OF-SCREENING",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/plugins/screening/Controls.tsx:44-58",
+            "packages/openfilm/studio/ui/src/plugins/screening/index.tsx:395"
+          ]
+        },
+        {
+          "label": "全屏 / 退出全屏",
+          "kind": "button",
+          "shortcut": "F",
+          "when": "影片有内容",
+          "action": "进入/退出放映全屏",
+          "stateAfter": "放映室铺满窗口",
+          "fail": "无",
+          "next": "OF-SCREENING",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/plugins/screening/index.tsx:396-397"
+          ]
+        },
+        {
+          "label": "缩略图条（点击/拖动）",
+          "kind": "input",
+          "shortcut": "",
+          "when": "影片有内容",
+          "action": "点击定位到该时刻；拖动沿影片连续预览；滚轮/捏合缩放；按 0 回到全片",
+          "stateAfter": "播放头与画面跟随；拖动结束定位",
+          "fail": "无",
+          "next": "OF-SCREENING",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/plugins/screening/Scrubber.tsx:247-250",
+            "packages/openfilm/studio/ui/src/plugins/screening/index.tsx:343-352"
+          ]
+        },
+        {
+          "label": "标记栏（点击指这一刻）",
+          "kind": "input",
+          "shortcut": "M",
+          "when": "指针在缩略图条上方，影片有内容",
+          "action": "在标记栏点击，把该时刻作为引用放进对话",
+          "stateAfter": "标记栏出现编号标记；对话增加该时刻引用",
+          "fail": "未连接对话时只提示/不可用",
+          "next": "OF-AGENT",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/plugins/screening/Scrubber.tsx:218-230",
+            "packages/openfilm/studio/ui/src/plugins/screening/index.tsx:343-350"
+          ]
+        },
+        {
+          "label": "标记栏（拖动选一段）",
+          "kind": "input",
+          "shortcut": "",
+          "when": "指针在标记栏，影片有内容",
+          "action": "拖出一段区间作为引用；画面跟随",
+          "stateAfter": "出现该段标记；对话增加区间引用",
+          "fail": "无",
+          "next": "OF-AGENT",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/plugins/screening/Scrubber.tsx:187-230"
+          ]
+        },
+        {
+          "label": "画面（拖动圈选）",
+          "kind": "input",
+          "shortcut": "",
+          "when": "指针在画面，非播放中",
+          "action": "拖出一个框，圈出要改的画面区域；松手后作为区域引用",
+          "stateAfter": "画面出现编号框；对话增加区域引用",
+          "fail": "框小于 REGION_MIN_PX 时不算一次圈选",
+          "next": "OF-AGENT",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/plugins/screening/Stage.tsx:51-69"
+          ]
+        },
+        {
+          "label": "跳到标记",
+          "kind": "button",
+          "shortcut": "",
+          "when": "标记栏有编号标记",
+          "action": "把播放头跳到该标记",
+          "stateAfter": "画面定位到该时刻",
+          "fail": "标记已删除时不可用",
+          "next": "OF-SCREENING",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/plugins/screening/Scrubber.tsx:330"
+          ]
+        },
+        {
+          "label": "去掉标记",
+          "kind": "button",
+          "shortcut": "",
+          "when": "标记存在（标记栏或画面框上）",
+          "action": "删除该引用标记（对话里的引用一并移除）",
+          "stateAfter": "标记消失",
+          "fail": "无",
+          "next": "OF-AGENT",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/plugins/screening/Scrubber.tsx:337",
+            "packages/openfilm/studio/ui/src/plugins/screening/Stage.tsx:115-116"
+          ]
+        },
+        {
+          "label": "工作台帮助 / 快捷键表",
+          "kind": "shortcut",
+          "shortcut": "?",
+          "when": "放映室显示中",
+          "action": "由 Studio 的 ? 帮助系统渲染放映室的用法与按键（放映室内没有独立按钮）",
+          "stateAfter": "帮助面板出现",
+          "fail": "无",
+          "next": "OF-SCREENING",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/plugins/screening/index.tsx:320-335"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "OF-EXPORT",
+      "name": "导出中心与导出队列",
+      "journey": "把成片/素材/工程导出",
+      "entry": [
+        "顶栏上传图标",
+        "时间线片段右键“导出此片段”",
+        "导出队列托盘"
+      ],
+      "evidence": [
+        "packages/openfilm/studio/ui/src/components/export/ExportCenter.tsx:73-82",
+        "packages/openfilm/studio/ui/src/components/export/ExportCenter.tsx:679-722",
+        "packages/openfilm/studio/ui/src/components/export/ExportCenter.tsx:1303-1363",
+        "packages/openfilm/studio/ui/src/components/export/ExportTray.tsx:151-204"
+      ],
+      "buttons": [
+        {
+          "label": "视频文件",
+          "kind": "tab",
+          "shortcut": "",
+          "when": "导出中心左侧目标列表",
+          "action": "选择视频导出：编码、画幅、分辨率、画质/码率/大小目标",
+          "stateAfter": "右侧显示视频设置与摘要",
+          "fail": "无",
+          "next": "OF-EXPORT",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/export/ExportCenter.tsx:73-82",
+            "packages/openfilm/studio/ui/src/components/export/ExportCenter.tsx:679-700"
+          ]
+        },
+        {
+          "label": "剪辑工程",
+          "kind": "tab",
+          "shortcut": "",
+          "when": "导出中心左侧目标列表",
+          "action": "导出为剪映/CapCut 草稿，或 Premiere/Resolve/Final Cut 可导入的 XML",
+          "stateAfter": "右侧显示 NLE 设置",
+          "fail": "目标应用不可用时相应选项禁用",
+          "next": "OF-EXPORT",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/export/ExportCenter.tsx:75",
+            "packages/openfilm/studio/ui/src/components/export/ExportCenter.tsx:985-1025"
+          ]
+        },
+        {
+          "label": "透明素材",
+          "kind": "tab",
+          "shortcut": "",
+          "when": "导出中心左侧目标列表",
+          "action": "导出带 Alpha 的整片或单个元素（ProRes 4444/VP9/PNG 等）",
+          "stateAfter": "右侧显示 Alpha 设置",
+          "fail": "没有可导出的 MG 元素时提示 alphaNoBlocks",
+          "next": "OF-EXPORT",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/export/ExportCenter.tsx:76",
+            "packages/openfilm/studio/ui/src/components/export/ExportCenter.tsx:900-980"
+          ]
+        },
+        {
+          "label": "GIF",
+          "kind": "tab",
+          "shortcut": "",
+          "when": "导出中心左侧目标列表",
+          "action": "导出循环 GIF，可限制范围/尺寸/烧录字幕",
+          "stateAfter": "右侧显示 GIF 设置",
+          "fail": "无",
+          "next": "OF-EXPORT",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/export/ExportCenter.tsx:77",
+            "packages/openfilm/studio/ui/src/components/export/ExportCenter.tsx:1060-1070"
+          ]
+        },
+        {
+          "label": "音频",
+          "kind": "tab",
+          "shortcut": "",
+          "when": "导出中心左侧目标列表",
+          "action": "导出混音或人声/音乐/音效分轨",
+          "stateAfter": "右侧显示音频格式与响度设置",
+          "fail": "无",
+          "next": "OF-EXPORT",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/export/ExportCenter.tsx:78",
+            "packages/openfilm/studio/ui/src/components/export/ExportCenter.tsx:1080-1116"
+          ]
+        },
+        {
+          "label": "字幕",
+          "kind": "tab",
+          "shortcut": "",
+          "when": "导出中心左侧目标列表，项目有字幕",
+          "action": "导出 SRT/WebVTT/文字稿",
+          "stateAfter": "右侧显示字幕格式与条数",
+          "fail": "没有字幕时说明 captionCount",
+          "next": "OF-EXPORT",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/export/ExportCenter.tsx:79",
+            "packages/openfilm/studio/ui/src/components/export/ExportCenter.tsx:1120-1135"
+          ]
+        },
+        {
+          "label": "图片",
+          "kind": "tab",
+          "shortcut": "",
+          "when": "导出中心左侧目标列表",
+          "action": "导出影片中的画面为图片/ZIP/PDF/PPTX",
+          "stateAfter": "右侧显示取帧与输出格式",
+          "fail": "没有帧可选时说明",
+          "next": "OF-EXPORT",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/export/ExportCenter.tsx:80",
+            "packages/openfilm/studio/ui/src/components/export/ExportCenter.tsx:1200-1245"
+          ]
+        },
+        {
+          "label": "项目",
+          "kind": "tab",
+          "shortcut": "",
+          "when": "导出中心左侧目标列表",
+          "action": "把整个项目导出为 zip 或文件夹（成片/页面/素材可选）",
+          "stateAfter": "右侧显示项目内容开关",
+          "fail": "无",
+          "next": "OF-EXPORT",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/export/ExportCenter.tsx:81",
+            "packages/openfilm/studio/ui/src/components/export/ExportCenter.tsx:1140-1180"
+          ]
+        },
+        {
+          "label": "封面（勾选导出）",
+          "kind": "toggle",
+          "shortcut": "",
+          "when": "视频目标且项目有封面",
+          "action": "勾选要一起导出的封面尺寸",
+          "stateAfter": "封面加入导出文件列表",
+          "fail": "无封面时提示 covers.exportNone",
+          "next": "OF-EXPORT",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/export/ExportCenter.tsx:727-746"
+          ]
+        },
+        {
+          "label": "编码（H.264/HEVC/VP9/ProRes…）",
+          "kind": "toggle",
+          "shortcut": "",
+          "when": "视频/Alpha/GIF 设置",
+          "action": "选择编码；不可用的编码按本机 ffmpeg 能力禁用",
+          "stateAfter": "摘要与预计大小更新",
+          "fail": "本机无法生成时提示 notOnThisComputer",
+          "next": "OF-EXPORT",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/export/ExportCenter.tsx:800-812",
+            "packages/openfilm/studio/ui/src/components/export/ExportCenter.tsx:940-950"
+          ]
+        },
+        {
+          "label": "画幅 / 分辨率 / 帧率",
+          "kind": "input",
+          "shortcut": "",
+          "when": "视频设置",
+          "action": "选择原始/横屏/竖屏/信息流、分辨率与帧率",
+          "stateAfter": "导出尺寸与摘要更新",
+          "fail": "无",
+          "next": "OF-EXPORT",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/export/ExportCenter.tsx:814-843"
+          ]
+        },
+        {
+          "label": "烧录字幕",
+          "kind": "toggle",
+          "shortcut": "",
+          "when": "GIF/图片/视频设置，且没有单独字幕轨",
+          "action": "把字幕直接画进画面",
+          "stateAfter": "导出结果含字幕",
+          "fail": "已有字幕轨时改为说明 captionTracksDrawn",
+          "next": "OF-EXPORT",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/export/ExportCenter.tsx:888-891",
+            "packages/openfilm/studio/ui/src/components/export/ExportCenter.tsx:1067"
+          ]
+        },
+        {
+          "label": "保存位置（文件夹）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "导出设置底部",
+          "action": "打开文件夹选择器；选中后显示路径，也可点路径手动编辑",
+          "stateAfter": "导出目录改变并记住",
+          "fail": "不可写时导出按钮禁用/失败提示",
+          "next": "OF-EXPORT",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/export/ExportCenter.tsx:1303-1315"
+          ]
+        },
+        {
+          "label": "文件名",
+          "kind": "input",
+          "shortcut": "Enter 开始导出",
+          "when": "非工程草稿目标",
+          "action": "输入导出文件名（默认项目名）",
+          "stateAfter": "摘要/输出名更新",
+          "fail": "为空时使用项目名",
+          "next": "OF-EXPORT",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/export/ExportCenter.tsx:1317-1331"
+          ]
+        },
+        {
+          "label": "导出 / 导出 N 项",
+          "kind": "button",
+          "shortcut": "",
+          "when": "有可用设置、目标目录，且没有正在准备/空内容",
+          "action": "把导出任务排队；对话框立即关闭，队列托盘跟随进度",
+          "stateAfter": "导出任务进入队列；项目名/导出状态出现在标签页",
+          "fail": "空内容、缺文件、目标不可写、时长为 0 时禁用并在底部说明原因；失败进入导出托盘",
+          "next": "OF-EXPORT",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/export/ExportCenter.tsx:1355-1363",
+            "packages/openfilm/studio/ui/src/components/export/ExportCenter.tsx:655-657"
+          ]
+        },
+        {
+          "label": "关闭导出中心",
+          "kind": "button",
+          "shortcut": "Escape",
+          "when": "导出中心打开；导出进行中时禁用关闭按钮",
+          "action": "关闭对话框（不会取消已排队任务）",
+          "stateAfter": "回到编辑器",
+          "fail": "working 时按钮禁用；点击背景也不能关",
+          "next": "OF-SHELL",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/export/ExportCenter.tsx:714-722",
+            "packages/openfilm/studio/ui/src/components/export/ExportCenter.tsx:663-665"
+          ]
+        },
+        {
+          "label": "导出队列（托盘）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "有导出任务或最近完成的任务",
+          "action": "展开导出队列，查看进度/结果",
+          "stateAfter": "托盘面板打开",
+          "fail": "无任务时不显示",
+          "next": "OF-EXPORT",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/export/ExportTray.tsx:151-159"
+          ]
+        },
+        {
+          "label": "打开 / 在文件管理器中显示 / 取消",
+          "kind": "button",
+          "shortcut": "",
+          "when": "队列里有已完成或进行中的任务",
+          "action": "打开导出文件、显示所在文件夹，或取消仍在进行的导出",
+          "stateAfter": "文件打开/定位，或任务标记为已取消",
+          "fail": "文件被移动/删除时提示 exportTray.fileGone",
+          "next": "OF-EXPORT",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/export/ExportTray.tsx:184-204"
+          ]
+        },
+        {
+          "label": "关闭队列",
+          "kind": "button",
+          "shortcut": "",
+          "when": "队列面板打开",
+          "action": "收起并记住这些任务已看过",
+          "stateAfter": "托盘关闭；新任务会再次出现",
+          "fail": "无",
+          "next": "OF-EXPORT",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/export/ExportTray.tsx:167-168"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "OF-SETTINGS",
+      "name": "设置（通用/服务/智能体/快捷键）",
+      "journey": "配置外观、服务、智能体与快捷键",
+      "entry": [
+        "应用菜单 → 设置",
+        "字幕/画布/调色里的“去设置连接服务”",
+        "CmdOrCtrl+,"
+      ],
+      "evidence": [
+        "packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx:99-139",
+        "packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx:144-192",
+        "packages/openfilm/studio/ui/src/components/settings/ShortcutsSection.tsx:210-286",
+        "packages/openfilm/studio/ui/src/components/settings/AgentsSection.tsx:254-288",
+        "packages/openfilm/studio/ui/src/components/settings/ProvidersSection.tsx:216-287"
+      ],
+      "buttons": [
+        {
+          "label": "搜索设置",
+          "kind": "input",
+          "shortcut": "",
+          "when": "设置对话框打开",
+          "action": "按分组名与页面上的每句话过滤左侧分区",
+          "stateAfter": "左侧只显示匹配分区；无结果显示 settings.noResults",
+          "fail": "无",
+          "next": "OF-SETTINGS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx:102",
+            "packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx:86-94"
+          ]
+        },
+        {
+          "label": "通用 / 智能体 / 服务 / 键盘快捷键 / 高级 / 开发者",
+          "kind": "tab",
+          "shortcut": "",
+          "when": "设置对话框左侧导航",
+          "action": "切换到对应设置页",
+          "stateAfter": "右侧显示该页",
+          "fail": "智能体只在桌面版显示；被搜索过滤掉的分区不可选",
+          "next": "OF-SETTINGS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx:34-37",
+            "packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx:105-109",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:3473-3480"
+          ]
+        },
+        {
+          "label": "主题（跟随系统/浅色/深色）",
+          "kind": "toggle",
+          "shortcut": "",
+          "when": "通用页",
+          "action": "切换界面主题",
+          "stateAfter": "整个 Studio 立即换主题并记住",
+          "fail": "无",
+          "next": "OF-SETTINGS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx:156-167"
+          ]
+        },
+        {
+          "label": "语言",
+          "kind": "input",
+          "shortcut": "",
+          "when": "通用页",
+          "action": "选择界面语言（跟随系统或指定）",
+          "stateAfter": "界面文案立即切换",
+          "fail": "无",
+          "next": "OF-SETTINGS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx:169-183"
+          ]
+        },
+        {
+          "label": "存储（打开）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "通用页存储区",
+          "action": "打开存储页：项目位置、占用与清理",
+          "stateAfter": "进入 General/Storage 子页，可返回通用",
+          "fail": "无",
+          "next": "OF-SETTINGS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx:186-189",
+            "packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx:122-131"
+          ]
+        },
+        {
+          "label": "智能体做完时提醒（通知）",
+          "kind": "toggle",
+          "shortcut": "",
+          "when": "桌面版，高级页",
+          "action": "开启/关闭系统通知",
+          "stateAfter": "设置写入桌面端",
+          "fail": "宿主未提供通知能力时不显示",
+          "next": "OF-AGENT",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx:196-214"
+          ]
+        },
+        {
+          "label": "自动保存版本",
+          "kind": "toggle",
+          "shortcut": "",
+          "when": "高级页",
+          "action": "开启/关闭编辑时的自动版本",
+          "stateAfter": "写入 Studio prefs",
+          "fail": "保存失败时回滚开关",
+          "next": "OF-SHELL",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx:271-288"
+          ]
+        },
+        {
+          "label": "代理（proxies）",
+          "kind": "toggle",
+          "shortcut": "",
+          "when": "高级页播放组",
+          "action": "开启/关闭重素材的代理预览",
+          "stateAfter": "有代理的素材播放轻量副本；预览自动重载",
+          "fail": "代理生成失败时提示 proxyFailed",
+          "next": "OF-VIEWER",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx:233-238"
+          ]
+        },
+        {
+          "label": "代理高度（540p/720p/1080p）",
+          "kind": "toggle",
+          "shortcut": "",
+          "when": "代理已开启",
+          "action": "选择代理分辨率",
+          "stateAfter": "重新生成/使用对应高度的代理",
+          "fail": "无",
+          "next": "OF-VIEWER",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx:239-252"
+          ]
+        },
+        {
+          "label": "页面按窗口大小绘制 / 生成精细预览",
+          "kind": "toggle",
+          "shortcut": "",
+          "when": "高级页播放组",
+          "action": "控制页面预览的绘制尺寸与迟播区间是否预渲染",
+          "stateAfter": "预览行为改变，设置保存在本机",
+          "fail": "无",
+          "next": "OF-VIEWER",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx:253-262"
+          ]
+        },
+        {
+          "label": "检查更新",
+          "kind": "button",
+          "shortcut": "",
+          "when": "关于组，且当前不是桌面内嵌版本",
+          "action": "向 npm 检查新版本",
+          "stateAfter": "显示“已是最新/有新版本”或检查失败",
+          "fail": "失败提示 settings.about.failed",
+          "next": "OF-SETTINGS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx:317-339"
+          ]
+        },
+        {
+          "label": "网页更新（npx 更新）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "浏览器版且检测到新版本",
+          "action": "运行最新版 OpenFilm 更新并重启 Studio",
+          "stateAfter": "显示更新中/等待/失败状态",
+          "fail": "导出中/生成中会等待并说明；失败提示 update.webFailed",
+          "next": "OF-SETTINGS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx:343-359"
+          ]
+        },
+        {
+          "label": "重启并更新（桌面版）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "桌面版更新已下载就绪",
+          "action": "重启应用并安装更新",
+          "stateAfter": "应用重启到新版本",
+          "fail": "Agent 忙/导出中/安装失败时说明原因并保留按钮",
+          "next": "OF-SETTINGS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx:410-429"
+          ]
+        },
+        {
+          "label": "播放统计（开发者）",
+          "kind": "toggle",
+          "shortcut": "",
+          "when": "开发者页，桌面内嵌",
+          "action": "在预览角上显示 fps/丢帧",
+          "stateAfter": "预览右上角出现统计",
+          "fail": "无",
+          "next": "OF-VIEWER",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx:471-476"
+          ]
+        },
+        {
+          "label": "显示改动 / 显示完整日志（开发者）",
+          "kind": "toggle",
+          "shortcut": "",
+          "when": "桌面版开发者页",
+          "action": "控制对话里每轮显示文件改动与完整日志",
+          "stateAfter": "对话轮次展开内容改变",
+          "fail": "宿主未提供开发者设置时不显示",
+          "next": "OF-AGENT",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/settings/SettingsModal.tsx:478-491"
+          ]
+        },
+        {
+          "label": "快捷键方案（录制/清除）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "键盘快捷键页",
+          "action": "点动作键位开始录制新组合；× 清除；冲突时提示替换",
+          "stateAfter": "草稿键位更新；保存后才生效",
+          "fail": "冲突提示并给出取消/替换；内置方案只读",
+          "next": "OF-SETTINGS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/settings/ShortcutsSection.tsx:205-236"
+          ]
+        },
+        {
+          "label": "恢复默认 / 取消 / 保存（快捷键）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "自定义快捷键方案有改动",
+          "action": "恢复默认、放弃草稿或保存方案",
+          "stateAfter": "键位生效并写入本机；列表刷新提示",
+          "fail": "没有改动时取消/保存禁用",
+          "next": "OF-SETTINGS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/settings/ShortcutsSection.tsx:280-287"
+          ]
+        },
+        {
+          "label": "连接 / 断开 / 安装组件（智能体）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "智能体页每个 Agent 行，按状态显示",
+          "action": "登录/连接 Agent、断开、打开安装页或安装组件",
+          "stateAfter": "行状态变为已连接/可用/需更新",
+          "fail": "需要密钥/未安装/WSL/离线/启动失败分别提示；安装需确认",
+          "next": "OF-AGENT",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/settings/AgentsSection.tsx:250-288",
+            "packages/openfilm/studio/ui/src/components/settings/AgentsSection.tsx:320-410"
+          ]
+        },
+        {
+          "label": "在对话中显示（智能体开关）",
+          "kind": "toggle",
+          "shortcut": "",
+          "when": "智能体页每个已连接的 Agent",
+          "action": "决定该 Agent 是否出现在对话的模型/智能体菜单",
+          "stateAfter": "对话菜单相应增减",
+          "fail": "无",
+          "next": "OF-AGENT",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/settings/AgentsSection.tsx:344-349"
+          ]
+        },
+        {
+          "label": "全部检查更新 / 刷新检查",
+          "kind": "button",
+          "shortcut": "",
+          "when": "智能体页顶部（宿主支持时）",
+          "action": "检查所有 Agent 更新，或重新探测本机 Agent",
+          "stateAfter": "行状态/版本更新",
+          "fail": "检查失败显示错误状态",
+          "next": "OF-AGENT",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/settings/AgentsSection.tsx:442-448"
+          ]
+        },
+        {
+          "label": "连接 / 添加密钥 / 断开（服务）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "服务页，某个模型服务未连接或已连接",
+          "action": "登录服务、粘贴 API key、使用环境变量，或断开服务",
+          "stateAfter": "服务变为已连接/未连接；生成能力可用性改变",
+          "fail": "密钥无效/登录取消时提示；无网络时说明",
+          "next": "OF-COLOR",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/settings/ProvidersSection.tsx:216-255"
+          ]
+        },
+        {
+          "label": "添加自定义服务",
+          "kind": "button",
+          "shortcut": "",
+          "when": "服务页",
+          "action": "添加自定义 OpenAI 兼容服务",
+          "stateAfter": "服务出现在列表",
+          "fail": "表单校验失败时提示",
+          "next": "OF-CANVAS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/settings/ProvidersSection.tsx:280-290"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "OF-CANVAS",
+      "name": "画布（节点工作台）",
+      "journey": "在画布生成素材并送到剪辑",
+      "entry": [
+        "顶栏工作台切换到画布",
+        "资源中心“画布”新建项目",
+        "示例的画布"
+      ],
+      "evidence": [
+        "packages/openfilm/studio/ui/src/components/canvas/chrome.tsx:107-171",
+        "packages/openfilm/studio/ui/src/components/canvas/chrome.tsx:174-230",
+        "packages/openfilm/studio/ui/src/components/canvas/CanvasView.tsx:1738-1905",
+        "packages/openfilm/studio/ui/src/components/canvas/CanvasView.tsx:1929-1936"
+      ],
+      "buttons": [
+        {
+          "label": "文本 / 图片生成 / 视频生成 / 音频生成",
+          "kind": "button",
+          "shortcut": "",
+          "when": "画布底部工具栏",
+          "action": "在视图中央创建一个对应类型的节点",
+          "stateAfter": "画布出现新节点；生成类节点打开其面板",
+          "fail": "没有连接生成服务时生成节点提示去设置连接",
+          "next": "OF-CANVAS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/canvas/chrome.tsx:107-138",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:2845-2848"
+          ]
+        },
+        {
+          "label": "素材库（风格库/运镜库）",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "画布底部工具栏",
+          "action": "打开素材库菜单，选风格或运镜库",
+          "stateAfter": "对应库面板出现，可把风格/运镜放到节点",
+          "fail": "无",
+          "next": "OF-CANVAS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/canvas/chrome.tsx:139-156"
+          ]
+        },
+        {
+          "label": "主体库",
+          "kind": "button",
+          "shortcut": "",
+          "when": "画布底部工具栏",
+          "action": "打开主体库：人物/物品/场景，可新建、编辑、放到画布",
+          "stateAfter": "主体库面板出现",
+          "fail": "无主体时显示空状态与新建入口",
+          "next": "OF-CANVAS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/canvas/chrome.tsx:157-159",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:2787"
+          ]
+        },
+        {
+          "label": "模板",
+          "kind": "button",
+          "shortcut": "",
+          "when": "画布底部工具栏",
+          "action": "打开内置/自有模板菜单，点击放到画布",
+          "stateAfter": "模板节点组出现在画布",
+          "fail": "无",
+          "next": "OF-CANVAS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/canvas/chrome.tsx:160-162",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:2940-2944"
+          ]
+        },
+        {
+          "label": "资产库（生成历史）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "画布底部工具栏",
+          "action": "打开生成历史：已生成/已上传/本项目/全部项目，按图片/视频/音频筛选",
+          "stateAfter": "历史面板出现，可把素材放回画布",
+          "fail": "无历史显示“暂无历史记录”",
+          "next": "OF-CANVAS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/canvas/chrome.tsx:163-165",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:2783"
+          ]
+        },
+        {
+          "label": "上传",
+          "kind": "button",
+          "shortcut": "",
+          "when": "画布底部工具栏",
+          "action": "从本机选文件，上传进项目并放到画布",
+          "stateAfter": "文件节点出现；上传进度显示",
+          "fail": "不支持/不可读文件提示",
+          "next": "OF-CANVAS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/canvas/chrome.tsx:166-168",
+            "packages/openfilm/studio/ui/src/components/canvas/CanvasView.tsx:606-720"
+          ]
+        },
+        {
+          "label": "选择 / 抓手（工具）",
+          "kind": "toggle",
+          "shortcut": "V 选择；H 抓手",
+          "when": "画布左下角",
+          "action": "在点选节点与拖动画布之间切换",
+          "stateAfter": "指针行为改变；按钮显示当前/另一种工具",
+          "fail": "无",
+          "next": "OF-CANVAS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/canvas/chrome.tsx:174-230",
+            "packages/openfilm/studio/ui/src/components/canvas/CanvasView.tsx:1781-1782"
+          ]
+        },
+        {
+          "label": "快捷键（? 面板）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "画布左下角",
+          "action": "打开画布快捷键面板：创作/缩放/移动/其他",
+          "stateAfter": "面板出现，Esc/点外部关闭",
+          "fail": "无",
+          "next": "OF-CANVAS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/canvas/chrome.tsx:196-230"
+          ]
+        },
+        {
+          "label": "双击画布空白",
+          "kind": "button",
+          "shortcut": "/ 或 Tab",
+          "when": "画布已就绪，非节点/连线/面板上",
+          "action": "在双击处打开“添加节点/上传/从素材库选择/模板”菜单",
+          "stateAfter": "添加菜单出现在该位置",
+          "fail": "菜单已打开时不重复触发",
+          "next": "OF-CANVAS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/canvas/CanvasView.tsx:1929-1936",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:2940-2952"
+          ]
+        },
+        {
+          "label": "节点右键菜单",
+          "kind": "context-item",
+          "shortcut": "",
+          "when": "右键画布上的节点",
+          "action": "打开节点菜单：生成/停止、送到剪辑、加到时间轴、查看/下载、复制图片、引用、复制/副本/粘贴、编组、颜色、存为模板、删除",
+          "stateAfter": "菜单打开，命令作用于该节点（必要时先选中）",
+          "fail": "不可执行的项按状态禁用并给出原因",
+          "next": "OF-CANVAS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/canvas/CanvasView.tsx:1827-1876"
+          ]
+        },
+        {
+          "label": "生成 / 重新生成",
+          "kind": "menu-item",
+          "shortcut": "⌘/Ctrl+Enter",
+          "when": "右键生成类节点；有可用模型",
+          "action": "按连线顺序生成；已生成且输入未变的可跳过",
+          "stateAfter": "节点显示生成中/新版本；产出文件进 assets/",
+          "fail": "没有可用服务时禁用并提示 noService；失败显示 failedTitle",
+          "next": "OF-CANVAS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/canvas/CanvasView.tsx:1834-1837",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:3005-3012"
+          ]
+        },
+        {
+          "label": "停止生成",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "该节点正在生成",
+          "action": "中止这次生成",
+          "stateAfter": "节点回到可生成状态",
+          "fail": "无",
+          "next": "OF-CANVAS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/canvas/CanvasView.tsx:1834-1835"
+          ]
+        },
+        {
+          "label": "送到剪辑",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "右键剪辑（cut）节点",
+          "action": "把连入的片段按连线顺序放到时间线末尾",
+          "stateAfter": "剪辑工作台时间线新增片段；toast 报告数量",
+          "fail": "没有连入片段时提示 cut.waiting/cut.empty",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/canvas/CanvasView.tsx:1838",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:2859-2865"
+          ]
+        },
+        {
+          "label": "加到时间轴",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "右键文件节点（非 other）",
+          "action": "把该文件直接加到剪辑时间线",
+          "stateAfter": "时间线新增片段",
+          "fail": "文件已不在项目时提示 missing",
+          "next": "OF-TIMELINE",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/canvas/CanvasView.tsx:1839",
+            "packages/openfilm/studio/ui/src/i18n/zh-CN.ts:2797"
+          ]
+        },
+        {
+          "label": "全屏查看 / 下载 / 在素材库中显示 / 复制到剪贴板",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "右键文件或图片节点",
+          "action": "全屏预览、下载、在媒体池定位，或把图片写入系统剪贴板",
+          "stateAfter": "查看器/下载/定位；剪贴板更新并 toast",
+          "fail": "剪贴板不可用/文件缺失时 toast 错误",
+          "next": "OF-MEDIA",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/canvas/CanvasView.tsx:1840-1856"
+          ]
+        },
+        {
+          "label": "复制 / 创建副本 / 粘贴 / 删除",
+          "kind": "menu-item",
+          "shortcut": "⌘/Ctrl+C、D、V；⌫",
+          "when": "右键节点或画布空白",
+          "action": "复制所选、偏移创建副本、在指针处粘贴、删除所选",
+          "stateAfter": "画布节点/连线改变；可撤销",
+          "fail": "剪贴板为空时粘贴禁用并提示 nothingCopied",
+          "next": "OF-CANVAS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/canvas/CanvasView.tsx:1859-1875",
+            "packages/openfilm/studio/ui/src/components/canvas/CanvasView.tsx:1752-1759"
+          ]
+        },
+        {
+          "label": "将所选编组 / 取消编组",
+          "kind": "menu-item",
+          "shortcut": "⌘/Ctrl+G；⇧⌘/Ctrl+G",
+          "when": "右键节点或多选",
+          "action": "把所选节点收进一个分组框，或把分组拆开",
+          "stateAfter": "画布出现/移除分组框",
+          "fail": "无",
+          "next": "OF-CANVAS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/canvas/CanvasView.tsx:1866-1868"
+          ]
+        },
+        {
+          "label": "分组颜色",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "右键分组框",
+          "action": "从灰/红/橙/黄/绿/蓝/紫中选颜色",
+          "stateAfter": "分组框颜色改变",
+          "fail": "无",
+          "next": "OF-CANVAS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/canvas/CanvasView.tsx:1869-1873"
+          ]
+        },
+        {
+          "label": "存为模板 / 全部生成（分组）",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "右键分组框",
+          "action": "把分组存成可复用模板；或按连线顺序生成组内全部内容",
+          "stateAfter": "模板进入添加菜单；组内节点开始生成",
+          "fail": "组内内容都已最新时提示 upToDate",
+          "next": "OF-CANVAS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/canvas/CanvasView.tsx:1862-1863"
+          ]
+        },
+        {
+          "label": "画布空白右键菜单",
+          "kind": "context-item",
+          "shortcut": "",
+          "when": "右键画布空白处",
+          "action": "上传、在此添加、撤销/重做、粘贴、全选、适应屏幕",
+          "stateAfter": "菜单打开；命令作用于画布",
+          "fail": "无可撤销/剪贴板时相应项禁用",
+          "next": "OF-CANVAS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/canvas/CanvasView.tsx:1878-1893"
+          ]
+        },
+        {
+          "label": "连线右键 · 首先 / 删除连线",
+          "kind": "context-item",
+          "shortcut": "",
+          "when": "右键一条进入生成/剪辑节点的连线，且该节点有多条输入",
+          "action": "把该输入调到第一位，或删除这条连线",
+          "stateAfter": "输入顺序/连接关系改变",
+          "fail": "无",
+          "next": "OF-CANVAS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/canvas/CanvasView.tsx:1894-1905"
+          ]
+        },
+        {
+          "label": "画布快捷键（撤销/复制/粘贴/副本/全选/编组/引用/删除/缩放）",
+          "kind": "shortcut",
+          "shortcut": "⌘Z、⇧⌘Z、⌘C、⌘V、⌘D、⌘A、⌘G、⇧⌘G、⌘L、⌫、⌘0、⇧1",
+          "when": "画布显示且焦点不在输入框/对话框/菜单",
+          "action": "执行对应画布操作",
+          "stateAfter": "画布状态改变；可撤销",
+          "fail": "输入框/对话框/菜单打开时不触发",
+          "next": "OF-CANVAS",
+          "evidence": [
+            "packages/openfilm/studio/ui/src/components/canvas/CanvasView.tsx:1738-1792"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "OF-AGENT",
+      "name": "Agent 对话（桌面版）",
+      "journey": "用对话驱动剪辑、生成与修改",
+      "entry": [
+        "桌面版右侧/底部对话",
+        "视图菜单“显示对话” CmdOrCtrl+Shift+L",
+        "顶栏项目卡片旁的 Agent 活动"
+      ],
+      "evidence": [
+        "apps/desktop/chat/src/App.tsx:1083-1171",
+        "apps/desktop/chat/src/components/AgentPermissionCard.tsx:25-51",
+        "apps/desktop/chat/src/components/TurnQuestionCard.tsx:52-101",
+        "apps/desktop/chat/src/components/ConversationSessionBar.tsx:147-219",
+        "apps/desktop/src/menu.mjs:107-111"
+      ],
+      "buttons": [
+        {
+          "label": "添加（+）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "对话输入框左侧",
+          "action": "打开添加菜单：文件或图片、文件夹、技能、引用",
+          "stateAfter": "菜单出现",
+          "fail": "无",
+          "next": "OF-AGENT",
+          "evidence": [
+            "apps/desktop/chat/src/App.tsx:1086-1102"
+          ]
+        },
+        {
+          "label": "添加文件或图片",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "添加菜单",
+          "action": "打开系统文件选择器，把附件加入本条消息",
+          "stateAfter": "输入框出现附件 pill",
+          "fail": "超出类型/大小限制时提示",
+          "next": "OF-AGENT",
+          "evidence": [
+            "apps/desktop/chat/src/App.tsx:1097",
+            "apps/desktop/chat/src/lib/upload-limits.ts:1-53"
+          ]
+        },
+        {
+          "label": "添加文件夹",
+          "kind": "menu-item",
+          "shortcut": "",
+          "when": "添加菜单，桌面端支持选文件夹",
+          "action": "选择文件夹作为附件/上下文",
+          "stateAfter": "输入框出现文件夹 pill",
+          "fail": "无",
+          "next": "OF-AGENT",
+          "evidence": [
+            "apps/desktop/chat/src/App.tsx:1098"
+          ]
+        },
+        {
+          "label": "技能",
+          "kind": "menu-item",
+          "shortcut": "/",
+          "when": "添加菜单",
+          "action": "在输入框插入“/”触发技能选择",
+          "stateAfter": "出现技能候选",
+          "fail": "没有可用技能时无候选",
+          "next": "OF-AGENT",
+          "evidence": [
+            "apps/desktop/chat/src/App.tsx:1099"
+          ]
+        },
+        {
+          "label": "引用",
+          "kind": "menu-item",
+          "shortcut": "@",
+          "when": "添加菜单",
+          "action": "在输入框插入“@”触发文件/时刻/选中内容引用",
+          "stateAfter": "出现引用候选",
+          "fail": "无",
+          "next": "OF-AGENT",
+          "evidence": [
+            "apps/desktop/chat/src/App.tsx:1100",
+            "apps/desktop/chat/src/i18n/locales/zh-CN.ts:237-238"
+          ]
+        },
+        {
+          "label": "输入框（说说要改什么）",
+          "kind": "input",
+          "shortcut": "",
+          "when": "对话打开",
+          "action": "输入指令；支持 @ 引用文件/skill/时刻/当前选中内容；粘贴文件会变成附件",
+          "stateAfter": "发送按钮按是否有内容启用",
+          "fail": "空内容不能发送",
+          "next": "OF-AGENT",
+          "evidence": [
+            "apps/desktop/chat/src/App.tsx:1104-1124"
+          ]
+        },
+        {
+          "label": "发送修改指令",
+          "kind": "button",
+          "shortcut": "Enter",
+          "when": "输入框有内容且没有正在运行的一轮",
+          "action": "把这条消息发给当前 Agent，开始新一轮",
+          "stateAfter": "消息进入对话；Agent 开始工作；按钮变停止",
+          "fail": "空内容禁用；Agent 未连接/上下文过长时提示",
+          "next": "OF-AGENT",
+          "evidence": [
+            "apps/desktop/chat/src/App.tsx:1126-1137"
+          ]
+        },
+        {
+          "label": "停止",
+          "kind": "button",
+          "shortcut": "Esc",
+          "when": "Agent 正在运行",
+          "action": "取消当前 Agent 回合",
+          "stateAfter": "回合标记为已停止；输入框恢复发送",
+          "fail": "无",
+          "next": "OF-AGENT",
+          "evidence": [
+            "apps/desktop/chat/src/App.tsx:1126-1137",
+            "apps/desktop/chat/src/App.tsx:1174-1181"
+          ]
+        },
+        {
+          "label": "模型 / 智能体",
+          "kind": "button",
+          "shortcut": "",
+          "when": "输入框下方工具栏",
+          "action": "打开模型与智能体选择：切换 Agent、选模型/配置、打开设置连接",
+          "stateAfter": "当前会话使用所选 Agent/模型；设置保存在会话",
+          "fail": "Agent 未安装/未登录/模型不可用时显示状态并提供设置入口；选项读取失败可重试",
+          "next": "OF-SETTINGS",
+          "evidence": [
+            "apps/desktop/chat/src/App.tsx:1140-1148",
+            "apps/desktop/chat/src/components/ModelPopover.tsx:241-335"
+          ]
+        },
+        {
+          "label": "社区",
+          "kind": "button",
+          "shortcut": "",
+          "when": "输入框下方工具栏，宿主提供 showExamples",
+          "action": "在 Studio 里打开 Community 窗口",
+          "stateAfter": "Community 窗口出现",
+          "fail": "无",
+          "next": "OF-CANVAS",
+          "evidence": [
+            "apps/desktop/chat/src/App.tsx:1157-1163"
+          ]
+        },
+        {
+          "label": "素材库",
+          "kind": "toggle",
+          "shortcut": "",
+          "when": "输入框下方工具栏",
+          "action": "在对话旁展开/收起 Studio 的素材抽屉",
+          "stateAfter": "素材面板打开时只保留输入框浮在下面",
+          "fail": "无",
+          "next": "OF-MEDIA",
+          "evidence": [
+            "apps/desktop/chat/src/App.tsx:1165-1169"
+          ]
+        },
+        {
+          "label": "允许 / 不允许（Agent 权限卡）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "Agent 请求执行命令/写文件等权限",
+          "action": "从 Agent 给出的选项中允许一次，或“不允许”（关闭卡片等同拒绝）",
+          "stateAfter": "回合继续或按拒绝处理",
+          "fail": "不回答时回合保持等待",
+          "next": "OF-AGENT",
+          "evidence": [
+            "apps/desktop/chat/src/components/AgentPermissionCard.tsx:25-51"
+          ]
+        },
+        {
+          "label": "问题选项 / 其他… / 发送（Agent 提问卡）",
+          "kind": "button",
+          "shortcut": "数字键 1…N；Esc 跳过",
+          "when": "Agent 用 ask_user 提问，回合等待回答",
+          "action": "点选项或按数字作答；选“其他…”输入自由回答；关闭卡片跳过",
+          "stateAfter": "答案作为该工具调用结果，Agent 在同一回合继续",
+          "fail": "未回答时回合保持等待；跳过则 Agent 自行判断",
+          "next": "OF-AGENT",
+          "evidence": [
+            "apps/desktop/chat/src/components/TurnQuestionCard.tsx:41-101"
+          ]
+        },
+        {
+          "label": "会话历史（标题栏）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "对话标题栏",
+          "action": "打开会话历史菜单：新对话、搜索、选择、固定、重命名、归档",
+          "stateAfter": "菜单出现；选择后切换会话",
+          "fail": "没有会话时显示“暂无对话”",
+          "next": "OF-AGENT",
+          "evidence": [
+            "apps/desktop/chat/src/components/ConversationSessionBar.tsx:137-151"
+          ]
+        },
+        {
+          "label": "新对话",
+          "kind": "button",
+          "shortcut": "",
+          "when": "会话历史菜单",
+          "action": "为当前项目开始一条新会话",
+          "stateAfter": "对话清空，历史保留",
+          "fail": "已是新对话时提示 alreadyNew",
+          "next": "OF-AGENT",
+          "evidence": [
+            "apps/desktop/chat/src/components/ConversationSessionBar.tsx:151",
+            "apps/desktop/chat/src/i18n/locales/zh-CN.ts:245"
+          ]
+        },
+        {
+          "label": "会话（选择/固定/重命名/归档）",
+          "kind": "button",
+          "shortcut": "",
+          "when": "会话历史列表",
+          "action": "点会话切换；行内按钮固定、重命名、归档/取消归档",
+          "stateAfter": "当前会话切换；列表排序/状态更新",
+          "fail": "正在运行的会话不可归档",
+          "next": "OF-AGENT",
+          "evidence": [
+            "apps/desktop/chat/src/components/ConversationSessionBar.tsx:191-219"
+          ]
+        },
+        {
+          "label": "搜索会话",
+          "kind": "input",
+          "shortcut": "",
+          "when": "会话历史菜单",
+          "action": "按标题过滤会话",
+          "stateAfter": "列表过滤；无匹配提示 sessionHistoryEmpty",
+          "fail": "无",
+          "next": "OF-AGENT",
+          "evidence": [
+            "apps/desktop/chat/src/components/ConversationSessionBar.tsx:281-290"
+          ]
+        },
+        {
+          "label": "跳到最新",
+          "kind": "button",
+          "shortcut": "",
+          "when": "对话已向上滚动离底部较远",
+          "action": "平滑滚动到最新消息",
+          "stateAfter": "视口回到底部",
+          "fail": "无",
+          "next": "OF-AGENT",
+          "evidence": [
+            "apps/desktop/chat/src/App.tsx:1238-1244"
+          ]
+        },
+        {
+          "label": "复制消息",
+          "kind": "button",
+          "shortcut": "",
+          "when": "鼠标悬停 Agent 消息",
+          "action": "复制该条消息文本",
+          "stateAfter": "剪贴板更新并短暂显示“已复制”",
+          "fail": "剪贴板不可用时无反馈",
+          "next": "OF-AGENT",
+          "evidence": [
+            "apps/desktop/chat/src/components/ProjectConversation.tsx:648-650"
+          ]
+        },
+        {
+          "label": "撤销这一轮",
+          "kind": "button",
+          "shortcut": "",
+          "when": "某轮改动可撤销",
+          "action": "确认后撤销该轮对项目文件的改动",
+          "stateAfter": "项目回到该轮之前；对话记录保留",
+          "fail": "文件已被后续改动时提示无法精确撤销",
+          "next": "OF-AGENT",
+          "evidence": [
+            "apps/desktop/chat/src/components/ProjectConversation.tsx:730-732",
+            "apps/desktop/chat/src/App.tsx:1290-1296"
+          ]
+        },
+        {
+          "label": "切换账户 / 使用账户模型",
+          "kind": "button",
+          "shortcut": "",
+          "when": "当前模型由账户提供，或账户余额/模型有问题",
+          "action": "打开设置切换账户，或改用账户提供的模型",
+          "stateAfter": "会话/账户状态改变",
+          "fail": "无",
+          "next": "OF-SETTINGS",
+          "evidence": [
+            "apps/desktop/chat/src/App.tsx:1304-1308"
+          ]
+        },
+        {
+          "label": "上下文过长 · 新对话",
+          "kind": "button",
+          "shortcut": "",
+          "when": "当前会话上下文接近/超过限制",
+          "action": "开始新会话继续工作",
+          "stateAfter": "新会话打开，旧会话保留",
+          "fail": "无",
+          "next": "OF-AGENT",
+          "evidence": [
+            "apps/desktop/chat/src/App.tsx:1323-1326",
+            "apps/desktop/chat/src/i18n/locales/zh-CN.ts:136"
+          ]
+        }
+      ]
+    }
+  ],
+  "journeys": [
+    {
+      "id": "U1",
+      "name": "启动 → 打开/新建项目 → 导入素材 → 拖上时间线 → 修剪 → 字幕 → 导出",
+      "steps": [
+        "OF-LAUNCHER",
+        "OF-PROJECTS",
+        "OF-SHELL",
+        "OF-MEDIA",
+        "OF-TIMELINE",
+        "OF-INSPECTOR",
+        "OF-CAPTIONS",
+        "OF-EXPORT"
+      ],
+      "evidence": [
+        "packages/openfilm/studio/ui/src/App.tsx:56-76",
+        "packages/openfilm/studio/ui/src/components/MediaPool.tsx:1140",
+        "packages/openfilm/studio/ui/src/components/Timeline.tsx:4010-4200",
+        "packages/openfilm/studio/ui/src/components/library/CaptionsPane.tsx:178-184",
+        "packages/openfilm/studio/ui/src/components/export/ExportCenter.tsx:1355-1363"
+      ]
+    },
+    {
+      "id": "U2",
+      "name": "选片段 → 调色 → 对比原片 → 导出",
+      "steps": [
+        "OF-TIMELINE",
+        "OF-COLOR",
+        "OF-VIEWER",
+        "OF-EXPORT"
+      ],
+      "evidence": [
+        "packages/openfilm/studio/ui/src/plugins/color/ColorDesk.tsx:486-494",
+        "packages/openfilm/studio/ui/src/plugins/color/ColorDesk.tsx:724-732",
+        "packages/openfilm/studio/ui/src/components/ProjectView.tsx:5538-5551"
+      ]
+    },
+    {
+      "id": "U3",
+      "name": "放映 → 指时刻/选段/圈画面 → 在 Agent 对话里说要改什么",
+      "steps": [
+        "OF-SCREENING",
+        "OF-AGENT"
+      ],
+      "evidence": [
+        "packages/openfilm/studio/ui/src/plugins/screening/Scrubber.tsx:187-230",
+        "packages/openfilm/studio/ui/src/plugins/screening/Stage.tsx:51-69",
+        "apps/desktop/chat/src/App.tsx:1104-1137"
+      ]
+    },
+    {
+      "id": "U4",
+      "name": "画布生成素材 → 连线 → 送到剪辑 → 粗剪",
+      "steps": [
+        "OF-CANVAS",
+        "OF-TIMELINE"
+      ],
+      "evidence": [
+        "packages/openfilm/studio/ui/src/components/canvas/CanvasView.tsx:1827-1876",
+        "packages/openfilm/studio/ui/src/components/canvas/CanvasView.tsx:1838",
+        "packages/openfilm/studio/ui/src/components/canvas/CanvasView.tsx:1839"
+      ]
+    },
+    {
+      "id": "U5",
+      "name": "Agent 对话 → 权限/提问 → 改动项目 → 撤销这一轮",
+      "steps": [
+        "OF-AGENT",
+        "OF-SHELL",
+        "OF-TIMELINE"
+      ],
+      "evidence": [
+        "apps/desktop/chat/src/components/AgentPermissionCard.tsx:25-51",
+        "apps/desktop/chat/src/components/TurnQuestionCard.tsx:41-101",
+        "apps/desktop/chat/src/components/ProjectConversation.tsx:730-732"
+      ]
+    },
+    {
+      "id": "U6",
+      "name": "设置 → 连接服务/智能体 → 字幕转写或画布生成可用",
+      "steps": [
+        "OF-SETTINGS",
+        "OF-CAPTIONS",
+        "OF-CANVAS",
+        "OF-COLOR"
+      ],
+      "evidence": [
+        "packages/openfilm/studio/ui/src/components/settings/ProvidersSection.tsx:216-255",
+        "packages/openfilm/studio/ui/src/components/settings/AgentsSection.tsx:250-288",
+        "packages/openfilm/studio/ui/src/components/library/CaptionsPane.tsx:174-177"
+      ]
+    },
+    {
+      "id": "U7",
+      "name": "项目库管理：打开 / 重命名 / 复制 / 移动 / 删除",
+      "steps": [
+        "OF-LAUNCHER",
+        "OF-PROJECTS"
+      ],
+      "evidence": [
+        "packages/openfilm/studio/ui/src/components/ProjectMenu.tsx:90-113",
+        "packages/openfilm/studio/ui/src/components/ProjectsLibrary.tsx:135-159"
+      ]
+    },
+    {
+      "id": "U8",
+      "name": "素材库/模板/音乐 → 试用 → 放入影片",
+      "steps": [
+        "OF-MEDIA",
+        "OF-VIEWER",
+        "OF-TIMELINE"
+      ],
+      "evidence": [
+        "packages/openfilm/studio/ui/src/components/library/LibraryDrawer.tsx:337-375",
+        "packages/openfilm/studio/ui/src/components/library/LibraryDrawer.tsx:1237-1257",
+        "packages/openfilm/studio/ui/src/components/ProjectView.tsx:5207-5219"
+      ]
+    },
+    {
+      "id": "U9",
+      "name": "调整工作台布局并保存；查看/恢复版本",
+      "steps": [
+        "OF-SHELL"
+      ],
+      "evidence": [
+        "packages/openfilm/studio/ui/src/components/ProjectLayoutMenu.tsx:83-94",
+        "packages/openfilm/studio/ui/src/shell/history.tsx:51"
+      ]
+    }
+  ],
+  "gaps": [
+    "没有找到原版 Studio 内的“新建项目命名”对话框：新建项目立即以 Untitled/Untitled 2 创建，之后在标题或项目菜单里重命名（ProjectsLibrary.tsx:365-375, 213-231）。",
+    "没有找到 Studio 网页内的顶部“文件”菜单：New Tab/Open Project/Close Tab 由桌面版 Electron 菜单提供（apps/desktop/src/menu.mjs:93-104）；浏览器版没有这些菜单项。",
+    "没有找到“保存”按钮或 Cmd+S：影片改动自动写入 film.html，编辑历史/版本历史负责回退（ProjectView.tsx:5-8, shell/history.tsx）。",
+    "没有找到导出完成后的系统通知或自动打开：导出完成后只在导出队列托盘中提供“打开/在文件管理器中显示”（ExportTray.tsx:193-204）。",
+    "没有找到项目级的全局撤销：Cmd+Z 只撤销当前影片编辑；跨会话/跨项目回退靠版本历史（Timeline.tsx:4268-4287, shell/history.tsx）。",
+    "浏览器版 Studio 没有 Agent 对话：Community 在应用菜单里，对话只在桌面版（apps/desktop/chat/src/App.tsx）；原型若在网页里画 Agent 对话，属于跨端合并假设。",
+    "画布没有独立的“导出”按钮：画布产出通过“送到剪辑/加到时间轴”进入影片后再从剪辑导出（CanvasView.tsx:1838-1839）；原型若给画布单独导出，属于假设。",
+    "放映室不能编辑影片：它只播放并生成时刻/区间/区域引用给对话（plugins/screening/index.tsx:1-8, Stage.tsx:51-69）。",
+    "没有找到逐字时间轴编辑：字幕有逐字动画与文字稿剪除，但逐字时间只能由转写/文件给出（CaptionInspector.tsx:194-247）。",
+    "没有找到触摸/移动端专用布局：交互以鼠标/键盘为主，画布支持双指平移缩放（CanvasView.tsx:1-14）；原型若假设移动端工具栏，属于假设。",
+    "没有找到 Studio 内的“帮助/文档”总入口：只有工作台的 ? 指南、放映室快捷键表和 Community 链接（top-bar.tsx:79-96, screening/index.tsx:324-332）。",
+    "没有找到“退出登录/删除账户”的完整流程：设置里主要是连接/断开服务与切换账户（ProvidersSection.tsx:216-255, AgentsSection.tsx:250-288）。",
+    "没有找到 .openfilm/项目包导入：打开项目只有文件夹、GitHub、示例与复制（ProjectsLibrary.tsx:397-425, 647-655）。",
+    "没有找到字幕“逐字时间轴”或“卡拉 OK 时间微调”界面：只有逐字动画参数（CaptionInspector.tsx:260-265, CaptionWords.tsx）。",
+    "没有找到“把素材拖到时间线”的按钮型入口：这是拖放手势，代码里是卡片 draggable + 时间线 onDrop（LibraryDrawer.tsx:1096-1099, Timeline.tsx:5749-5751）；原型若画成按钮，属于交互简化。"
+  ]
+}

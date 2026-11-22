@@ -91,7 +91,7 @@ openfilm/
 │  └─ preflight.ps1
 ├─ docs/
 │  ├─ openfilm-custom-client.zh-CN.md   本文档
-│  ├─ dsh-next.md                       本次补丁说明
+│  ├─ dsh-next.zh-CN.md                       本次补丁说明
 │  ├─ design/                           后续设计文档
 │  │  ├─ README.md
 │  │  ├─ REQUIREMENT-TEMPLATE.md
@@ -215,7 +215,7 @@ custom/main ──► release/0.4.0-custom.1 ──► tag v0.4.0-custom.1
 | `apps/desktop/src/agent-installation.mjs` | 修改 | 识别 `DSH NEXT`；生成 `dsh.cmd` shim；检测与手动选择时回退 |
 | `apps/desktop/src/agent-installation.test.mjs` | 修改 | 新增 DSH NEXT 用例 |
 | `.changeset/dsh-next-agent.md` | 新增 | `@openfilm/desktop` patch |
-| `docs/dsh-next.md` | 新增 | 本次改动的说明 |
+| `docs/dsh-next.zh-CN.md` | 新增 | 本次改动的说明 |
 
 代码改动：2 个文件，+74 / -9（不含文档）。  
 已固化补丁：`patches/0001-dsh-next-agent.patch`，基线 `715c3a6`，SHA-256 见 `patches/README.md`。  
