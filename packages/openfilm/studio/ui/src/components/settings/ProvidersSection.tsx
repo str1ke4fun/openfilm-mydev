@@ -172,6 +172,7 @@ export function ProviderDialog({ provider, hook, onClose, onEdit, onDelete }: {
         })}
       </div>
       <p className="mt-5 inline-flex flex-wrap items-center gap-x-1.5 text-[13px] leading-relaxed text-[var(--text-faint)]">{paid}{provider.pricingUrl ? <PricingLink provider={provider} /> : null}</p>
+      {provider.source && hook.problem && hook.problemFor === provider.id ? <p className={`${settingsError} mt-3`} role="alert">{hook.problem}</p> : null}
       {provider.defined && (onEdit || onDelete) ? (
         <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border)] pt-4">
           {onDelete ? <SettingsButton variant="quiet" className="mr-auto text-[var(--err)]" onClick={onDelete}>{t('settings.providers.defined.delete')}</SettingsButton> : null}

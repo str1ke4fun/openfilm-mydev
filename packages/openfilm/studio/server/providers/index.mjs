@@ -433,7 +433,8 @@ export async function providersRoute(req, res, parts, { openBrowser }) {
         await changeSettings((s) => {
           const taken = new Set([...BUILT_IN.map((p) => p.id), ...Object.keys(s.providers ?? {})].filter((one) => one !== id));
           const saved = definedFrom(input, { id, taken });
-          s.providers = { ...(s.providers ?? {}), [saved.id]: saved.provider };
+          /* fields a newer OpenFilm (or a hand edit) put on this provider stay, as `providers.json` keeps them */
+          s.providers = { ...(s.providers ?? {}), [saved.id]: { ...(s.providers?.[saved.id] ?? {}), ...saved.provider } };
           if (key !== undefined) {
             if (key === '') delete s.keys[saved.id];
             else s.keys[saved.id] = key;
