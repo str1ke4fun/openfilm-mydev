@@ -1,0 +1,50 @@
+# Sanitized `dsh --profile acp --dump-config` output for tests.
+# No real credentials, hosts, or account names: every key is a reference
+# (`apiKeyEnv`) and every host is under .invalid.
+- id: llm-pi-ai
+  name: "@deepseek-ai/dsh-llm-pi-ai"
+  config:
+    providers:
+      company-fatfish:
+        displayName: Company Fatfish
+        apiKeyEnv: FATFISH_CO_API_KEY
+        api: openai-responses
+        baseURL: https://ark.example.invalid/api/v3
+        models:
+          - id: deepseek-v4-1-flash-261017
+            name: deepseek-v4-1-flash
+            contextWindow: 1048576
+            maxTokens: 393216
+          - id: deepseek-v4-1-lite-261017
+            name: deepseek-v4-1-lite
+            contextWindow: 262144
+            maxTokens: 65536
+      testfatfish:
+        displayName: Test Fatfish
+        apiKeyEnv: TESTFATFISH_API_KEY
+        api: openai-completions
+        baseURL: https://test.example.invalid/v1
+        models:
+          - id: deepseek-v4-1-flash-261017
+            name: deepseek-v4-1-flash
+            contextWindow: 1048576
+            maxTokens: 393216
+      local-tools:
+        displayName: Local Tools
+        api: anthropic-messages
+        baseURL: http://127.0.0.1:8787
+        models:
+          - id: local-small
+            name: local-small
+            contextWindow: 32768
+            maxTokens: 8192
+        # DSH profiles may carry a js-evaluated value; it must parse as text, not run.
+        note: !!js process.env.DSH_EXAMPLE_VALUE
+- id: agent-default-model
+  config:
+    provider: company-fatfish
+    model: deepseek-v4-1-flash-261017
+- id: acp
+  config:
+    provider: company-fatfish
+    model: deepseek-v4-1-flash-261017

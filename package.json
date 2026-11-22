@@ -15,9 +15,11 @@
     "test": "pnpm -r --workspace-concurrency=1 --if-present test",
     "typecheck": "pnpm -r --if-present typecheck",
     "audit:public": "node scripts/audit-public.mjs",
+    "check:docs": "node scripts/check-docs.mjs",
     "check:pack": "node scripts/check-pack.mjs",
     "changeset": "changeset",
-    "examples:sync": "node scripts/sync-examples.mjs"
+    "examples:sync": "node scripts/sync-examples.mjs",
+    "test:docs": "node --test scripts/check-docs.test.mjs"
   },
   "devDependencies": {
     "@changesets/changelog-github": "0.5.2",

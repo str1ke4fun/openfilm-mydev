@@ -1,0 +1,236 @@
+{
+  "version": 2,
+  "providers": [
+    {
+      "id": "openai-media",
+      "name": "OpenAI (media)",
+      "api": "openai-media",
+      "baseURL": "https://api.openai.com/v1",
+      "apiKeyEnv": "OPENAI_API_KEY",
+      "keysUrl": "https://platform.openai.com/api-keys",
+      "billingUrl": "https://platform.openai.com/settings/organization/billing",
+      "pricingUrl": "https://developers.openai.com/api/docs/pricing",
+      "models": [
+        {
+          "id": "gpt-image-2.6-flare",
+          "name": "GPT Image 2.6 Flare",
+          "capability": "image",
+          "io": { "inputs": ["text", "image", "mask", "markup"], "outputs": ["image"] },
+          "spec": {
+            "ratios": ["16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3"],
+            "qualities": ["low", "medium", "high", "xhigh", "max"],
+            "sizes": ["1k", "2k", "4k"],
+            "refs": 16,
+            "transparent": true,
+            "mask": true,
+            "markup": true
+          },
+          "limits": { "maxRefs": 16, "maxChars": 32000 },
+          "cost": { "kind": "metered", "note": "billed by tokens to the OpenAI account" },
+          "privacy": "cloud",
+          "quality": "premium",
+          "latency": "normal"
+        },
+        {
+          "id": "gpt-image-2.6-sunburst",
+          "name": "GPT Image 2.6 Sunburst",
+          "capability": "image",
+          "io": { "inputs": ["text", "image"], "outputs": ["image"] },
+          "spec": {
+            "ratios": ["16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3"],
+            "qualities": ["low", "medium", "high", "xhigh", "max"],
+            "sizes": ["1k", "2k", "4k"],
+            "refs": 16,
+            "transparent": true,
+            "mask": true,
+            "markup": true
+          },
+          "limits": { "maxRefs": 16, "maxChars": 32000 },
+          "cost": { "kind": "metered" },
+          "privacy": "cloud",
+          "quality": "premium",
+          "latency": "normal"
+        },
+        {
+          "id": "gpt-4o-mini-tts",
+          "name": "GPT-4o mini TTS",
+          "capability": "tts",
+          "io": { "inputs": ["text"], "outputs": ["audio"] },
+          "limits": { "maxChars": 4096, "languages": ["en", "zh", "es", "fr", "de", "ja", "ko"], "voices": 2 },
+          "features": { "audioOutput": true, "dialogue": true },
+          "cost": { "kind": "metered" },
+          "privacy": "cloud",
+          "quality": "standard",
+          "latency": "fast"
+        },
+        {
+          "id": "whisper-1",
+          "name": "Whisper",
+          "capability": "asr",
+          "io": { "inputs": ["audio", "video"], "outputs": ["timed-words", "text"] },
+          "limits": { "maxBytes": 26214400, "languages": ["en", "zh", "es", "fr", "de", "ja", "ko"] },
+          "features": { "timedWords": true },
+          "cost": { "kind": "metered" },
+          "privacy": "cloud",
+          "quality": "standard",
+          "latency": "fast"
+        }
+      ]
+    },
+    {
+      "id": "fal-queue",
+      "name": "fal.ai",
+      "api": "fal-queue",
+      "baseURL": "https://queue.fal.run",
+      "apiKeyEnv": "FAL_KEY",
+      "keysUrl": "https://fal.ai/dashboard/keys",
+      "billingUrl": "https://fal.ai/dashboard/billing",
+      "pricingUrl": "https://fal.ai/pricing",
+      "models": [
+        {
+          "id": "fal-ai/flux-2-pro",
+          "name": "FLUX.2 [pro]",
+          "capability": "image",
+          "io": { "inputs": ["text", "image"], "outputs": ["image"] },
+          "spec": {
+            "ratios": ["16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3"],
+            "refs": 4,
+            "sizes": ["1k", "2k"]
+          },
+          "limits": { "maxRefs": 4, "maxChars": 2000 },
+          "features": { "referenceImages": 4 },
+          "cost": { "kind": "metered" },
+          "privacy": "cloud",
+          "quality": "premium",
+          "latency": "fast"
+        },
+        {
+          "id": "fal-ai/seedance-2.0",
+          "name": "Seedance 2.0",
+          "capability": "video",
+          "io": { "inputs": ["text", "image", "video", "audio"], "outputs": ["video"] },
+          "spec": {
+            "ratios": ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
+            "seconds": [3, 12],
+            "frames": true,
+            "refs": 4,
+            "clip": true,
+            "needs": "audio",
+            "sizes": ["480p", "720p", "1080p"]
+          },
+          "limits": { "maxSeconds": 12, "maxRefs": 4, "maxChars": 4000 },
+          "features": { "referenceImages": 4, "referenceVideos": true, "firstFrame": "optional", "lastFrame": true, "audioInput": true },
+          "cost": { "kind": "metered" },
+          "privacy": "cloud",
+          "quality": "premium",
+          "latency": "slow"
+        }
+      ]
+    },
+    {
+      "id": "media-json",
+      "name": "Custom media gateway",
+      "api": "media-json",
+      "baseURL": "https://media-gateway.example/v1",
+      "apiKeyEnv": "MEDIA_GATEWAY_API_KEY",
+      "keysUrl": "https://media-gateway.example/keys",
+      "billingUrl": "https://media-gateway.example/billing",
+      "models": [
+        {
+          "id": "image-v1",
+          "name": "Gateway Image v1",
+          "capability": "image",
+          "io": { "inputs": ["text"], "outputs": ["image"] },
+          "limits": { "maxChars": 2000, "maxRefs": 0 },
+          "cost": { "kind": "unknown" },
+          "privacy": "unknown",
+          "status": "unknown"
+        },
+        {
+          "id": "tts-v1",
+          "name": "Gateway Voice v1",
+          "capability": "tts",
+          "io": { "inputs": ["text"], "outputs": ["audio"] },
+          "limits": { "maxChars": 2000 },
+          "cost": { "kind": "unknown" },
+          "privacy": "unknown",
+          "status": "unknown"
+        },
+        {
+          "id": "asr-v1",
+          "name": "Gateway Transcript v1",
+          "capability": "asr",
+          "io": { "inputs": ["audio", "video"], "outputs": ["timed-words", "text"] },
+          "limits": { "maxBytes": 26214400 },
+          "features": { "timedWords": true },
+          "cost": { "kind": "unknown" },
+          "privacy": "unknown",
+          "status": "unknown"
+        }
+      ]
+    },
+    {
+      "id": "local",
+      "name": "Local services",
+      "api": "local",
+      "baseURL": "http://127.0.0.1:8765",
+      "models": [
+        {
+          "id": "whisper-small",
+          "name": "Whisper Small",
+          "capability": "asr",
+          "io": { "inputs": ["audio", "video"], "outputs": ["timed-words", "text"] },
+          "limits": { "maxBytes": 1073741824, "languages": ["en", "zh"] },
+          "features": { "timedWords": true },
+          "cost": { "kind": "free" },
+          "privacy": "local",
+          "quality": "draft",
+          "latency": "normal"
+        },
+        {
+          "id": "birefnet-lite",
+          "name": "BiRefNet Lite",
+          "capability": "cutout",
+          "io": { "inputs": ["image"], "outputs": ["image"] },
+          "limits": { "maxBytes": 33554432 },
+          "cost": { "kind": "free" },
+          "privacy": "local",
+          "quality": "draft",
+          "latency": "fast"
+        },
+        {
+          "id": "local-sdxl",
+          "name": "Local SDXL",
+          "capability": "image",
+          "io": { "inputs": ["text"], "outputs": ["image"] },
+          "spec": { "ratios": ["1:1", "16:9", "9:16"], "sizes": ["1k"], "seconds": null },
+          "limits": { "maxChars": 1000 },
+          "cost": { "kind": "free" },
+          "privacy": "local",
+          "quality": "draft",
+          "latency": "slow"
+        }
+      ]
+    }
+  ],
+  "routes": {
+    "image": [
+      { "provider": "openai-media", "model": "gpt-image-2.6-flare" },
+      { "provider": "fal-queue", "model": "fal-ai/flux-2-pro" }
+    ],
+    "video": [{ "provider": "fal-queue", "model": "fal-ai/seedance-2.0" }],
+    "tts": [{ "provider": "openai-media", "model": "gpt-4o-mini-tts" }],
+    "asr": [
+      { "provider": "openai-media", "model": "whisper-1" },
+      { "provider": "local", "model": "whisper-small" }
+    ],
+    "cutout": [{ "provider": "local", "model": "birefnet-lite" }]
+  },
+  "fallback": {
+    "image": "manual",
+    "video": "manual",
+    "tts": "manual",
+    "asr": "retryable",
+    "cutout": "retryable"
+  }
+}

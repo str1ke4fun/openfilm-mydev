@@ -40,6 +40,7 @@ import { createHash } from 'node:crypto';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { lockedOverrides, versionsOffLock } from './locked-versions.mjs';
+import { releaseBundle } from './release-bundle.mjs';
 
 const require = createRequire(import.meta.url);
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -169,8 +170,12 @@ await builder.build({
     /* run by Electron as Node from outside the archive: the CLI the agents run, the agents' adapters */
     asarUnpack: ['node_modules/openfilm/**', 'node_modules/@agentclientprotocol/**', 'node_modules/playwright-core/**'],
     files: ['src/**/*', 'shell/dist/**/*', 'package.json', 'node_modules/**/*'],
-    /* ffmpeg and the headless browser (2b), as files of their own beside the archive: they run as programs */
-    extraResources: [{ from: runtime, to: 'runtime' }],
+    /* ffmpeg and the headless browser (2b), as files of their own beside the archive: they run as programs; and the
+       built-in provider catalog, replaceable without rebuilding app.asar (src/harness-catalog.mjs) */
+    extraResources: [
+      { from: runtime, to: 'runtime' },
+      { from: join(desktop, 'resources/providers.catalog.json'), to: 'catalog/providers.catalog.json' },
+    ],
     directories: { output: out, buildResources: join(desktop, 'build') },
     electronFuses: {
       runAsNode: true,
@@ -219,6 +224,33 @@ if (!unsigned && !win && FEED) {
   const name = basename(dmg);
   writeFileSync(feed, readFileSync(feed, 'utf8').replace(new RegExp(`(- url: ${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\n\\s+sha512: )\\S+(\\n\\s+size: )\\d+`), `$1${sha512}$2${bytes.length}`));
   if (!readFileSync(feed, 'utf8').includes(sha512)) throw new Error('the feed does not list the signed .dmg');
+}
+
+/* 5. the Windows delivery bundle: the installer, setup/, the release notes, release.json and SHA256SUMS.txt.
+   Git-ignored with the rest of .release/; nothing is uploaded. */
+if (win) {
+  const installers = readdirSync(out).filter((file) => /^OpenFilm.*-Setup-.*\.exe$/.test(file)).sort();
+  if (!installers.length) {
+    console.warn('No Windows installer was produced: no setup bundle was assembled.');
+  } else {
+    const repository = resolve(desktop, '..', '..');
+    const patchesDir = join(repository, 'patches');
+    const patches = existsSync(patchesDir) ? readdirSync(patchesDir).filter((file) => file.endsWith('.patch')).sort() : [];
+    let commit = null;
+    try { commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repository, encoding: 'utf8' }).trim(); } catch { /* not a checkout */ }
+    const bundled = releaseBundle({
+      outDir: join(work, 'bundle'),
+      installer: join(out, installers[0]),
+      setupDir: join(repository, 'setup'),
+      docsDir: join(repository, 'docs'),
+      version: pkg.version,
+      commit,
+      builtAt: new Date().toISOString(),
+      patches,
+    });
+    console.log(`bundle: ${bundled.dir}`);
+    for (const warning of bundled.warnings) console.warn(`bundle: ${warning}`);
+  }
 }
 console.log(`\n${readdirSync(out).filter((f) => /\.(dmg|zip|exe|yml)$/.test(f)).map((f) => join(out, f)).join('\n')}`);
 console.log(`feed: ${FEED ?? 'none (a build of this source: it never looks for updates)'}`);

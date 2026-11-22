@@ -76,6 +76,34 @@ contextBridge.exposeInMainWorld('openfilmNative', {
     allowMcp: (id, name, allowed) => ipcRenderer.invoke('desktop:agents:mcp-allow', { id, name, allowed: allowed === true }),
     onChange: on('desktop:agents'),
   },
+  /* a harness's providers (harness-ipc.mjs): DSH's effective config, the OpenFilm overlay, sealed keys.
+     No key value ever comes back: only keyStatus and last4. */
+  harness: {
+    read: (opts) => ipcRenderer.invoke('desktop:harness:read', opts ?? {}),
+    save: (opts) => ipcRenderer.invoke('desktop:harness:save', opts ?? {}),
+    probe: (opts) => ipcRenderer.invoke('desktop:harness:probe', opts ?? {}),
+    setKey: (opts) => ipcRenderer.invoke('desktop:harness:key', opts ?? {}),
+    sync: (opts) => ipcRenderer.invoke('desktop:harness:sync', opts ?? {}),
+    backup: () => ipcRenderer.invoke('desktop:harness:backup'),
+  },
+  /* readiness (setup-ipc.mjs): each harness's state, dismissals, the default agent */
+  setup: {
+    read: () => ipcRenderer.invoke('desktop:setup:read'),
+    check: () => ipcRenderer.invoke('desktop:setup:check'),
+    dismiss: (id) => ipcRenderer.invoke('desktop:setup:dismiss', { id }),
+    setDefaultAgent: (id) => ipcRenderer.invoke('desktop:setup:default-agent', { id }),
+  },
+  /* the model platform (model-platform-ipc.mjs): Claude Code, Codex and DSH in one list; keys stay in the app */
+  models: {
+    list: () => ipcRenderer.invoke('desktop:models:list'),
+    switch: (harness, id) => ipcRenderer.invoke('desktop:models:switch', { harness, id }),
+    useDsh: (profileId, providerId, model) => ipcRenderer.invoke('desktop:models:use-dsh', { profileId, providerId, model }),
+    save: (profile) => ipcRenderer.invoke('desktop:models:save', { profile }),
+    remove: (harness, id) => ipcRenderer.invoke('desktop:models:delete', { harness, id }),
+    setKey: (harness, id, key) => ipcRenderer.invoke('desktop:models:set-key', { harness, id, key }),
+    probe: (harness, id) => ipcRenderer.invoke('desktop:models:probe', { harness, id }),
+    import: (source, harness) => ipcRenderer.invoke('desktop:models:import', { source, harness }),
+  },
   /* the connectors: signed in here once for every agent (connectors.mjs) */
   connectors: {
     list: () => ipcRenderer.invoke('desktop:connectors:list'),

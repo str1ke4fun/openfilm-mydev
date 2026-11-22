@@ -10,9 +10,13 @@
  * ffmpeg, updates (preload.cjs). The window opens straight into the last project.
  */
 import { BaseWindow, Menu, Notification, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, safeStorage, screen, shell } from 'electron';
-import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { parse as parseYaml } from 'yaml';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { FLAVOR, IDENTITY, PRODUCT_NAME } from './flavor.mjs';
 import { folderDialogOptions, programDialogOptions } from './folder-dialog.mjs';
 import { childEnvironment, lastPathSource, loginShellEnvironment } from './environment.mjs';
@@ -34,6 +38,13 @@ import { createOpenFilmAgent } from './openfilm-agent.mjs';
 import { createAgentCatalogs } from './agent-catalogs.mjs';
 import { createAgentUpdates } from './agent-updates.mjs';
 import { AGENTS, checkAgentProgram, closeEverySession, diagnoseAgent, forgetAgentStatus, listAgents, localAgent, openAgentInstaller, openAgentUpdate, openAgentSignIn, setChosenPaths, signOutAgent } from './agents.mjs';
+import { detectAgentInstallation } from './agent-installation.mjs';
+import { catalogFile, loadCatalog } from './harness-catalog.mjs';
+import { createHarnessRuntime, registerHarnessIpc } from './harness-ipc.mjs';
+import { harnessKeys } from './harness-keys.mjs';
+import { createModelPlatform } from './model-platform.mjs';
+import { registerModelPlatformIpc } from './model-platform-ipc.mjs';
+import { createSetup, registerSetupIpc } from './setup-ipc.mjs';
 import { agentUsage, forgetAgentUsage } from './agent-usage.mjs';
 import { installOpenfilmCommand } from './openfilm-command.mjs';
 import { startUpdates } from './updates.mjs';
@@ -51,6 +62,17 @@ const mac = process.platform === 'darwin';
 const windows = process.platform === 'win32';
 /** Windows' window buttons over the top bar: the board's color, and the text's */
 const overlayColours = (t) => ({ color: t === 'dark' ? '#111114' : '#e9e9eb', symbolColor: t === 'dark' ? '#ebebed' : '#161619', height: 32 });
+
+/** DSH's own credential refs (names only: the values never leave its file). */
+function dshCredentialRefs() {
+  try {
+    const doc = parseYaml(readFileSync(join(homedir(), '.dsh', '.credentials.yaml'), 'utf8'));
+    const refs = doc?.refs;
+    if (Array.isArray(refs)) return new Set(refs.filter((name) => typeof name === 'string'));
+    if (refs && typeof refs === 'object') return new Set(Object.keys(refs));
+    return new Set();
+  } catch { return new Set(); }
+}
 
 /* HTML-in-Canvas in Studio's viewer, as in the renderer (the `openfilm` package's src/host.mjs) */
 app.commandLine.appendSwitch('enable-blink-features', 'CanvasDrawElement');
@@ -808,9 +830,90 @@ async function start() {
     },
   });
   app.on('will-quit', () => { void connectors.close(); });
+  /* the harnesses' providers: DSH's effective config read with `--dump-config`, an OpenFilm overlay written for
+     `--patch`, and the keys sealed with the system's keychain. The catalog is read beside the app when installed (it
+     can be replaced without rebuilding app.asar) and from the sources in development. */
+  const runFile = promisify(execFile);
+  let providerCatalog = null;
+  try {
+    providerCatalog = loadCatalog(catalogFile({
+      resourcesPath: app.isPackaged ? process.resourcesPath : null,
+      devPath: here('../resources/providers.catalog.json'),
+    }));
+  } catch (e) {
+    log(`provider catalog: ${e instanceof Error ? e.message : String(e)}\n`);
+  }
+  const harnessKeyStore = harnessKeys({ file: join(DATA, 'harness-keys.json'), seal, unseal });
+  const harness = createHarnessRuntime({
+    dataDir: DATA,
+    keys: harnessKeyStore,
+    catalog: providerCatalog,
+    /* DSH's own credential refs, names only: the app never reads or logs a value */
+    dshRefs: dshCredentialRefs(),
+    detect: async () => {
+      const found = detectAgentInstallation('deepseek');
+      return { installed: found.installed, cli: found.cli, source: found.source ?? null };
+    },
+    dump: async ({ cli, profile }) => {
+      const { stdout } = await runFile(cli?.path ?? 'dsh', ['--profile', profile, '--dump-config'],
+        { timeout: 10_000, windowsHide: true, maxBuffer: 8 * 1024 * 1024, shell: windows });
+      return stdout;
+    },
+    log: (line) => log(`${line}\n`),
+    /* a running session still has the old overlay: it is closed, and the next one starts with the saved one. The
+       shared catalog is what the model menu offers, so it is refreshed too: a saved overlay can add or retire
+       providers, and a menu that keeps the old ones hands the agent a model it no longer offers */
+    onSaved: () => {
+      localAgents?.closeAgent?.('deepseek');
+      agentCatalogs?.refresh('deepseek', { fresh: true });
+    },
+  });
+  registerHarnessIpc(ipcMain, { harness, trusted: fromPage });
+  /* one platform over Claude Code, Codex and DSH: their current configs, the providers CC-switch already has, keys
+     sealed by this app, and a switch that writes the harness's own file with a backup */
+  const modelPlatform = createModelPlatform({
+    dataDir: DATA,
+    home: homedir(),
+    seal: (key) => seal(key).toString('base64'),
+    unseal: (value) => { try { return unseal(Buffer.from(value, 'base64')); } catch { return null; } },
+    harnessKeys: harnessKeyStore,
+    dshRefs: dshCredentialRefs,
+    overlayPath: join(DATA, 'harness', 'dsh-acp.patch.yml'),
+    applyDsh: async (profile) => harness.save({
+      providers: (profile.providers ?? []).map((provider) => ({
+        id: provider.id, displayName: provider.name, api: provider.api, baseURL: provider.baseURL,
+        apiKeyEnv: provider.apiKeyEnv, models: (provider.models ?? []).map((id) => ({ id })),
+      })),
+      defaultModel: profile.defaultModel,
+      acpModel: profile.acpModel ?? profile.defaultModel,
+    }),
+  });
+  registerModelPlatformIpc(ipcMain, { models: modelPlatform, trusted: fromPage });
+  /* the first-run panel: each agent's own state, independent of the others; dismissals and the default agent are kept
+     in readiness.json, so they survive a restart (unlike the chat's in-memory lastAgent) */
+  const setup = createSetup({
+    dataDir: DATA,
+    harnesses: ['deepseek', 'claude', 'codex'].map((id) => ({ id, label: AGENTS[id]?.label ?? id })),
+    detect: async (id) => {
+      const found = detectAgentInstallation(id);
+      if (!found.installed) return { found: false };
+      if (id !== 'deepseek') return { found: true, cli: found.cli, evidencePath: found.cli?.path ?? null };
+      const read = await harness.read();
+      if (!read.ok) {
+        return { found: true, versionOk: read.code !== 'no-harness', profileMissing: read.code === 'parse-failed' || read.code === 'dump-failed',
+          error: read.error, evidencePath: read.evidencePath ?? found.cli?.path ?? null };
+      }
+      const profile = read.profile;
+      return { found: true, versionOk: true, signedIn: true, profile, providers: profile.providers,
+        keySources: Object.fromEntries(profile.providers.map((provider) => [provider.id, provider.keyStatus])),
+        defaultModel: profile.defaultModel, evidencePath: profile.path };
+    },
+  });
+  registerSetupIpc(ipcMain, { setup, trusted: fromPage });
   localAgents = registerLocalAgentIpc(ipcMain, {
     trusted: fromPage,
     log,
+    launchHarness: (id) => harness.launch(id),
     /* Studio refuses to delete a project an agent is working in */
     onWorking: tellWorking,
     /* a tab says when its agent waits for the person's answer */

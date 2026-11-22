@@ -46,9 +46,18 @@ import { keptServices } from './custom-services.mjs';
 /**
  * `off`: the providers disconnected while the environment has a key for them (that key is not used). `custom`: the
  * person's own services. `libraryOff`: the library is searched by its words alone, not by meaning at OpenFilm's
- * service (src/library-semantic.mjs).
+ * service (src/library-semantic.mjs). `version`: 2, the flat-provider settings (media-provider-contract §6.2); the v1
+ * fields stay readable and writable, so an older OpenFilm can still use the file.
  * @typedef {{ keys: Record<string, string>, use: Record<string, string>, model: Record<string, string>, off: string[],
- *   custom: import('./custom-services.mjs').CustomService[], accounts: Record<string, string>, libraryOff: boolean }} ProviderSettings
+ *   custom: import('./custom-services.mjs').CustomService[], accounts: Record<string, string>, libraryOff: boolean,
+ *   version: 2, providers: Record<string, Record<string, unknown>>, routes: Record<string, RouteEntry[]>,
+ *   fallback: Record<string, 'manual' | 'retryable' | 'always'> }} ProviderSettings
+ */
+
+/**
+ * One candidate in a route: the provider and model to try. `enabled: false` keeps it in the plan as skipped, so the
+ * page can explain why it was not tried; `when` narrows when it applies. Other fields are kept as they are.
+ * @typedef {{ provider: string, model?: string, enabled?: boolean, when?: Record<string, unknown> }} RouteEntry
  */
 
 /** Where the keys and choices are kept: ~/.openfilm/providers.json. */
@@ -59,6 +68,69 @@ const ALSO = /** @type {Record<string, string[]>} */ ({ GEMINI_API_KEY: ['GOOGLE
 
 const plain = (/** @type {unknown} */ v) => v && typeof v === 'object' && !Array.isArray(v) ? /** @type {Record<string, unknown>} */ (v) : {};
 const strings = (/** @type {unknown} */ v) => /** @type {Record<string, string>} */ (Object.fromEntries(Object.entries(plain(v)).filter(([, s]) => typeof s === 'string')));
+
+/** A route list as it is kept: only candidates naming a provider; what a candidate carries besides is kept. */
+const routeList = (/** @type {unknown} */ value) => (Array.isArray(value) ? value : [])
+  .map(plain)
+  .filter((entry) => typeof entry.provider === 'string' && entry.provider.trim() !== '')
+  .map((entry) => ({
+    ...entry,
+    provider: String(entry.provider),
+    ...(typeof entry.model === 'string' && entry.model.trim() ? { model: entry.model } : {}),
+  }));
+
+/**
+ * The routes a settings object names, by capability, with empty lists left out. Unknown fields on a candidate stay.
+ * @param {unknown} value @returns {Record<string, RouteEntry[]>}
+ */
+export function normalizeRoutes(value) {
+  const routes = /** @type {Record<string, RouteEntry[]>} */ ({});
+  for (const [capability, entries] of Object.entries(plain(value))) {
+    const list = routeList(entries);
+    if (list.length) routes[capability] = /** @type {RouteEntry[]} */ (list);
+  }
+  return routes;
+}
+
+/**
+ * A settings object as this version reads it: a v1 file's `use`/`model` become one candidate per capability (never
+ * adding a backup), `auto` (a choice that means none) is left out, and a `version: 2` file keeps its routes as they
+ * are, including a deliberately empty route. Unknown top-level fields are not part of the result; `changeSettings`
+ * keeps them in the file.
+ * @param {unknown} raw @returns {{ use: Record<string, string>, model: Record<string, string>,
+ *   routes: Record<string, RouteEntry[]>, providers: Record<string, Record<string, unknown>>,
+ *   fallback: Record<string, 'manual' | 'retryable' | 'always'>, version: 2, migrated: boolean }}
+ */
+export function migrateSettings(raw) {
+  const source = plain(raw);
+  const use = /** @type {Record<string, string>} */ ({});
+  for (const [verb, id] of Object.entries(strings(source.use))) if (id !== 'auto') use[verb] = id;
+  const model = strings(source.model);
+  const routes = normalizeRoutes(source.routes);
+  const version = source.version === 2 ? 2 : null;
+  /* a v1 file has no routes to trust: its use/model is the whole choice, so it becomes one candidate each. A v2 file
+     with no routes chooses none, which is not the same thing. */
+  if (version !== 2 && Object.keys(routes).length === 0) {
+    for (const [verb, provider] of Object.entries(use)) {
+      routes[verb] = [{ provider, ...(model[verb] ? { model: model[verb] } : {}) }];
+    }
+  }
+  return { use, model, routes, providers: /** @type {Record<string, Record<string, unknown>>} */ (plain(source.providers)), fallback: /** @type {Record<string, 'manual' | 'retryable' | 'always'>} */ (strings(source.fallback)), version: 2, migrated: version !== 2 };
+}
+
+/** What a route's first candidate writes into the v1 fields, so an older OpenFilm reads the same choice.
+ * @param {Record<string, RouteEntry[]>} routes */
+function legacyOf(routes) {
+  const use = /** @type {Record<string, string>} */ ({});
+  const model = /** @type {Record<string, string>} */ ({});
+  for (const [capability, entries] of Object.entries(routes)) {
+    const first = entries[0];
+    if (!first) continue;
+    use[capability] = first.provider;
+    if (first.model) model[capability] = first.model;
+  }
+  return { use, model };
+}
 
 /**
  * Seals and opens keys (see the top): `unseal` gives null for what it cannot open. `bound` is where the key goes
@@ -115,8 +187,7 @@ export async function readSettings(file = providersFile(), { strict = false } = 
     /* someone loosened it: keys are this user's alone (Windows has no such bits: it always looks loosened) */
     if (process.platform !== 'win32' && info.mode & 0o077) await chmod(file, 0o600).catch(() => {});
     const raw = plain(JSON.parse(await readFile(file, 'utf8')));
-    /* 'auto' was a choice once: it means none now */
-    const use = Object.fromEntries(Object.entries(strings(raw.use)).filter(([, id]) => id !== 'auto'));
+    const migrated = migrateSettings(raw);
     const off = Array.isArray(raw.off) ? raw.off.filter((id) => typeof id === 'string') : [];
     const keys = strings(raw.keys);
     const custom = keptServices(raw.custom);
@@ -133,12 +204,13 @@ export async function readSettings(file = providersFile(), { strict = false } = 
         if (key) s.key = key;
       }
     }
-    return /** @type {ProviderSettings} */ ({ keys, use, model: strings(raw.model), off, custom, accounts: strings(raw.accounts), libraryOff: raw.libraryOff === true });
+    return /** @type {ProviderSettings} */ ({ keys, use: migrated.use, model: migrated.model, routes: migrated.routes,
+      providers: migrated.providers, fallback: migrated.fallback, version: 2, off, custom, accounts: strings(raw.accounts), libraryOff: raw.libraryOff === true });
   } catch (e) {
     /* none yet, or not JSON, reads as none; a file that is there but cannot be read is not "none" */
     const code = /** @type {NodeJS.ErrnoException} */ (e).code;
     if (strict && code && code !== 'ENOENT') throw e;
-    return /** @type {ProviderSettings} */ ({ keys: {}, use: {}, model: {}, off: [], custom: [], accounts: {}, libraryOff: false });
+    return /** @type {ProviderSettings} */ ({ keys: {}, use: {}, model: {}, routes: {}, providers: {}, fallback: {}, version: 2, off: [], custom: [], accounts: {}, libraryOff: false });
   }
 }
 
@@ -147,18 +219,32 @@ export async function readSettings(file = providersFile(), { strict = false } = 
  * `settings` is gone: disconnected, or one this sealer cannot open), else as they are.
  * @param {ProviderSettings} settings
  */
-function asKept(settings) {
-  if (!sealer) return settings;
+/**
+ * The settings as the file keeps them. `useRoutes`: the routes were changed by this edit, so the v1 fields say the
+ * first candidate of each route (and nothing else). When they were not, a v1 `use` edit is kept as it is (disconnecting
+ * a provider moves the old choice without inventing a route).
+ * @param {ProviderSettings} settings @param {{ useRoutes?: boolean }} [options]
+ */
+function asKept(settings, { useRoutes = false } = {}) {
+  const routes = normalizeRoutes(settings.routes);
+  const legacy = legacyOf(routes);
+  const next = /** @type {ProviderSettings} */ ({
+    ...settings,
+    use: useRoutes ? legacy.use : settings.use,
+    model: useRoutes ? legacy.model : settings.model,
+    routes, providers: settings.providers ?? {}, fallback: settings.fallback ?? {}, version: 2,
+  });
+  if (!sealer) return next;
   const keys = /** @type {Record<string, string>} */ ({}), sealedKeys = /** @type {Record<string, string>} */ ({}), sealedCustom = /** @type {Record<string, string>} */ ({});
-  for (const [id, key] of Object.entries(settings.keys)) {
+  for (const [id, key] of Object.entries(next.keys)) {
     if (key) sealedKeys[id] = sealer.seal(key, sealedFor.provider(id));
     else keys[id] = key;
   }
-  const custom = settings.custom.map(({ key, ...s }) => {
+  const custom = next.custom.map(({ key, ...s }) => {
     if (key) sealedCustom[s.id] = /** @type {Sealer} */ (sealer).seal(key, sealedFor.custom(s));
     return s;
   });
-  return { ...settings, keys, custom, sealed: { keys: sealedKeys, custom: sealedCustom } };
+  return { ...next, keys, custom, sealed: { keys: sealedKeys, custom: sealedCustom } };
 }
 
 /** Seal the keys the file keeps plain, when Studio has the sealer (the app's Studio, as it starts). */
@@ -192,12 +278,17 @@ let changing = Promise.resolve();
 export function changeSettings(/** @type {(s: ProviderSettings) => void} */ edit, file = providersFile()) {
   const next = changing.catch(() => {}).then(async () => {
     const settings = await readSettings(file);
+    const routesBefore = JSON.stringify(settings.routes);
+    const useBefore = JSON.stringify([settings.use, settings.model]);
     edit(settings);
+    /* a route-only edit says the choice: the v1 fields follow its first candidate. An edit that changed the choice
+       itself (a disconnect, a fill) is kept, even when it also added a candidate for a kind that had none. */
+    const useRoutes = JSON.stringify(settings.routes) !== routesBefore && JSON.stringify([settings.use, settings.model]) === useBefore;
     /* what another OpenFilm keeps here, unknown to this one, stays */
     const kept = plain(await readFile(file, 'utf8').then(JSON.parse, () => null));
     await mkdir(dirname(file), { recursive: true, mode: 0o700 });
     const tmp = `${file}.${randomBytes(6).toString('hex')}.tmp`;
-    await writeFile(tmp, `${JSON.stringify({ ...kept, ...asKept(settings) }, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+    await writeFile(tmp, `${JSON.stringify({ ...kept, ...asKept(settings, { useRoutes }) }, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
     await replaceFile(tmp, file);
     return settings;
   });

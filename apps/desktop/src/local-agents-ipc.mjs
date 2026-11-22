@@ -161,10 +161,13 @@ export function agentProblem(entry, step, e, turnId = null) {
  * in (agent-skills.mjs).
  * @param {{ trusted: (event: any) => boolean, binDir?: string | null, fallbackDir?: string | null, env?: Record<string, string>,
  *           harness?: (id: string) => Promise<any>, onWorking?: (folders: string[]) => void, onAsking?: (folders: string[]) => void, onTurn?: (turn: { kind: 'done' | 'failed' | 'asking', agent: string, cwd: string, meta: any, error?: string }) => void, onConnectionResult?: (id: string, error: unknown | null) => void, logDir?: () => string | null,
- *           skills?: { dataDir: string, mine: string } | null, isAgentUpdating?: (id: string) => boolean }} opts
+ *           skills?: { dataDir: string, mine: string } | null, isAgentUpdating?: (id: string) => boolean,
+ *           launchHarness?: (id: string) => Promise<{ args?: string[], env?: Record<string, string> } | null> }} opts
  */
-export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbackDir = null, env = {}, harness = async () => null, log = () => {}, onWorking = () => {}, onAsking = () => {}, onTurn = (_turn) => {}, onConnectionResult = (_agent, _error) => {}, logDir = () => null, skills = null, isAgentUpdating = () => false }) {
+export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbackDir = null, env = {}, harness = async () => null, log = () => {}, onWorking = () => {}, onAsking = () => {}, onTurn = (_turn) => {}, onConnectionResult = (_agent, _error) => {}, logDir = () => null, skills = null, isAgentUpdating = () => false, launchHarness = async () => null }) {
   const harnessFor = async (agent) => (HARNESS_AGENTS.includes(agent) ? harness(agent) : undefined);
+  /** The DSH overlay and key environment for a session, when OpenFilm has one; nothing when it has no harness config. */
+  const launchFor = async (agent) => { try { return (await launchHarness(agent)) ?? null; } catch { return null; } };
   const skillRecord = skills ? skillStore(skills.dataDir) : null;
   /* what went wrong, kept in Studio's home with Studio's own problems (openfilm's problems.mjs), for its report */
   const problems = env.OPENFILM_HOME ? problemsFile(env.OPENFILM_HOME) : undefined;
@@ -242,7 +245,9 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
     let session;
     try {
       let options = null;
+      const launch = await launchFor(agent);
       session = new AgentSession({ agent, cwd: probeFolder(), binDir, fallbackDir, env, harness: await harnessFor(agent), forget: true,
+        args: launch?.args, extraEnv: launch?.env,
         onUpdate: (update) => { if (update?.sessionUpdate === 'config_option_update') options = update.configOptions ?? null; } });
       let info = await session.start();
       if (options) info = { ...info, configOptions: options };
@@ -281,12 +286,15 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
     const pending = new Map();
     const entry = { sender: event.sender, pending, session: null, agent, cwd, turn: null, lastUsed: Date.now() };
     try {
+      const launch = await launchFor(agent);
       entry.session = new AgentSession({
         agent,
         cwd,
         resume,
         binDir,
         fallbackDir,
+        args: launch?.args,
+        extraEnv: launch?.env,
         /* its name to Studio, by the chat's conversation: the `openfilm` commands it runs say so, and Studio tells it
            once what the person changed while it worked (openfilm's studio/client.mjs agentName) */
         env: { ...env, OPENFILM_AGENT: `app:${typeof meta?.sessionId === 'string' && meta.sessionId ? meta.sessionId : key}` },
@@ -499,11 +507,17 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
   idle.unref?.();
 
   return {
-    /** Quiet sessions for the shared background catalog; never reused by a conversation. */
-    openProbeSession: async (agent, onOptions) => new AgentSession({
-      agent, cwd: probeFolder(), binDir, fallbackDir, env, harness: await harnessFor(agent), forget: true,
-      onUpdate: (update) => { if (update?.sessionUpdate === 'config_option_update') onOptions(update.configOptions); },
-    }),
+    /** Quiet sessions for the shared background catalog; never reused by a conversation. The probe is started as a
+        real session is (`launchHarness`: DSH's `--patch` overlay and its providers' key variables): the models it
+        reports are the ones the menu offers, and a probe of the plain profile would offer models no session has. */
+    openProbeSession: async (agent, onOptions) => {
+      const launch = await launchFor(agent);
+      return new AgentSession({
+        agent, cwd: probeFolder(), binDir, fallbackDir, env, harness: await harnessFor(agent), forget: true,
+        args: launch?.args, extraEnv: launch?.env,
+        onUpdate: (update) => { if (update?.sessionUpdate === 'config_option_update') onOptions(update.configOptions); },
+      });
+    },
     isBusy: () => activePrompts > 0,
     working,
     /** the agent the chat last started a conversation with, or null */

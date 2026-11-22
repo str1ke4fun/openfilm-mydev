@@ -55,13 +55,59 @@ const USE_VERBS = /** @type {Verb[]} */ (['tts', 'music', 'sfx', 'asr', 'cutout'
 
 export const listProviders = () => OWN;
 
+/** The catalog that ships with Studio, read once (a missing or broken one leaves the built-in providers working). */
+/** @type {any} */
+let shippedCatalog;
+/** @returns {Promise<import('./media/catalog.mjs').Catalog>} */
+const mediaCatalog = async () => {
+  if (!shippedCatalog) {
+    const { loadCatalog } = await import('./media/catalog.mjs');
+    shippedCatalog = await loadCatalog().catch(() => /** @type {any} */ ({ version: 2, providers: [], routes: {}, fallback: {} }));
+  }
+  return shippedCatalog;
+};
+
 /**
- * The providers brought up to date: the ones the person added read again, and the models of those whose service says
- * what it offers (`refresh`).
+ * The person's flat providers (media-provider-contract §4.2): each becomes a `Provider` `get.mjs` can use, through
+ * the adapter its `api` names. One whose api has no adapter is kept visible, so the reason is `unsupported-api` and not
+ * a silent absence. A flat provider whose id is a built-in provider's is left to the built-in module (its key and id
+ * are the same); the catalog still describes its models for routing.
+ * @param {import('../keys.mjs').ProviderSettings} settings
+ * @param {any[]} taken
+ * @param {{ includeBuiltInIds?: boolean }} [options] `includeBuiltInIds`: a configured override of a built-in id too
+ */
+async function flatProviders(settings, taken, { includeBuiltInIds = false } = {}) {
+  const configured = Object.keys(settings.providers ?? {});
+  if (!configured.length) return [];
+  const catalog = await mediaCatalog();
+  const { createRegistry } = await import('./media/registry.mjs');
+  const registry = createRegistry({ settings, catalog });
+  return configured
+    .filter((id) => (includeBuiltInIds || !BUILT_IN.some((p) => p.id === id)) && !taken.some((/** @type {{ id?: string }} */ p) => p.id === id))
+    .map((id) => {
+      try {
+        return registry.runtime(id);
+      } catch {
+        const flat = registry.provider(id);
+        if (!flat) return null;
+        return {
+          id: flat.id, name: flat.name ?? flat.id, env: flat.apiKeyEnv ?? '', keysUrl: flat.keysUrl ?? '', billingUrl: flat.billingUrl ?? '',
+          verbs: [], models: {}, mediaProvider: flat, adapter: null, unsupportedApi: true,
+          run: async () => { throw Object.assign(new Error(`No media adapter for the "${flat.api}" api.`), { code: 'unsupported-api' }); },
+        };
+      }
+    })
+    .filter(Boolean);
+}
+/**
+ * The providers brought up to date: the ones the person added read again, their flat media providers added, and the
+ * models of those whose service says what it offers (`refresh`).
  */
 export async function freshProviders(/** @type {{ force?: boolean }} */ options = {}) {
+  const settings = await readSettings();
   const added = await addedProviders(new Set(BUILT_IN.map((p) => p.id)));
-  OWN.splice(BUILT_IN.length, OWN.length - BUILT_IN.length, ...added);
+  const flat = /** @type {any[]} */ (await flatProviders(settings, added));
+  OWN.splice(BUILT_IN.length, OWN.length - BUILT_IN.length, ...added, ...flat);
   await Promise.all(OWN.map((p) => p.refresh?.(options)));
   return OWN;
 }
@@ -72,9 +118,23 @@ export async function freshProviders(/** @type {{ force?: boolean }} */ options 
  * @param {string} id @param {Verb} verb @param {ProviderSettings} settings @param {boolean} strict
  */
 async function named(id, verb, settings, strict) {
-  const provider = OWN.find((p) => p.id === id);
+  /* a provider the person configured wins over a built-in module of the same id (its address, models and key) */
+  let provider = null;
+  if (settings.providers?.[id]) {
+    const flat = /** @type {any[]} */ (await flatProviders(settings, [], { includeBuiltInIds: true }));
+    provider = flat.find((p) => p.id === id) ?? null;
+  }
+  provider ??= OWN.find((p) => p.id === id) ?? null;
   const fail = (/** @type {string} */ why) => { if (strict) throw new Error(why); return null; };
   if (!provider) return fail(`There is no provider "${id}": use ${OWN.map((p) => p.id).join(', ')}.`);
+  if (/** @type {{ unsupportedApi?: boolean, mediaProvider?: { api?: string } }} */ (provider).unsupportedApi) {
+    return fail(`${provider.name} uses the "${/** @type {{ mediaProvider?: { api?: string } }} */ (provider).mediaProvider?.api}" protocol, which this OpenFilm has no adapter for (unsupported-api).`);
+  }
+  /* a flat provider's address is checked when the registry is built: http off this computer, credentials, file: */
+  const media = /** @type {{ enabled?: boolean, invalidBaseURL?: string } | undefined} */ (/** @type {any} */ (provider).mediaProvider);
+  if (media?.enabled === false) {
+    return fail(`${provider.name} is turned off${media.invalidBaseURL ? `: ${media.invalidBaseURL}` : '.'}`);
+  }
   if (provider.ready && !provider.verbs.includes(verb)) {
     return fail(`No local model for ${verb} is installed and on: the person installs one in Studio (the OpenFilm logo at the top left opens Settings → Services → Local services).`);
   }
@@ -95,10 +155,128 @@ async function named(id, verb, settings, strict) {
 function fill(s) {
   const connected = OWN.filter((p) => providerKey(p, s)).sort((a, b) => a.name.localeCompare(b.name));
   for (const verb of USE_VERBS) {
-    if (s.use[verb]) continue;
+    if (s.use[verb]) {
+      /* a v1 choice gets its v2 candidate; a route already there (even one whose provider went) is not rewritten */
+      if (!s.routes[verb]?.length) s.routes[verb] = [{ provider: s.use[verb], ...(s.model[verb] ? { model: s.model[verb] } : {}) }];
+      continue;
+    }
     const next = connected.find((p) => /** @type {readonly string[]} */ (p.verbs).includes(verb));
-    if (next) s.use[verb] = next.id;
+    if (!next) continue;
+    s.use[verb] = next.id;
+    /* the kind had no route at all: it gets this one; a route whose provider went stays, to be explained */
+    if (!s.routes[verb]?.length) s.routes[verb] = [{ provider: next.id }];
   }
+}
+
+/** The project's route overrides, when the project keeps any (`<project>/.film/settings.json`); never a key.
+ * @param {string | null | undefined} root @returns {Promise<Record<string, any[]>>} */
+async function projectRoutesFor(root) {
+  if (!root) return {};
+  try {
+    const [{ readFile }, { join }] = await Promise.all([import('node:fs/promises'), import('node:path')]);
+    const raw = JSON.parse(await readFile(join(root, '.film', 'settings.json'), 'utf8'));
+    return raw && typeof raw.mediaRoutes === 'object' && raw.mediaRoutes ? raw.mediaRoutes : {};
+  } catch { return {}; }
+}
+
+/**
+ * The registry the resolver needs over both worlds: the built-in provider modules (their own `run`) and the person's
+ * flat providers (through an adapter). `key` answers a key or '' for nothing needed, null for missing.
+ * @param {import('../keys.mjs').ProviderSettings} settings
+ * @returns {Promise<any>}
+ */
+export async function routeRegistry(settings) {
+  const catalog = await mediaCatalog();
+  const [{ createRegistry }, { flatFromProviders, isBuiltIn }] = await Promise.all([
+    import('./media/registry.mjs'), import('./media/builtin.mjs'),
+  ]);
+  const flat = createRegistry({ settings, catalog });
+  const builtins = flatFromProviders(BUILT_IN).map((provider) => ({ ...provider, enabled: !(settings.off ?? []).includes(provider.id) }));
+  const configured = new Set(Object.keys(settings.providers ?? {}));
+  /* a catalog preset stays available (models list), but a built-in module wins an id collision unless the person
+     configured that id themselves: `local` must remain the running local service, not the catalog's example address */
+  const presets = flat.providers.filter((provider) => !configured.has(provider.id) && !BUILT_IN.some((p) => p.id === provider.id));
+  const overrides = flat.providers.filter((provider) => configured.has(provider.id));
+  const byId = new Map([...presets, ...builtins, ...overrides].map((provider) => [provider.id, provider]));
+  /** @param {string} id */
+  const existing = (id) => OWN.find((p) => p.id === id) ?? null;
+  return {
+    providers: [...byId.values()],
+    provider: (/** @type {string} */ id) => byId.get(id) ?? null,
+    model(/** @type {any} */ provider, /** @type {string} */ id) {
+      const found = typeof provider === 'string' ? byId.get(provider) : provider;
+      return found?.models?.find((/** @type {any} */ model) => model.id === id) ?? null;
+    },
+    key(/** @type {any} */ provider) {
+      const builtIn = isBuiltIn(provider) ? existing(provider.id) : null;
+      if (builtIn) {
+        const found = providerKey(builtIn, settings);
+        return found ? found.key : null;
+      }
+      if (provider.enabled === false) return null;
+      const kept = settings.keys?.[provider.id];
+      if (typeof kept === 'string' && kept) return kept;
+      if (!provider.apiKeyEnv) return '';
+      const fromEnv = process.env[provider.apiKeyEnv];
+      return typeof fromEnv === 'string' && fromEnv ? fromEnv : null;
+    },
+    unsupported: (/** @type {any} */ provider) => (isBuiltIn(provider) ? false : flat.adapterFor(provider) === null),
+    runtime(/** @type {string} */ id) {
+      /* a configured override is the connection to use, even when its id is also a built-in provider's */
+      if (Object.hasOwn(settings.providers ?? {}, id)) return flat.runtime(id);
+      const builtIn = existing(id);
+      return builtIn ?? flat.runtime(id);
+    },
+    adapterFor: flat.adapterFor,
+  };
+}
+
+/**
+ * The plan for one request, as `get` and `openfilm models explain` both need it: the project's routes, the person's
+ * global routes and a v1 fallback, with `--via/--model/--fallback` on top. Pure after the settings and project file
+ * are read; makes no request and reads no key value.
+ * @param {string} verb @param {Record<string, unknown>} args
+ * @param {{ settings: import('../keys.mjs').ProviderSettings, root?: string | null, via?: string, model?: string,
+ *   fallback?: 'manual' | 'retryable' | 'always', maxCost?: 'free' | 'metered', privacy?: 'local' | 'cloud' | 'either',
+ *   maxAttempts?: number }} options
+ * @returns {Promise<any>}
+ */
+export async function routePlanFor(verb, args, { settings, root = null, via, model, fallback, maxCost, privacy, maxAttempts } = /** @type {any} */ ({})) {
+  const [{ planRoute }, { requirementOf }] = await Promise.all([
+    import('./media/route.mjs'), import('./media/capabilities.mjs'),
+  ]);
+  const registry = await routeRegistry(settings);
+  const projectRoutes = await projectRoutesFor(root);
+  const planArgs = {
+    ...args,
+    ...(maxCost ? { 'max-cost': maxCost } : {}),
+    ...(privacy ? { privacy } : {}),
+  };
+  /* a candidate that names no model is the provider's first for this capability (a v1 use/model migration) */
+  const capability = requirementOf(verb, planArgs).capability;
+  /** @param {any[] | undefined} list */
+  const withFirstModel = (list) => (Array.isArray(list) ? list.map((entry) => ({
+    ...entry,
+    model: entry.model || registry.provider(entry.provider)?.models?.find((/** @type {any} */ model) => model.capability === capability)?.id || '',
+  })) : list);
+  const globalRoutes = withFirstModel(settings.routes?.[capability]);
+  const projectCapability = withFirstModel(projectRoutes[capability]);
+  /* `--model` without `--via` pins the model on the first provider of the route (contract §5.1): it never silently
+     moves the request to another provider. */
+  const pinned = via ?? (model ? (projectCapability?.[0]?.provider ?? globalRoutes?.[0]?.provider) : undefined);
+  const planned = planRoute({
+    verb,
+    args: planArgs,
+    settings: {
+      ...settings,
+      projectRoutes: { ...projectRoutes, [capability]: projectCapability },
+      routes: { ...settings.routes, [capability]: globalRoutes },
+      ...(maxAttempts ? { maxAttempts } : {}),
+    },
+    registry,
+    cli: { ...(pinned ? { via: pinned } : {}), ...(model ? { model } : {}), ...(fallback ? { fallback } : {}) },
+  });
+  return { ...planned, registry };
 }
 
 /** The saved choices. */
@@ -111,12 +289,12 @@ export const providerSettings = () => readSettings();
 export async function localModelsChanged() {
   await local.refresh?.();
   const settings = await readSettings();
-  const before = JSON.stringify(settings.use);
+  const before = JSON.stringify([settings.use, settings.routes]);
   const next = structuredClone(settings);
   if (!providerKey(local, next)) for (const [verb, id] of Object.entries(next.use)) if (id === local.id) delete next.use[verb];
   for (const [verb, id] of Object.entries(next.use)) if (id === local.id && !local.verbs.includes(/** @type {Verb} */ (verb))) delete next.use[verb];
   fill(next);
-  if (JSON.stringify(next.use) !== before) await changeSettings((s) => { s.use = next.use; });
+  if (JSON.stringify([next.use, next.routes]) !== before) await changeSettings((s) => { s.use = next.use; s.routes = next.routes; });
 }
 
 /**
@@ -324,6 +502,9 @@ export async function providersRoute(req, res, parts, { openBrowser }) {
     const named = model == null || model === '' ? null : models.find((m) => m.id === model);
     if (model != null && model !== '' && !named) throw new HttpError(400, `${id ?? 'no provider'} has no model ${String(model)} for ${kind}`);
     await changeSettings((s) => {
+      /* the route (v2) and the v1 fields say the same thing; a kind with no choice has no candidate */
+      if (id === null) delete s.routes[kind];
+      else s.routes[kind] = [{ provider: id, ...(named && named !== models[0] ? { model: named.id } : {}) }];
       if (id === null) delete s.use[kind]; else s.use[kind] = id;
       if (named && named !== models[0]) s.model[kind] = named.id; else delete s.model[kind];
     });

@@ -33,6 +33,10 @@ interface Native {
   chat: Record<string, (...args: never[]) => Promise<unknown>>;
   /* the composer's Skills button (src/skills-ipc.mjs) */
   skills: Record<string, (...args: never[]) => Promise<unknown>>;
+  /* a harness's providers and readiness (src/harness-ipc.mjs, src/setup-ipc.mjs); keys never come back */
+  harness: Record<string, (opts?: unknown) => Promise<unknown>>;
+  setup: Record<string, (opts?: unknown) => Promise<unknown>>;
+  models: Record<string, (opts?: unknown) => Promise<unknown>>;
   prefs: { get(): Promise<AppPrefs>; set(next: Partial<AppPrefs>): Promise<unknown>; onChange(listener: Listener<AppPrefs>): Stop };
   saveLayout(layout: { chatOpen: boolean; chatWidth: number }): void;
   setTheme(theme: Theme): void;
@@ -474,6 +478,9 @@ function commandFor(ref: StudioRef): StudioCommand {
   /* the chat's record of each project, in its .film/chat and .film/logs */
   chat: native.chat,
   skills: native.skills,
+  harness: native.harness,
+  setup: native.setup,
+  models: native.models,
   asks: { get: asks.get, onChange: asks.on, answer: (id: string, allow: boolean) => answerAsk(id, allow) },
   developer,
 };

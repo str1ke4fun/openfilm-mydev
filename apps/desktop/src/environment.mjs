@@ -21,6 +21,8 @@ import { isAbsolute, join } from 'node:path';
 /* what the system gives every program the person starts, a terminal included: SSH_AUTH_SOCK (their keys' agent, for git
    over ssh) comes from it, not from the shell's files */
 const OS_KEYS = ['HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'LANG', 'TZ', 'SSH_AUTH_SOCK'];
+/** The display a Linux/WSL desktop app draws on: the launcher keeps them, they are not for the agents. */
+const DISPLAY_KEYS = ['DISPLAY', 'WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR', 'XAUTHORITY', 'XDG_SESSION_TYPE', 'DBUS_SESSION_BUS_ADDRESS'];
 /** what a Windows program needs to find its system, its profile and its temporary folder */
 const WIN_KEYS = ['SystemRoot', 'SystemDrive', 'windir', 'ComSpec', 'PATHEXT', 'TEMP', 'TMP', 'USERPROFILE', 'USERNAME', 'USERDOMAIN',
   'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA', 'ProgramData', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432',
@@ -472,6 +474,7 @@ export const LAUNCHER_FLAGS = ['OPENFILM_DESKTOP_FLAVOR', 'OPENFILM_DEV_LANE', '
 export function launcherEnvironment(source, path) {
   const env = osEnvironment(source);
   for (const key of LAUNCHER_FLAGS) if (typeof source[key] === 'string') env[key] = source[key];
+  for (const key of DISPLAY_KEYS) if (typeof source[key] === 'string') env[key] = source[key];
   env.PATH = path || mergePath('', env.HOME ?? env.USERPROFILE);
   return env;
 }
