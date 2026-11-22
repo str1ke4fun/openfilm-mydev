@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AGENT_INSTALLERS, antigravityVersion, chosenProgram, claudeAppCli, claudeUpdate, codexAppCopies, claudeVersion, cmdTarget, codexVersion, consoleProgram, desktopApp, detectAgentInstallation, findExecutable, installCommand, laterVersion, notTheAgent, opencodeVersion, searchReport, windowsBinDirs } from './agent-installation.mjs';
+import { AGENT_INSTALLERS, antigravityVersion, chosenProgram, claudeAppCli, claudeUpdate, codexAppCopies, claudeVersion, cmdTarget, codexVersion, consoleProgram, desktopApp, detectAgentInstallation, dshNextShim, findExecutable, installCommand, laterVersion, notTheAgent, opencodeVersion, searchReport, windowsBinDirs } from './agent-installation.mjs';
 
 test("an npm .cmd shim (Windows) runs its package's script: that is what gets started", () => {
   const npm = mkdtempSync(join(tmpdir(), 'of-npm-'));
@@ -627,6 +627,24 @@ test('DeepSeek Harness in a custom Windows folder: automatic discovery and choos
   assert.equal(chosenProgram(gui, { names: ['dsh'], win: true }), shim);
   assert.equal(detectAgentInstallation('deepseek', { ...opts, chosen: gui }).source, 'chosen');
   assert.equal(notTheAgent('deepseek', shim, { chosen: gui, win: true }), null);
+});
+
+test('DSH NEXT keeps dsh inside its app archive: a shim of the app starts it, and choosing the app keeps that shim', () => {
+  const home = mkdtempSync(join(tmpdir(), 'of-dsh-next-'));
+  const root = join(home, 'AppData', 'Local', 'Programs', 'DSH NEXT');
+  put(join(root, 'DSH NEXT.exe'), peProgram(2));
+  put(join(root, 'resources', 'app.asar'));
+  const opts = { home, env: { PATH: '' }, pathDirs: [], applicationDirs: [], win: true,
+    windowsApps: [{ name: 'DSH NEXT 2.0.20-next', directories: [root] }] };
+  const found = detectAgentInstallation('deepseek', opts);
+  assert.equal(found.installed, true);
+  assert.equal(found.source, 'app');
+  assert.equal(found.cli, dshNextShim(home, { win: true, windowsApps: opts.windowsApps }));
+  const text = readFileSync(found.cli, 'utf8');
+  assert.match(text, /ELECTRON_RUN_AS_NODE=1/);
+  assert.match(text, /app\.asar/);
+  assert.equal(cmdTarget(found.cli), null, 'the shim itself is what starts it, not the window program it names');
+  assert.equal(chosenProgram(root, { names: ['dsh'], win: true, home }), found.cli);
 });
 
 test('the remaining Windows CLI installers are found outside PATH without counting desktop executables', () => {

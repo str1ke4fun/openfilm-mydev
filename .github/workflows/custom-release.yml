@@ -1,0 +1,177 @@
+name: custom-release
+
+# 定制客户端交付流水线。
+#
+# 规则：可交付的东西只有一种——从 tag 构建出来、带版本号、可安装的 release 包。
+# 本流水线产出 Windows NSIS 安装包（per-user，无需管理员），并附带 SHA-256。
+#
+# 触发：
+#   - push tag v<version>-custom.<n>
+#   - 手动触发，填入已存在的 tag
+#
+# 为什么跑在 macos-15：
+#   apps/desktop/scripts/release.mjs 通过 execFileSync 调用 `npm` / `pnpm`。
+#   Windows 上它们是 .cmd，execFileSync 不能直接启动（EINVAL），所以上游也在 macOS 上构建 Windows 包。
+#   如果以后改成 Windows runner，先给 release.mjs 加一个经 cmd.exe 启动的 runTool()，见设计文档 7.4。
+#
+# 需要：仓库 Settings → Actions 允许创建 release；私有仓库会消耗 macOS 分钟数。
+
+on:
+  push:
+    tags: ['v*-custom.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要构建的标签（v<version>-custom.<n>）'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: custom-release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # 上游仓库不跑；只在 fork / 定制仓库里跑
+    if: github.repository != 'openfilm/openfilm'
+    runs-on: macos-15
+    timeout-minutes: 120
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: 版本与 tag 一致
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          VERSION="${TAG#v}"
+          PACKAGE="$(node -p "require('./apps/desktop/package.json').version")"
+          if [ "$VERSION" != "$PACKAGE" ]; then
+            echo "::error::$TAG 与 apps/desktop/package.json ($PACKAGE) 不一致"
+            exit 1
+          fi
+          echo "building $TAG ($VERSION)"
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm --filter @openfilm/desktop test
+
+      - name: 构建 NSIS 安装包
+        working-directory: apps/desktop
+        run: node scripts/release.mjs --platform=win --arch=x64
+
+      - name: 产物名带版本号
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          VERSION="${TAG#v}"
+          OUT="apps/desktop/.release/win-x64/out"
+          shopt -s nullglob
+          for f in "$OUT"/*.exe; do
+            case "$f" in
+              *"$VERSION"*) ;;
+              *) mv "$f" "${f%.exe}-$VERSION.exe" ;;
+            esac
+          done
+          ls -l "$OUT"
+          # 注意：只关更新时这样改名是安全的；如果以后启用 latest.yml，要么保留原名，要么同步改 feed。
+
+      - name: 生成校验清单
+        run: |
+          OUT="apps/desktop/.release/win-x64/out"
+          ls -l "$OUT"
+          test -n "$(find "$OUT" -maxdepth 1 -name '*.exe' -print -quit)" || { echo "::error::没有生成安装包"; exit 1; }
+          ( cd "$OUT" && shasum -a 256 *.exe > SHA256SUMS.txt && cat SHA256SUMS.txt )
+
+      - name: 生成 release.json
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          VERSION="${TAG#v}"
+          OUT="apps/desktop/.release/win-x64/out"
+          SHA="$(awk '{print $1}' "$OUT/SHA256SUMS.txt" | head -1)"
+          COMMIT="$(git rev-parse HEAD)"
+          BUILT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          export OUT VERSION SHA COMMIT BUILT
+          node <<'NODE'
+          const fs = require('fs');
+          const path = require('path');
+          const out = process.env.OUT;
+          const patches = fs.readdirSync('patches').filter((f) => f.endsWith('.patch')).sort();
+          const catalogFile = 'apps/desktop/resources/providers.catalog.json';
+          const providerCatalog = fs.existsSync(catalogFile)
+            ? JSON.parse(fs.readFileSync(catalogFile, 'utf8')).version ?? null
+            : null;
+          const release = {
+            product: 'OpenFilm',
+            version: process.env.VERSION,
+            tag: 'v' + process.env.VERSION,
+            commit: process.env.COMMIT,
+            builtAt: process.env.BUILT,
+            platform: 'win32',
+            arch: 'x64',
+            installer: fs.readdirSync(out).find((f) => f.endsWith('.exe')) || null,
+            sha256: process.env.SHA || null,
+            patches,
+            providerCatalog,
+          };
+          fs.writeFileSync(path.join(out, 'release.json'), JSON.stringify(release, null, 2) + '\n');
+          NODE
+          cat "$OUT/release.json"
+
+      - name: 组装 release bundle
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          VERSION="${TAG#v}"
+          OUT="apps/desktop/.release/win-x64/out"
+          BUNDLE="OpenFilm-${VERSION}-win-x64"
+          rm -rf "dist/$BUNDLE" "dist/$BUNDLE.zip"
+          mkdir -p "dist/$BUNDLE/setup" "dist/$BUNDLE/docs"
+          cp "$OUT"/*.exe "dist/$BUNDLE/"
+          cp "$OUT/SHA256SUMS.txt" "$OUT/release.json" "dist/$BUNDLE/"
+          cp setup/README.md setup/preflight.ps1 "dist/$BUNDLE/setup/"
+          NOTES="docs/releases/${VERSION}.md"
+          if [ -f "$NOTES" ]; then cp "$NOTES" "dist/$BUNDLE/docs/release-notes.md"; else cp docs/releases/TEMPLATE.md "dist/$BUNDLE/docs/release-notes.md"; fi
+          ( cd dist && zip -r "$BUNDLE.zip" "$BUNDLE" >/dev/null )
+          ls -l dist
+          unzip -l "dist/$BUNDLE.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: setup-win-x64
+          if-no-files-found: error
+          retention-days: 30
+          path: |
+            apps/desktop/.release/win-x64/out/*.exe
+            apps/desktop/.release/win-x64/out/*.blockmap
+            apps/desktop/.release/win-x64/out/latest*.yml
+            apps/desktop/.release/win-x64/out/SHA256SUMS.txt
+            apps/desktop/.release/win-x64/out/release.json
+            dist/*.zip
+
+      - name: 建 draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          NOTES="docs/releases/${TAG#v}.md"
+          [ -f "$NOTES" ] || NOTES="docs/releases/TEMPLATE.md"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" apps/desktop/.release/win-x64/out/*.exe apps/desktop/.release/win-x64/out/SHA256SUMS.txt apps/desktop/.release/win-x64/out/release.json dist/*.zip --clobber
+          else
+            gh release create "$TAG" apps/desktop/.release/win-x64/out/*.exe apps/desktop/.release/win-x64/out/SHA256SUMS.txt apps/desktop/.release/win-x64/out/release.json dist/*.zip --draft --verify-tag --title "$TAG" --notes-file "$NOTES"
+          fi

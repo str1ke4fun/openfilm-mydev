@@ -6,8 +6,9 @@
  * Reads no Electron module, so `node --test` can use it.
  */
 import { execFileSync } from 'node:child_process';
-import { accessSync, closeSync, constants, lstatSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { createHash } from 'node:crypto';
+import { accessSync, closeSync, constants, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join } from 'node:path';
 
 import { AGENT_DEFINITIONS, OWN_AGENT_IDS } from './agent-definitions.mjs';
@@ -50,6 +51,45 @@ export const AGENT_PROGRAMS = Object.freeze({
 
 /* where DeepSeek Harness is inside DeepSeek Harness.app, its desktop app (macOS) */
 const DSH_IN_APP = 'Contents/Resources/runtime/cli/bin/dsh';
+
+/* DSH NEXT (a DeepSeek Harness desktop build) keeps the `dsh` CLI inside its own app archive, which only its Electron
+   can load as Node: `ELECTRON_RUN_AS_NODE=1 "DSH NEXT.exe" "?app.asar/node_modules/@deepseek-ai/dsh/lib/bin.js"`.
+   No shim is installed beside it, so one is written in a folder of the app's own (named for the archive's path): the
+   `.asar` in it keeps cmdTarget from taking the window program for the command, and agents.mjs starts it through
+   cmd.exe as it does any other shim. */
+const DSH_NEXT_SCRIPT = ['resources', 'app.asar', 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js'];
+const dshNextPattern = /^(?:DSH NEXT|DeepSeek Harness)(?:\s|$)/i;
+
+function dshNextShimAt(root, { win = windows } = {}) {
+  if (!win) return null;
+  const exe = join(root, 'DSH NEXT.exe');
+  const script = join(root, ...DSH_NEXT_SCRIPT);
+  const resources = join(root, 'resources');
+  /* the script lives inside the archive, which only DSH NEXT's own Electron can read: the archive is what is there.
+     Electron reads a path to an `.asar` as the archive's own root, so `stat` says it is not a file: the folder's
+     listing tells that the archive is there. */
+  const archiveThere = presentFile(join(resources, 'app.asar')) || listedIn(resources, 'app.asar');
+  if (!presentFile(exe) || !archiveThere) return null;
+  const dir = join(tmpdir(), 'openfilm-dsh-next', createHash('sha1').update(root.toLowerCase()).digest('hex').slice(0, 12));
+  const file = join(dir, 'dsh.cmd');
+  const text = `@echo off\r\nset "ELECTRON_RUN_AS_NODE=1"\r\n"${exe}" "${script}" %*\r\n`;
+  try {
+    mkdirSync(dir, { recursive: true });
+    if (!existsFile(file) || readFileSync(file, 'utf8') !== text) writeFileSync(file, text);
+    return file;
+  } catch { return null; }
+}
+
+/** The `dsh` command of a DSH NEXT (or DeepSeek Harness) installed on this computer, through a shim of the app's. */
+export function dshNextShim(home = homedir(), { win = windows, windowsApps } = {}) {
+  if (!win) return null;
+  const roots = unique([...windowsAppDirs('deepseek', home, windowsApps), ...folders(join(localAppData(home), 'Programs'), dshNextPattern)], true);
+  for (const root of roots) {
+    const shim = dshNextShimAt(root, { win });
+    if (shim) return shim;
+  }
+  return null;
+}
 
 /** %LOCALAPPDATA% (Windows). */
 const localAppData = (home) => (home === homedir() && process.env.LOCALAPPDATA) || join(home, 'AppData', 'Local');
@@ -368,6 +408,11 @@ function presentFile(path) {
   try { const s = lstatSync(path, { throwIfNoEntry: false }); return Boolean(s && (s.isFile() || s.isSymbolicLink())); } catch { return false; }
 }
 
+/** Whether a folder lists a file by this name: Electron's `stat` cannot see an `.asar` archive itself. */
+function listedIn(dir, name) {
+  try { return readdirSync(dir).some((n) => n.toLowerCase() === name.toLowerCase()); } catch { return false; }
+}
+
 /** each folder once (on Windows whatever its case), as first spelled */
 function unique(dirs, win) {
   const seen = new Map();
@@ -483,12 +528,12 @@ const WINDOWS_APP_NAMES = {
   codebuddy: /^CodeBuddy(?:\s|$)/i,
   kimi: /^Kimi(?:\s|$)/i,
   minimax: /^MiniMax(?:\s|$)/i,
-  deepseek: /^DeepSeek Harness(?:\s|$)/i,
+  deepseek: /^(?:DeepSeek Harness|DSH NEXT)(?:\s|$)/i,
   antigravity: /^(?:Google\s+)?Antigravity(?:\s|$)/i,
 };
 const WINDOWS_APP_FOLDERS = {
   copilot: /^GitHub Copilot$/i, cursor: /^cursor$/i, opencode: /^(?:@opencodedesktop|OpenCode)$/i,
-  codebuddy: /^CodeBuddy/i, kimi: /^Kimi/i, minimax: /^MiniMax/i, deepseek: /^DeepSeek Harness$/i,
+  codebuddy: /^CodeBuddy/i, kimi: /^Kimi/i, minimax: /^MiniMax/i, deepseek: /^(?:DeepSeek Harness|DSH NEXT)$/i,
   antigravity: /^Antigravity$/i,
 };
 const directoryExists = (dir) => { try { return statSync(dir).isDirectory(); } catch { return false; } };
@@ -538,13 +583,13 @@ export function chosenProgram(path, { names = [], win = windows, home = homedir(
       }
       if (best) return best;
     }
-    const app = folder || (names.includes('dsh') && /^DeepSeek Harness\.exe$/i.test(basename(path)))
+    const app = folder || (names.includes('dsh') && /^(?:DSH NEXT|DeepSeek Harness)\.exe$/i.test(basename(path)))
       || (names.includes('opencode') && /^OpenCode\.exe$/i.test(basename(path)));
     if (app) {
       const bundled = [
-        ...(names.includes('dsh') ? [join(root, 'resources', 'runtime', 'cli', 'bin', 'dsh.cmd')] : []),
+        ...(names.includes('dsh') ? [dshNextShimAt(root, { win }), join(root, 'resources', 'runtime', 'cli', 'bin', 'dsh.cmd')] : []),
         ...(names.includes('opencode') ? [join(root, 'resources', 'opencode-cli.exe')] : []),
-      ].find((file) => presentFile(file) && !notTheAgent('', file, { win: true }));
+      ].filter(Boolean).find((file) => presentFile(file) && !notTheAgent('', file, { win: true }));
       if (bundled) return isCmdScript(bundled) ? cmdTarget(bundled) ?? bundled : bundled;
     }
   }
@@ -613,6 +658,8 @@ export function detectAgentInstallation(id, { home = homedir(), env = process.en
     return { installed: true, cli, source: 'path', install };
   }
   cli = copies[0] ?? null;
+  /* DSH NEXT has no shim beside its program: one of the app's own starts its archive's `dsh` */
+  if (!cli && id === 'deepseek') cli = dshNextShim(home, { win, windowsApps });
   if (cli && (id === 'opencode' || id === 'copilot')) {
     let version = versionOf(cli);
     for (const copy of copies.slice(1)) {

@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenFilm 剪片 OODA-R</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@600;700&display=swap">
+<style>
+:root{
+  --ground:#F2F4F6;--surface:#FFFFFF;--ink:#17202A;--muted:#5A6672;--rule:#D6DCE2;--soft:#E8ECF0;
+  --ob:#1D6E8C;--or:#6A4C9C;--de:#9A5B1E;--ac:#2E7A4E;--rv:#B03447;
+  --hl:#FFF4C2;--focus:#1D6E8C;
+  --serif:"Noto Serif SC","Songti SC","SimSun",serif;
+  --sans:"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  --mono:"JetBrains Mono","Cascadia Mono",Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --ground:#0E1419;--surface:#151D24;--ink:#E3E8ED;--muted:#96A3AF;--rule:#2A3640;--soft:#1C262F;
+  --ob:#5BB3D3;--or:#A68BD6;--de:#D9964F;--ac:#6CC08E;--rv:#E67585;--hl:#3A3415;--focus:#5BB3D3;}}
+:root[data-theme="dark"]{
+  --ground:#0E1419;--surface:#151D24;--ink:#E3E8ED;--muted:#96A3AF;--rule:#2A3640;--soft:#1C262F;
+  --ob:#5BB3D3;--or:#A68BD6;--de:#D9964F;--ac:#6CC08E;--rv:#E67585;--hl:#3A3415;--focus:#5BB3D3;}
+*{box-sizing:border-box}
+html{background:var(--ground)}
+body{margin:0;background:var(--ground);color:var(--ink);font:15px/1.75 var(--sans);-webkit-font-smoothing:antialiased}
+.wrap{max-width:1180px;margin:0 auto;padding:40px 28px 80px;display:grid;gap:56px}
+h1,h2,h3{font-family:var(--serif);text-wrap:balance;margin:0;line-height:1.3}
+h1{font-size:34px;letter-spacing:.01em}
+h2{font-size:24px}
+h3{font-size:17px}
+p{margin:0;max-width:68ch}
+code,.mono{font-family:var(--mono);font-size:.86em}
+code{background:var(--soft);padding:1px 5px;border-radius:3px}
+.eyebrow{font:600 12px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.stack{display:grid;gap:14px}
+.lead{font-size:16.5px;color:var(--ink)}
+.muted{color:var(--muted)}
+a{color:var(--ob)}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+/* 环路条 */
+.loop{display:grid;grid-template-columns:repeat(5,1fr);gap:0;border:1px solid var(--rule);background:var(--surface);border-radius:6px;overflow:hidden}
+.loop a{display:grid;gap:4px;padding:16px 16px 18px;text-decoration:none;color:var(--ink);border-right:1px solid var(--rule);position:relative}
+.loop a:last-child{border-right:0}
+.loop a:hover{background:var(--soft)}
+.loop .ph{font:700 13px/1 var(--mono);letter-spacing:.08em;color:var(--c)}
+.loop .nm{font:700 18px/1.3 var(--serif)}
+.loop .q{font-size:13px;color:var(--muted);line-height:1.55}
+.loop a::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:var(--c)}
+.return{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted);margin-top:10px}
+.return svg{flex:none}
+.gates{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:14px}
+.gate{font-size:13px;line-height:1.6;border-top:1px dashed var(--rule);padding-top:8px}
+.gate b{font:600 12px var(--mono);display:block;color:var(--muted);margin-bottom:2px}
+/* 图例与芯片 */
+.legend{display:flex;flex-wrap:wrap;gap:10px 22px;font-size:13px;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:8px}
+.chip{display:inline-block;font:500 12px/1.5 var(--sans);padding:0 7px;border-radius:3px;white-space:nowrap;border:1px solid transparent;color:var(--ink)}
+.s-have{background:var(--soft);border-color:var(--soft)}
+.s-expose{border:1px dashed var(--muted)}
+.s-new{border:1px solid var(--ink)}
+.s-decide{border:1px dotted var(--muted);font-style:italic}
+.pain{font:600 11.5px/1.6 var(--mono);padding:0 6px;border-radius:3px;background:var(--soft);color:var(--muted)}
+.tier{font:600 11.5px/1.6 var(--mono);color:var(--muted)}
+/* 筛选 */
+.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;position:sticky;top:0;z-index:5;background:var(--ground);padding:10px 0;border-bottom:1px solid var(--rule)}
+.filters .lbl{font-size:12.5px;color:var(--muted);margin-right:2px}
+.filters button{font:500 12.5px/1.4 var(--sans);color:var(--ink);background:var(--surface);border:1px solid var(--rule);border-radius:3px;padding:4px 9px;cursor:pointer}
+.filters button[aria-pressed="true"]{background:var(--ink);color:var(--surface);border-color:var(--ink)}
+.filters .sep{width:1px;height:20px;background:var(--rule);margin:0 6px}
+.count{font:12.5px var(--mono);color:var(--muted);margin-left:auto}
+/* 原子 */
+.phase{display:grid;gap:18px;scroll-margin-top:64px}
+.phase-head{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;align-items:baseline}
+.phase-head .ph{font:700 14px var(--mono);color:var(--c);letter-spacing:.08em;grid-row:span 2}
+.atoms{border-top:2px solid var(--c)}
+.atom-h,.atom{display:grid;grid-template-columns:180px 1.35fr 1.15fr 1fr;gap:18px;padding:14px 4px;border-bottom:1px solid var(--rule)}
+.atom-h{font:600 12px var(--mono);letter-spacing:.06em;color:var(--muted);padding:8px 4px}
+.atom .id{font:700 13px var(--mono);color:var(--c)}
+.atom .name{font-weight:700;font-size:15px;line-height:1.45;margin-top:2px}
+.atom .meta{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.atom .grain{font-size:14px}
+.atom .grain .out{display:block;margin-top:6px;font-size:13px;color:var(--muted)}
+.atom ul{list-style:none;margin:0;padding:0;display:grid;gap:7px;font-size:13.5px;line-height:1.55}
+.atom li{display:grid;grid-template-columns:auto 1fr;gap:8px;align-items:start}
+.atom .done{font-size:13.5px;line-height:1.6}
+.atom.dim{display:none}
+.atom{scroll-margin-top:64px}
+.phase-head h3{margin:0;font-size:20px}
+.phase-head p{margin:0;color:var(--muted);font-size:14px;grid-column:2}
+.atom.hit{background:linear-gradient(var(--hl),var(--hl)) left/3px 100% no-repeat}
+/* 表格 */
+.tbl{overflow-x:auto;border:1px solid var(--rule);border-radius:6px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:13.5px;line-height:1.6}
+th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--rule)}
+tr:last-child td{border-bottom:0}
+th{font:600 12px var(--mono);letter-spacing:.05em;color:var(--muted);background:var(--soft);white-space:nowrap}
+td.num,th.num{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.ids{display:flex;flex-wrap:wrap;gap:4px}
+.ids a{font:600 12px/1.6 var(--mono);text-decoration:none;color:var(--c);padding:0 4px;border:1px solid var(--rule);border-radius:3px}
+.ids a:hover{background:var(--soft)}
+.painname{font-weight:600}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.note{font-size:13.5px;color:var(--muted);max-width:none}
+.tiers{display:grid;grid-template-columns:repeat(3,1fr);gap:0;border:1px solid var(--rule);border-radius:6px;background:var(--surface)}
+.tiers>div{padding:16px;border-right:1px solid var(--rule);display:grid;gap:6px;align-content:start}
+.tiers>div:last-child{border-right:0}
+.tiers b{font:700 13px var(--mono)}
+.tiers p{font-size:13.5px}
+.tiers .ids{margin-top:4px}
+footer{font-size:13px;color:var(--muted);border-top:1px solid var(--rule);padding-top:18px;display:grid;gap:6px}
+/* 两层诊断 */
+.thesis{border-left:3px solid var(--ink);padding:4px 0 4px 16px;display:grid;gap:10px}
+.diag table{min-width:1040px}
+.diag td:first-child{white-space:nowrap}
+.diag td:last-child{color:var(--muted)}
+.diag th.l1{border-bottom:2px solid var(--ob)}
+.diag th.l2{border-bottom:2px solid var(--de)}
+.needs{display:grid;grid-template-columns:repeat(3,1fr);gap:24px}
+.needs h3{display:flex;align-items:baseline;gap:10px}
+.needs h3 small{font:600 12px var(--mono);color:var(--muted);letter-spacing:.06em}
+.needs ul{margin:0;padding-left:18px;display:grid;gap:6px;font-size:14px}
+.tag{font:600 11.5px/1.6 var(--mono);padding:0 6px;border-radius:3px;border:1px solid currentColor;white-space:nowrap}
+.tag.bias{color:var(--rv)}
+.tag.gap{color:var(--de)}
+.src{font-family:var(--mono);font-size:12.5px}
+@media (max-width:900px){
+  .loop{grid-template-columns:1fr 1fr}
+  .loop a{border-bottom:1px solid var(--rule)}
+  .gates,.two,.tiers,.needs{grid-template-columns:1fr}
+  .tiers>div{border-right:0;border-bottom:1px solid var(--rule)}
+  .atom-h{display:none}
+  .atom{grid-template-columns:1fr;gap:10px}
+}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+html{scroll-behavior:smooth}
+</style>
+</head>
+<body>
+<main class="wrap">
+<header class="stack">
+  <div class="eyebrow">OpenFilm 0.4 · agent 侧剪片环路 · 2026-11-20</div>
+  <h1>OpenFilm 剪片 OODA-R</h1>
+  <p class="lead">把 agent 剪一部片拆成五个阶段、<span class="nAtoms"></span> 个原子操作。每个原子写清四件事：要做到什么粒度、产出什么、靠哪个工具做到、怎样算完成。两次真实回合（731 秒混剪、wingman 剧本重剪）的问题归到两层：工具能不能让模型按段看、按段改；引导有没有告诉模型按什么粒度判断、不用的东西去哪。</p>
+  <p class="note">R 在这里指 Review（复核）：验证计划是否兑现、渲染后再看一次成片、向人交代、把纠正写回缓存。成片本身也是一份素材，复核结束后回到观察。本页是对 <code>docs/openfilm-capability-boundary-analysis.zh-CN.md</code> 的展开，工具状态以该文的代码证据为准；标“估算”的数字未实测。</p>
+</header>
+
+<section class="stack" aria-labelledby="loop-h">
+  <h2 id="loop-h">环路与关口</h2>
+  <nav class="loop" aria-label="五个阶段">
+    <a href="#ph-OB" style="--c:var(--ob)"><span class="ph">OB · Observe</span><span class="nm">观察</span><span class="q">把能力、素材、意图变成可引用的证据。只读、可缓存。</span></a>
+    <a href="#ph-OR" style="--c:var(--or)"><span class="ph">OR · Orient</span><span class="nm">判断</span><span class="q">把证据变成剪辑上的理解：角色、故事、主角、音乐与叙事的对应。</span></a>
+    <a href="#ph-DE" style="--c:var(--de)"><span class="ph">DE · Decide</span><span class="nm">决策</span><span class="q">写下计划：结构、选段、切点、声音、要问人的事、验收清单。</span></a>
+    <a href="#ph-AC" style="--c:var(--ac)"><span class="ph">AC · Act</span><span class="nm">行动</span><span class="q">按章节小步改 film.html，每一步都能追到计划。</span></a>
+    <a href="#ph-RV" style="--c:var(--rv)"><span class="ph">RV · Review</span><span class="nm">复核</span><span class="q">逐条验证、渲染复看、交代、回写。</span></a>
+  </nav>
+  <div class="return">
+    <svg width="64" height="18" viewBox="0 0 64 18" aria-hidden="true"><path d="M62 4 H8 M8 4 L14 1 M8 4 L14 7" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M62 4 V14 H40" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="3 3"/></svg>
+    <span>复核不通过：回到决策（改计划）或行动（改时间线）。渲染出的成片：回到观察，按素材重新看一次。</span>
+  </div>
+  <div class="gates">
+    <div class="gate"><b>OB → OR</b>能力清单已知；要用的每个源都有镜头表；要用的每段音乐都有音频档案；有声素材都有转写。</div>
+    <div class="gate"><b>OR → DE</b>所有素材都有角色，未确认的已列给人；盲区已经告诉人；现有声音逐段有去留意见。</div>
+    <div class="gate"><b>DE → AC</b>计划里每个选段都引用镜头 id；要问人的事人已回答；验收清单每项都指定了检查命令。</div>
+    <div class="gate"><b>AC → RV</b>每次写入后 <code>look</code> 无 ✗；整片（T3）已渲染。</div>
+  </div>
+  <div class="legend" aria-label="图例">
+    <span><i class="chip s-have">已有</i>产品里有，agent 能直接用</span>
+    <span><i class="chip s-expose">接出</i>底层已有，没给 agent 开口</span>
+    <span><i class="chip s-new">新建</i>需要新命令、新契约或新服务</span>
+    <span><i class="chip s-decide">决策</i>要产品取舍，不只是工程</span>
+    <span><i class="pain">P1</i>对应痛点</span>
+    <span><i class="tier">T2+</i>从这一级任务起必做</span>
+  </div>
+</section>
+<section class="stack" aria-labelledby="diag-h">
+  <h2 id="diag-h">两层诊断：粒度断在哪</h2>
+  <div class="thesis">
+    <p>八个痛点底下是同一个形状。film.html 本身够细：<code>#t</code> 精确到毫秒，一个视频的声音可以用 <code>&lt;audio src="同一文件#t=…"&gt;</code> 单独拿出来，<code>hidden</code> 轨能放着不出画不出声。断的是模型和它之间的两层。</p>
+    <p><b>第一层，工具。</b>观察给的要么是整块（整首 BPM、整片 LUFS、整文件转写），要么是图（联系表、波形 PNG），文本模型读不到；改动只能 <code>edit add</code> 追加到末尾，或手改整份 film.html。按段看和按段改的成本都很高。</p>
+    <p><b>第二层，引导。</b>skill 教的是语法（一个 clip 怎么写），没教方法（先看到什么粒度、按什么粒度定、不用的东西去哪）；有几句还把模型推向整块删除。</p>
+    <p>两层叠在一起，模型在每个问题上都退回块级决策：整轨静音、固定格子、按文件名对剧本、整个参考文件当素材、整份重写 film.html。工具缺的地方，它自己临时造（librosa 现场算 BPM、自写 ps1 改文件），造出来的更粗、更容易错。</p>
+  </div>
+  <div class="tbl diag"><table>
+    <thead><tr><th>痛点</th><th class="l1">工具 · 观察：能看多细</th><th class="l1">工具 · 行动：能改多细</th><th class="l2">引导：被告知怎么定</th><th>退回的块级决策</th></tr></thead>
+    <tbody>
+      <tr><td><span class="pain">P4</span> 原声</td><td>区间里的声音，文字只有每条一个峰值 dB，其余在波形 PNG 里；<code>get asr</code> 只能整文件跑，只出对白。没有“这几秒是对白 / 引擎声 / 爆炸 / 静音”。</td><td>分离的契约有，但没有“分离这一段”“这一段降到 −12 dB”的操作；只能逐条改 <code>muted</code> 或手写。</td><td>skill 不提原声；<span class="src">SYSTEM_PROMPT:14</span> “Make sensible choices” 让“只留音乐”成了“标准选择”。</td><td>A：没听就 39 条全静音、删同源 audio 轨。B：5 条静音，其余固定 0.35-0.45。</td></tr>
+      <tr><td><span class="pain">P1</span> 音乐</td><td>只有整首 BPM 和单一响度峰；没有拍点、段落、hit 的时间表。唯一的拍参考是波形图上的秒刻度，要读图。</td><td>没有吸附到拍；每个 <code>at</code> 手算。</td><td>skill 不说音乐结构该决定切点和章节长度。</td><td>A：2s/4s 固定格子。B：只对准一个响度峰。</td></tr>
+      <tr><td><span class="pain">P2</span> 主线主角</td><td><code>look</code> 默认 12 帧、每段 3 帧；A 每 10s 1 帧，切点检测失败；没有镜头表，没有文字描述。</td><td>39 个 clip 一次写入；没有按镜头 id 放 clip 的操作。</td><td><span class="src">SKILL:90</span> “Each look is a turn” 叫它省着看，没说长素材先建镜头表、看覆盖。</td><td>A：按时间均匀取段。B：按文件名对剧本。</td></tr>
+      <tr><td><span class="pain">P3</span> 参考片</td><td>只看到文件名和路径，没有角色；看不见画面时无法从内容判断。</td><td>没有“放着、不上片”的去处，素材要么在片里，要么被删。</td><td><span class="src">SKILL:13</span> 只分“片子能用”和“删掉”；media skill 只讲取新素材，不讲盘点已有的。</td><td>B：4 个“参考”“demo”文件整段进片，BGM 取自参考目录。</td></tr>
+      <tr><td><span class="pain">P5</span> 盲剪</td><td>观察结果是图，<code>image=false</code> 的模型读不到，也没有文字版。</td><td>—</td><td><span class="src">SYSTEM_PROMPT:15</span> 要求先看再说，没说看不了怎么办。</td><td>B：读图失败后照常剪，不说明。</td></tr>
+      <tr><td><span class="pain">P6</span> 交付</td><td>响度、<code>look --full</code> 都有。</td><td><code>render</code> 有；回合中断没有“未验证”标记。</td><td><span class="src">SKILL:88</span> “render a video only when the person asks for a file”，整片重剪也不渲染复看。</td><td>两次都没渲染；B −16.5 LUFS 未修；A 余额中断无说明。</td></tr>
+      <tr><td><span class="pain">P7</span> 个人库</td><td>标记只是时间点 <code>{t, clip, name}</code>，标不了区间；Saved 没有 agent 命令；模板对 agent 关闭（<code>library-search.mjs:6</code>）。</td><td>不能把片段存进 Saved 备用。</td><td>skill 不提标记、Saved、主体库。</td><td>人整理过的东西被当作不存在。</td></tr>
+      <tr><td><span class="pain">P8</span> 改时间线</td><td><code>look</code> 查重叠、越界，但只在写完之后。</td><td><code>edit add</code> 只追加到末尾，重复执行会重复添加；split / insert / move / remove 在 Studio 的 <code>editProjectFilm</code> 里有，契约 §7 写明“不是给 agent 的稳定 API”；没有 ripple。</td><td><span class="src">SKILL:57</span> “Cut a long recording by trimming it” 只讲语法，不讲切在哪。</td><td>B：v1→v3 整份重写；<code>#t=87.7,9.5</code> 出点早于入点，<code>#t=0,3.3</code> 超出文件；0.2s 重叠要重算整条链；自写 ps1 把中文路径写成乱码。</td></tr>
+    </tbody>
+  </table></div>
+  <div class="needs">
+    <div class="stack">
+      <h3>观察要做到 <small>第一层</small></h3>
+      <ul>
+        <li>任意区间可问，返回文字：这一段的镜头、声音分段、转写、拍点、人的标记（<a href="#OB-11">OB-11</a>）。</li>
+        <li>声音按 0.5s 分段，每段有类别和响度；转写整文件跑一次，按区间取（<a href="#OB-08">OB-08</a>、<a href="#OB-07">OB-07</a>）。</li>
+        <li>镜头表和每镜头一行文字描述（<a href="#OB-04">OB-04</a>、<a href="#OB-05">OB-05</a>）；音乐的拍点、段落、hit（<a href="#OB-09">OB-09</a>）。</li>
+        <li>素材角色；人标的区间（<a href="#OB-02">OB-02</a>、<a href="#OB-03">OB-03</a>）。</li>
+      </ul>
+    </div>
+    <div class="stack">
+      <h3>行动要做到 <small>第一层</small></h3>
+      <ul>
+        <li>按片内时间切开、插入、删除、挪动，可选让后面的 clip 跟着移（ripple）（<a href="#AC-06">AC-06</a>）。</li>
+        <li>把一段区间的原声分离出来，单独定电平（<a href="#AC-06">AC-06</a>、<a href="#AC-03">AC-03</a>）。</li>
+        <li>切点吸附到拍、镜头边界、对白停顿；命令自己校验 <code>#t</code>（<a href="#AC-06">AC-06</a>）。</li>
+        <li>备用区：不用但可能有用的片段放着不删，人能看到、能放回（<a href="#AC-07">AC-07</a>）。</li>
+      </ul>
+    </div>
+    <div class="stack">
+      <h3>引导要做到 <small>第二层</small></h3>
+      <ul>
+        <li>清晰：写明判断方法。先看到什么粒度，按什么粒度定，不用的东西去哪。</li>
+        <li>灵活：门槛随任务大小（T1-T3）和模型能力（能不能读图）变。</li>
+        <li>整块取舍（整轨静音、整文件弃用、整份重写）之前，先按段看过。</li>
+        <li>工具不够时说出来，不自己临时造。</li>
+      </ul>
+    </div>
+  </div>
+  <h3>引导原文逐句看</h3>
+  <p><span class="tag gap">缺</span> 该说的没说；<span class="tag bias">偏</span> 说了，但把模型推向块级决策或删除。</p>
+  <div class="tbl"><table>
+    <thead><tr><th>出处</th><th>原文</th><th></th><th>问题</th><th>建议改成</th></tr></thead>
+    <tbody>
+      <tr><td class="src">film SKILL:13</td><td>keep only what the film can use, and delete the pieces you made them from</td><td><span class="tag bias">偏</span></td><td>“没用上”等同于“该删”；不分人的素材和 agent 自己生成的中间件。</td><td>删除只针对 agent 自己生成、确认无用的中间文件；人的素材和换下来的片段进备用区。</td></tr>
+      <tr><td class="src">film SKILL:43</td><td>Add a track only for a clip that must be over or under one already there … leave no track empty</td><td><span class="tag bias">偏</span></td><td>堵住了备用轨。</td><td>允许一条 <code>hidden</code> 备用轨（或另定 bin 文件）。</td></tr>
+      <tr><td class="src">film SKILL:57</td><td>Cut a long recording by trimming it</td><td><span class="tag gap">缺</span></td><td>只讲怎么写 <code>#t</code>，不讲切点从哪来。</td><td>切点来自镜头边界、拍、对白停顿；先按段看再定入出点。</td></tr>
+      <tr><td class="src">film SKILL:88</td><td>render a video only when the person asks for a file</td><td><span class="tag bias">偏</span></td><td>和整片复核冲突。</td><td>T3 渲染一次自检，不交付文件也要看。</td></tr>
+      <tr><td class="src">film SKILL:90</td><td>Each look is a turn: look as closely as the work needs</td><td><span class="tag gap">缺</span></td><td>“as closely as needed”没有标准；看不了图时没有替代路径。</td><td>按 T1-T3 给观察粒度；文本模型走 <code>look --json</code> 的文字事实。</td></tr>
+      <tr><td class="src">SYSTEM_PROMPT:13</td><td>Change only what they asked for or pointed at</td><td><span class="tag gap">缺</span></td><td>整片重剪时，原声、人的 clip 算不算“被要求改”不清楚。</td><td>按任务大小写明范围；范围外的人的内容默认保留或进备用区。</td></tr>
+      <tr><td class="src">SYSTEM_PROMPT:14</td><td>Make sensible choices yourself and say what you chose.</td><td><span class="tag bias">偏</span></td><td>没有边界，“只留音乐”被当成 sensible。</td><td>保留这句，加一条：整块取舍前先按段看，换下来的放备用区，再说你选了什么。</td></tr>
+      <tr><td class="src">SYSTEM_PROMPT:15</td><td>Never say something works … before you have looked at it.</td><td><span class="tag gap">缺</span></td><td>没说看不了怎么办。</td><td>看不了就在动手前说哪些没看，走文字观察，或请人看选段。</td></tr>
+      <tr><td class="src">media SKILL</td><td>（只讲取新素材）</td><td><span class="tag gap">缺</span></td><td>已有素材怎么盘点：参考片、音乐、长素材。</td><td>加“先盘点”一节：角色、镜头表、声音分段、音乐档案。</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="stack" aria-labelledby="pain-h">
+  <h2 id="pain-h">痛点落到哪些原子</h2>
+  <p>每一行是两次回合里出现过的问题，后面是解决它要经过的原子。点编号跳到原子。</p>
+  <div class="tbl"><table id="painTable"><thead><tr><th>痛点</th><th>证据</th><th>观察</th><th>判断</th><th>决策</th><th>行动</th><th>复核</th></tr></thead><tbody></tbody></table></div>
+</section>
+
+<section class="stack" aria-labelledby="tier-h">
+  <h2 id="tier-h">按任务大小裁剪环路</h2>
+  <p>不是每次改动都要跑满 <span class="nAtoms"></span> 步。改一个切点和从 14 个源重剪一部片，观察的粒度不同。原子上的 T 标记是它从哪一级起必做；高一级包含低一级。</p>
+  <div class="tiers" id="tiers"></div>
+</section>
+
+<section class="stack" aria-labelledby="atoms-h">
+  <h2 id="atoms-h">原子操作</h2>
+  <div class="filters" role="toolbar" aria-label="筛选原子">
+    <span class="lbl">痛点</span><span id="fPain"></span>
+    <span class="sep"></span>
+    <span class="lbl">任务</span><span id="fTier"></span>
+    <span class="sep"></span>
+    <span class="lbl">工具</span><span id="fStatus"></span>
+    <span class="count" id="count"></span>
+  </div>
+  <div id="phases" class="stack" style="gap:48px"></div>
+</section>
+
+<section class="stack" aria-labelledby="budget-h">
+  <h2 id="budget-h">粒度预算：拿两次回合算一遍</h2>
+  <p>粒度的代价落在两处：算一次要多久、花多少钱，以及结果塞进上下文要多少 token。下面用两次回合的真实规模估。</p>
+  <div class="tbl"><table>
+    <thead><tr><th>项</th><th>回合 A：混剪</th><th>回合 B：wingman</th><th>按本路线应达到</th></tr></thead>
+    <tbody>
+      <tr><td>源素材</td><td>1 条 731.136s，60fps</td><td>14 个视频源 + 9 条 VO + 1 首 BGM</td><td>每个文件一条 manifest 记录（OB-02）</td></tr>
+      <tr><td>画面观察</td><td>每 10s 1 帧，共 73 帧</td><td>0 帧（模型 <code>image=false</code>，读图失败）</td><td>按镜头：731s 约 150 镜头（估算，按平均 5s），每镜头 1-3 张关键帧（OB-04）</td></tr>
+      <tr><td>镜头描述进上下文</td><td>无</td><td>无，只有文件名</td><td>约 40 token/镜头 × 150 ≈ 6k token（估算，OR-02）</td></tr>
+      <tr><td>切点精度</td><td>量化到 2s/4s 网格，相位偏 35ms</td><td>按剧本段排，未对拍</td><td>吸附重拍，容差 ±1 帧：60fps 约 17ms，30fps 约 33ms（DE-03）</td></tr>
+      <tr><td>音乐</td><td>133.6s，librosa 现场算出 120 BPM、32s 段落</td><td>Daredevil，响度峰 54-66s</td><td>120 BPM 的 133.6s 约 267 拍、67 小节；段落、hits、人声区间都进档案（OB-09）</td></tr>
+      <tr><td>原声</td><td>39 条 video 全部静音，原声整轨被删</td><td>5 条静音，其余固定 0.35-0.45</td><td>原声按 0.5s 分段标对白 / 音乐 / 音效 / 静音，可按区间取文字；逐段定用、降低、备用、弃（OB-08、OR-05、AC-07）</td></tr>
+      <tr><td>素材角色</td><td>—</td><td>“起飞参考”“咬尾参考-1”“击落参考”“激烈空战demo”进了成片；BGM 取自 <code>style_and_story_refs</code></td><td>这些文件初值为 reference / example，未经人提升不上时间线（OR-01）</td></tr>
+      <tr><td>交付检查</td><td>未渲染；余额中断，无说明</td><td>未渲染；响度 −16.5 LUFS / −0.2 dBTP 未修</td><td>T3 必须渲染 + <code>look --full</code> + 响度达标 + 交付说明（RV-04、RV-06）</td></tr>
+    </tbody>
+  </table></div>
+</section>
+<section class="stack" aria-labelledby="branch-h">
+  <h2 id="branch-h">主模型看不见、听不见时怎么走</h2>
+  <p>同一个原子，粒度要求不变，达到它的路径随主模型能力和已配服务变。目前没有任何主模型能直接听音频，所以声音类原子永远走工具。</p>
+  <div class="tbl"><table>
+    <thead><tr><th>主模型</th><th>已配服务</th><th>OB-05 画面描述怎么做</th><th>后果</th></tr></thead>
+    <tbody>
+      <tr><td>能读图</td><td>无关</td><td>读 <code>look</code> 关键帧图，用画布镜头表的同一套提问自己写描述</td><td>花主模型 token；描述缓存后下次不用再看</td></tr>
+      <tr><td>不能读图</td><td>有视觉服务（<code>get describe</code>）</td><td>交给视觉模型写描述，主模型只读文字</td><td>按次计费，先请人确认</td></tr>
+      <tr><td>不能读图</td><td>无</td><td>只用镜头切点、亮度、冻结、转写这些信号</td><td>OR-06 动手前声明“盲剪”；DE-05 请人确认选段；交付时写明哪些镜头没被看过</td></tr>
+    </tbody>
+  </table></div>
+  <div class="tbl"><table>
+    <thead><tr><th>声音类原子</th><th>免费、离线路径</th><th>可选增强</th></tr></thead>
+    <tbody>
+      <tr><td>OB-07 转写</td><td>本地 Whisper（small 267MB / large-v3-turbo 1103MB，需先下载）</td><td>云 ASR；ElevenLabs 打开说话人分离</td></tr>
+      <tr><td>OB-08 声音构成</td><td>ffmpeg 能量 + 频谱规则</td><td>Scribe 音频事件；能听音频的模型写摘要</td></tr>
+      <tr><td>OB-09 音乐结构</td><td>Beat This!（MIT，ONNX，可用现有 onnxruntime-web 跑）+ ffmpeg 能量</td><td>All-In-One 段落标签（MIT，需 Python）；音频模型写 brief</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="stack" aria-labelledby="tools-h">
+  <h2 id="tools-h">工具清单与顺序</h2>
+  <p>按“让 agent 能按段看、按段改”排序。P0 补观察和行动的粒度，加上让模型用上它们的 skill 规则。警告码和确认门是兜底：观察和备用区做到了，它们很少该触发，放到 P2。计划先用文字写，P1 再固化成 <code>.film/plan.json</code> 交给 <code>look</code> 检查。</p>
+  <div class="tbl"><table id="toolTable"><thead><tr><th>优先级</th><th>工具</th><th>状态</th><th>支撑的原子</th><th>说明</th></tr></thead><tbody></tbody></table></div>
+</section>
+
+<section class="stack" aria-labelledby="q-h">
+  <h2 id="q-h">还没定的事</h2>
+  <div class="two">
+    <div class="stack">
+      <p><b>plan 是谁的文件。</b>建议 agent 写、人可改、<code>look</code> 只读检查；放 <code>.film/</code> 下，不进 film.html。</p>
+      <p><b><code>data-shot</code> 要不要进 film.html 契约。</b>能让复核追到镜头，但会多一个 agent 和人都要维护的属性。也可以只放在 plan 里，靠 <code>src#t</code> 反查。</p>
+      <p><b>备用区放哪。</b><code>hidden</code> 备用轨在 Studio 里看得见、拖回即可，但会让 film.html 变长、轨道变多；<code>.film/bin.json</code> 干净，人要靠新的界面才看得到。</p>
+      <p><b>ripple 默认开不开。</b>开着省手算，但会挪动人放好的 clip；建议默认只移同一轨、跳过 <code>locked</code> 轨。</p>
+      <p><b>门是硬拦还是警告。</b>T3 缺 manifest 时 compose 拒绝，还是只在 <code>look</code> 里报？硬拦更安全，也更容易打断人的自由试验。</p>
+    </div>
+    <div class="stack">
+      <p><b>电平用 dB 还是系数。</b>现在 <code>volume</code> 是 0-1 系数；闪避规则用 dB 更好写，需要统一换算。</p>
+      <p><b>模板对 agent 开放到哪一层。</b>现行原则是模板归人挑（<code>library-search.mjs:6</code>）。只开放结构模板（节奏、段落）可以避免回合 A 的格子化，但要实测。</p>
+      <p><b>拍点模型的准确率。</b>Beat This! 在游戏原声、无鼓配乐上的表现要用项目里的 BGM 实测。</p>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <span>依据：<code>openfilm-capability-boundary-analysis.zh-CN.md</code>、<code>openfilm-agent-editing-atomic-model.zh-CN.md</code> §11-12、<code>openfilm-agent-run-project-wingman.zh-CN.md</code> §8-10、<code>docs/design/clip-perception.zh-CN.md</code>（R-503）。</span>
+  <span>外部：<a href="https://github.com/CPJKU/beat_this">Beat This!</a> · <a href="https://github.com/mir-aidj/all-in-one">All-In-One Music Structure Analyzer</a></span>
+</footer>
+</main>
+<script>
+const PHASES={OB:['观察','Observe','--ob','只看不改。每个原子的产物都按素材指纹缓存，素材不变就不重算。'],
+OR:['判断','Orient','--or','把观察结果组织成剪辑上能用的理解。这一阶段决定 agent 剪的是“故事”还是“格子”。'],
+DE:['决策','Decide','--de','把理解写成一份可检查的计划。计划里的每一条，复核阶段都要能逐条验证。'],
+AC:['行动','Act','--ac','改的是时间线状态，不是素材文件。按章节小步写，每步之后自检。'],
+RV:['复核','Review','--rv','对照计划和人的原话验证，看渲染出的成片，向人交代，把纠正写回去。']};
+const PAINS={P1:['不懂音乐','只会按 bpm 排格子、看响度；回合 A 的 2s/4s 网格，回合 B 的单一响度峰'],
+P2:['长片主线和主角弱','回合 A 每 10s 抽 1 帧、切点检测失败；回合 B 按文件名映射剧本'],
+P3:['参考片、demo 被剪进成片','回合 B 用了 4 个“参考”/“demo”文件，BGM 来自参考目录'],
+P4:['原声只能整块取舍','回合 A 没听过原声就 39 条全静音、删掉同源 audio 轨；回合 B 5 条静音、其余固定 0.35-0.45。两次都没有按段判断哪部分能用'],
+P5:['看不见也照常剪','回合 B 模型 image=false，读图失败后盲剪'],
+P6:['交付不完整','两次都没渲染；B 响度 −16.5 LUFS 未修；A 余额中断，无说明'],
+P7:['人整理的东西 agent 看不到','模板归人挑；标记、主体库、Saved 分组不在 skill 里'],
+P8:['改时间线靠手算和整份重写','回合 B film.html v1→v3 整份重写；<code>#t=87.7,9.5</code> 出点早于入点，<code>#t=0,3.3</code> 超出文件；0.2s 重叠要重算整条链；自写 ps1 把中文路径写成乱码']};
+const TIERS={T1:['微调','改一个切点、一处音量、一条字幕。只需知道能力、人的意图，改完自检、说明。'],
+T2:['局部重剪','重做一段、换音乐、加一组镜头。对“被碰到的”素材做全粒度观察。'],
+T3:['整片从素材剪','从素材池重剪一部片。全量盘点、故事表、渲染复看都必做。']};
+const S={h:['已有','s-have'],x:['接出','s-expose'],n:['新建','s-new'],d:['决策','s-decide']};
+// [id, 名称, 级别, 痛点, 粒度, 产物, 工具[[状态,说明]], 完成判据]
+const ATOMS=[
+['OB-01','能力与环境盘点','T1',['P5','P6'],'主模型能否读图、听音频；每个 <code>get</code> 动词此刻能用哪家服务（含本地模型是否已下载、网关余额）；项目目录能否读写。','一份能力记录，每回合一次',[['h','<code>openfilm</code> 无参输出；agent 的 promptCapabilities'],['n','<code>openfilm status --json</code>：动词 × 服务、本地模型、余额、ACL 预检']],'第一条说明里能讲清：我看得见什么、听得见什么、哪些靠服务、哪些是盲区。'],
+['OB-02','素材盘点','T3',['P3','P2'],'项目里每个文件：路径、类型、时长（毫秒）、分辨率与 fps、有无音轨与声道、指纹、所在目录；角色初值（primary / reference / example / music / sfx / graphic / discard / unknown）。','manifest（R-503）',[['h','ffprobe（agent 手写）；<code>media-fingerprint.mjs</code>'],['n','<code>openfilm inspect</code> / <code>manifest</code>，目录名与文件名给角色初值']],'manifest 文件数等于目录扫描数；所有 unknown 都列给人。'],
+['OB-03','意图与约束提取','T1',['P6','P4','P7'],'人的原话拆成硬约束（时长、禁用素材、必须保留）和软目标（情绪、节奏），每条附原文；项目里剧本、台词的段与镜号；人在 Studio 打的标记。','计划的 intent 段',[['h','读文件'],['x','<code>.film/markers.json</code> 进 <code>look</code> 输出和 skill'],['n','plan 约定（P0 用文字，P1 用 <code>plan.json</code>）']],'每条约束都能在 RV-05 被判为通过或不通过。'],
+['OB-04','镜头切分','T2',['P2','P1'],'被碰到的每个源，每个镜头的 in / out 精确到 1 帧（60fps 约 17ms）；短于 0.3s 的并入邻镜；每镜头 1 张关键帧，运动大的 2-3 张；黑场、冻结、白闪打标。','镜头表 JSON',[['x','<code>clip-tools.mjs:92</code> 的 scene score 包成 <code>openfilm shots</code>'],['x','<code>watch.mjs</code> 的黑场 / 冻结检测用到源素材，不只用于渲染后']],'候选源 100% 有镜头表；不再用固定间隔抽帧代替。'],
+['OB-05','画面内容描述','T2',['P2','P5'],'每个镜头一行，40 字以内：景别、机位、镜头运动、主体、动作。描述注明出自哪个模型。','镜头表的 desc 字段',[['h','主模型读 <code>look</code> 图（仅能读图时）'],['x','画布镜头表的提问模板（<code>CanvasView.tsx:1289-1306</code>）'],['n','<code>get describe</code>：视觉模型，与主模型解耦，付费先确认，按指纹缓存']],'选用的镜头 100% 有描述；没有描述的镜头在交付说明里列出。'],
+['OB-06','主体出场','T3',['P2','P7'],'每个镜头里出现了主体库中的哪些主体，带置信度；每个主体在每个源上的出场区间。','主体轨',[['h','画布主体库：名字、简介、图片（<code>canvas-characters.mjs</code>）'],['n','主体比对：本地图像嵌入与主体图片做相似度；<code>look --subjects</code>']],'人定义过的主角在每个源上都有出场时间线；低置信度的列给人确认。'],
+['OB-07','语音转写','T2',['P4','P2'],'词级时间戳、说话人标签、语言；只在 ≥0.12s 的停顿处可剪（现有规则）。整文件转写一次、按指纹缓存，agent 要 12-18s 就只拿这一段的词。','.vtt，带 <code>&lt;v 说话人&gt;</code>',[['h','<code>get asr</code>：8 家云 + 本地 Whisper（本机未配），只能整文件跑'],['x','ElevenLabs Scribe 的说话人分离'],['n','按区间切给 <code>look --json</code>']],'每个有人声的源都有 vtt；30s 以上的有声素材不转写不进入选段。'],
+['OB-08','声音分段','T2',['P4','P1'],'每个有音轨的源按 0.5s 网格标对白 / 音乐 / 音效 / 静音，每段附响度；爆炸、告警、笑声等事件单独打点；检测“本音频由 AI 生成”类声明。结果是文字表，可按区间取。','audio-map',[['h','现状：<code>look</code> 只给每条声音一个峰值 dB，其余在波形 PNG 里'],['x','Scribe <code>tag_audio_events</code>（现被设为 false）'],['n','本地：ffmpeg 能量 + 频谱规则']],'对任一区间，agent 能用文字回答：这段原声里有什么，哪几秒能用。'],
+['OB-09','音乐结构','T2',['P1'],'拍点 ±1 帧、重拍、拍号；段落边界 ±1 拍；hits（能量突变，对齐最近重拍）；人声区间；0.5s 步长能量曲线；可选一行 brief。','音频档案 + <code>look</code> 一行摘要',[['h','库元数据：energy、885 / 6658 首有 bpm；<code>loudness.mjs</code>'],['n','Beat This! ONNX + ffmpeg 能量，算一次按指纹缓存'],['n','可选：All-In-One 段落标签、音频模型 brief']],'用到的每段音乐都有档案；没有档案时 <code>look</code> 报 music-not-analyzed。'],
+['OB-10','观察覆盖','T3',['P2','P3'],'每个源：已观察区间、未观察区间（按镜头计）、已用区间。','coverage（manifest 内）',[['n','manifest coverage（R-503 §4）']],'未观察占比给出；主线和高光候选不来自未观察区间。'],
+['OB-11','按区间观察','T1',['P4','P5','P1','P2'],'对片内或素材的任意区间（<code>look assets/a.mp4 12-18</code>），一次拿到这段的文字事实：镜头边界与描述、声音分段、转写、拍点、人打的标记。粒度跟着问的区间走：问 6 秒就给 6 秒的事实。','<code>look --json</code> 的区间报告',[['h','<code>look a-b</code>：帧图 + 波形图 + 每条声音一个峰值'],['n','<code>look --json</code> 汇总 OB-04、OB-05、OB-07、OB-08、OB-09 在该区间的结果']],'agent 不打开图片也能对一段素材做取舍；看不见图的模型走同一条路。'],
+['OR-01','素材角色定案','T2',['P3'],'每个素材一个角色和依据（目录名、文件名、人的标注、内容）；reference / example / unknown 一次列给人确认。人的修改优先，重新分析不覆盖。','manifest 的 role',[['n','角色初值规则：<code>reference/</code>、<code>参考</code>、<code>demo</code>、<code>sample</code>、<code>*_refs</code>'],['n','<code>manifest --check</code>']],'时间线上没有未经提升的 reference / example。'],
+['OR-02','故事表','T3',['P2'],'镜头 → 场景（地点、动作连续）→ 章节（叙事功能）。每个场景 1 行摘要，附主体和声音事件；整片控制在约 6k token（估算）。','文字故事表',[['n','<code>look &lt;video&gt; --story</code>：汇总 OB-04 至 OB-08']],'agent 能用场景 / 镜头 id 回答：高潮在哪，主角在哪，哪段还没用。'],
+['OR-03','主线映射','T3',['P2','P3','P5'],'有剧本时：剧本的每段、每镜对应候选镜头 id（可多对一），缺镜标出。没有剧本时：高光候选排行，每条附依据（事件、主体、能量）。','计划的 map 段',[['n','plan 约定；数据来自 OR-02']],'每个剧本段至少有一个候选，或一条“缺素材”说明；不按文件名映射。'],
+['OR-04','音乐与叙事对齐','T2',['P1'],'音乐段落对应章节；每个 hit 指派一个高潮镜头候选；以小节估每章时长。','计划的 music 段',[['n','数据来自 OB-09']],'每个 hit 都有指派，或写明放弃的理由。'],
+['OR-05','现有声音逐段去留','T2',['P4','P7'],'片内每条现有声音、源视频自带的音轨、<code>my-media</code> 的音频、人的标记，按 OB-08 的段逐段给意见：用、降低、备用、弃，每段写理由。只有各段意见相同时才整条一起处理。','计划的 keep 段',[['h','<code>get my-media</code>；读 film.html'],['n','数据来自 OB-07、OB-08、OB-11']],'没有未经分段判断的整轨静音或整轨删除。'],
+['OR-06','盲区声明','T1',['P5','P6'],'本回合看不见、听不见的东西，以及因此不能保证的结果。','动手前给人的说明',[['n','数据来自 OB-01；skill 要求动手前说']],'盲区在写时间线之前告诉人，而不是交付时才说。'],
+['DE-01','结构方案','T2',['P1','P2'],'总时长；每章时长以小节计（120 BPM、4/4 时一小节 2s）并换算成秒；开场和收尾的方式。','计划的 structure 段',[['n','plan 约定']],'结构来自 OR-03、OR-04，不是固定格子。'],
+['DE-02','选段清单','T2',['P2','P3'],'每个 clip：源、镜头 id、in / out、用途（哪一章、落在哪一拍），引用观察结果。','计划的 picks 段',[['h','<code>src#t=in,out</code>、<code>at</code>'],['d','可选属性 <code>data-shot</code> 进 film.html 契约']],'每个选段都能追到已观察的镜头；同一区间不重复用，除非写明是刻意的。'],
+['DE-03','切点规则','T2',['P1'],'每个切点吸附的目标（重拍、拍、动作峰、对白停顿）和容差（±1 帧），例外逐条列出。','计划的 cuts 段',[['n','规则写成 <code>look --beats</code> 能检查的格式']],'规则能被机器检查；例外都有理由。'],
+['DE-04','声音方案','T2',['P1','P4','P6'],'每条声音的电平（dB）；闪避规则：谁压谁、压多少 dB、起落多长；交叉淡化的位置；目标 −14 LUFS、true peak ≤ −1 dBTP。','计划的 mix 段',[['h','<code>volume</code>、<code>muted</code>、<code>fade</code>'],['n','闪避与音量曲线进 film.html 契约']],'没有“VO 与音乐人声重叠且未闪避”；响度目标写在计划里。'],
+['DE-05','问人','T1',['P3','P6'],'只问不可逆、花钱或猜错代价大的事：花钱、使用 reference、处理 AI 声明、意图有歧义。换下来的原声和镜头进备用区（AC-07），能放回，不算不可逆，不必问。一次问完。','给人的问题',[['h','花钱确认（<code>--yes</code>）'],['d','skill 写明哪些算不可逆']],'未确认的项不进入行动；能放回的改动不打断人。'],
+['DE-06','验收清单','T2',['P6'],'OB-03 的每条约束和本计划的每条规则，写成可检查项，并指定用哪个命令检查；没有命令的标“人工验收”。','计划的 checks 段',[['n','plan 约定']],'每项都有检查方式。'],
+['AC-01','取素材','T2',['P3'],'每个文件进 <code>assets/</code> 时记下来源和角色；生成和付费得来的记进 media-made。','assets/ + 来源记录',[['h','<code>get … --take</code>；<code>.film/media-made.json</code>']],'assets/ 里没有来历不明的文件。'],
+['AC-02','写时间线','T1',['P6','P8'],'一次写一章，写完就 <code>look</code>；clip 带 <code>#t</code>、<code>at</code>、<code>speed</code>、<code>muted</code>、<code>volume</code>。局部改动（切开、插入、删除、挪动）走 AC-06 的操作，不整份重写 film.html。','film.html',[['h','film.html 契约；与人的编辑合并'],['h','<code>edit add</code>：只追加到末尾，重复执行会重复添加'],['d','<code>data-shot</code> 回溯属性']],'每次写入后 <code>look</code> 无 ✗；改动范围与这一步的计划一致。'],
+['AC-03','混音','T2',['P1','P4'],'按 DE-04 写电平、闪避、淡化；同一条原声的不同段可以不同电平。','film.html 的声音属性',[['h','<code>volume</code>、<code>muted</code>、<code>fade</code>，都按整条 clip'],['n','区间音量：先用 AC-06 切开再分段设；之后进契约做音量曲线与闪避，预览与渲染一致']],'预览与渲染听起来一致。'],
+['AC-04','字幕与图文','T2',['P6','P7'],'字幕从 vtt 来，按停顿断行；标题卡、名称条。','字幕轨、图文页',[['h','vtt；CSS 动画'],['d','模板、画布模板对 agent 只读开放']],'对白都有字幕，或计划里写明不加。'],
+['AC-05','失败保护','T1',['P6'],'每次写入前有快照；回合失败时把片标为“未验证”。','历史快照 + 状态标记',[['h','<code>.film/history</code> 快照'],['n','回合失败标记']],'中断不会留下“改了但没解释”的片子。'],
+['AC-06','细粒度剪辑操作','T1',['P8','P4','P1'],'按 clip id 与片内时间寻址：在 t 处切开；插入、删除时可选让后面的 clip 跟着移（ripple）；挪动；按增量修入点出点；把视频某一区间的原声分离成 <code>&lt;audio src="同一文件#t=…"&gt;</code>；切点可吸附到拍、镜头边界、对白停顿。每个操作校验 <code>#t</code> 不超出素材长度，返回改动的 <code>film.html#id</code>。','film.html 的局部改动',[['x','Studio <code>editProjectFilm</code> 的 split / insert / move / remove / props（契约 §7：不是给 agent 的稳定 API）'],['n','<code>openfilm edit split|insert|remove|move|trim|detach</code>，带 <code>--ripple</code>、<code>--snap beat|shot|pause</code>、<code>--json</code>']],'局部改动不整份重写；后面 clip 的 <code>at</code> 不靠手算；没有出点早于入点或越界的 <code>#t</code>；agent 不再自写脚本改 film.html。'],
+['AC-07','备用区','T1',['P4','P3','P7'],'不上片但可能有用的东西放备用、不删：换下来的原声段、换下的镜头、候选镜头、参考片。每条记来源区间和理由；人在 Studio 能看到、一键放回。删除只用于 agent 自己生成、确认无用的中间文件。','备用轨或 bin 清单',[['h','<code>hidden</code> 轨：不出画、不出声、不计时长'],['d','放 hidden 备用轨还是 <code>.film/bin.json</code>；SKILL:13、SKILL:43 随之改'],['n','<code>openfilm edit stash / unstash</code>'],['x','Saved（<code>studio/server/saved.mjs</code>）没有 agent 命令']],'人的素材和换下来的片段都能找回；删掉的只有 agent 自己的中间件。'],
+['RV-01','结构自检','T1',['P6','P8'],'同一 t 同一画面；没有重叠、越界；<code>#t</code> 不超过素材长度。','<code>look</code> 输出',[['h','<code>look</code>']],'无 ✗。'],
+['RV-02','内容警告','T2',['P3','P4','P1'],'原声丢失、reference 被使用、AI 声明未处理、音乐未分析、用了未观察区间。','警告码列表',[['n','<code>look --json</code> 警告码（R-503 §5.3）']],'没有未解释的警告。这是兜底：按段观察和备用区做到了，它们很少该触发。'],
+['RV-03','节拍与叙事检查','T2',['P1','P2'],'每个切点离最近拍多少毫秒；每个 hit 落在哪个 clip；每章主角出场占比；剧本段覆盖；重复区间。','检查报告',[['n','<code>look --beats</code>'],['n','<code>look --story</code> 对照计划']],'在 DE-01、DE-03 的容差内；超出的写明原因。'],
+['RV-04','渲染与成片检查','T3',['P6','P1'],'渲染全片；逐帧查黑场、闪烁、跳帧、长时间静止；响度 −14 LUFS ±1、true peak ≤ −1 dBTP；对成片混音重算音频档案，与计划的 hit 比对。','mp4 + 检查报告',[['h','<code>render</code>、<code>look --full</code>、<code>--loudness</code>'],['n','成片音频复核']],'两次回合都缺这一步；T3 必做。'],
+['RV-05','意图回对','T2',['P6','P4'],'OB-03 的每条约束：通过或不通过，附证据（命令输出的那一行）。','对照表',[['n','<code>look --plan</code> 读计划的 checks 段']],'每条约束都有结论。'],
+['RV-06','交付说明','T1',['P6','P5'],'做了什么，为什么（引用镜头 id 和音乐段落），丢弃或替换了什么，盲区，哪些没验证，人接下来可以改哪里。','最终回复',[['h','最终回复'],['n','skill 规定固定段落']],'人不打开日志也能知道片子的状态。'],
+['RV-07','回写与沉淀','T3',['P7'],'人对角色、主体、描述的纠正写回缓存；可选把本片结构提炼成结构模板。','缓存更新；结构模板',[['n','结构模板（与参考片拆解同一格式）']],'同样的纠正，人不需要做第二次。'],
+];
+const TOOLS=[
+['P0','<code>look --json</code> 按区间返回文字事实','n','OB-11 OB-08 OR-05 RV-01','文本模型的主观察面：一段区间的镜头、声音分段、转写、拍点、标记。现在区间里的声音只有每条一个峰值 dB，其余在波形 PNG 里。'],
+['P0','声音分段 audio-map + 转写按区间取','n','OB-08 OB-07 OR-05','本地先用 ffmpeg 能量与频谱规则；Scribe <code>tag_audio_events</code> 现设为 false，可打开。转写整文件跑一次、按指纹缓存，按区间切给 agent。'],
+['P0','镜头表 <code>shots</code>（clip-tools 的 scene score 接出）','x','OB-04 OB-11 DE-02','现在只在 UI 用；修好 <code>-v error</code> 压掉 showinfo 的问题后出 JSON。'],
+['P0','音乐档案 <code>beats</code>（Beat This! ONNX）','n','OB-09 OR-04 DE-03 AC-06','MIT 许可，可在已随包的 onnxruntime-web 上跑；拍点同时供吸附用。段落标签另需 All-In-One（Python）或规则。'],
+['P0','agent 编辑操作 <code>edit split / insert / remove / move / trim / detach</code>','x','AC-06 AC-02 AC-03','Studio 的 <code>editProjectFilm</code> 已有 split / insert / move / remove / props；要补 ripple、按区间分离原声、吸附，并校验 <code>#t</code> 不超出素材长度。'],
+['P0','备用区 + <code>edit stash / unstash</code>','d','AC-07 OR-05 OR-01','<code>hidden</code> 轨契约已有：不出画、不出声、不计时长。要定放 hidden 轨还是 bin 文件，并改 SKILL:13、SKILL:43。'],
+['P0','skill 写进“按段观察、按段决定”的规则','d','OB-11 OR-05 OR-06 DE-05 RV-04','见“引导原文逐句看”：删除只针对 agent 自己的中间件；整块取舍前先按段看；T3 渲染复看；看不了时声明盲区；工具不够时说出来。'],
+['P1','manifest + 角色初值 + <code>--check</code>','n','OB-02 OB-10 OR-01 AC-01','R-503 §4。参考片初值放备用区，提升后才上片。'],
+['P1','画面描述服务（Gemini 视频理解，或 <code>get call</code> 接外部服务）','x','OB-05 OB-06','主模型 <code>image=false</code> 时唯一的“看”的途径，结果写进镜头表的 desc。'],
+['P1','<code>look --story</code>','n','OR-02 OR-03 RV-03','把镜头、描述、主体、声音汇总成约 6k token 的故事表；没有它，长片主线（P2）没法改善。'],
+['P1','区间音量与闪避进 film.html 契约','n','DE-04 AC-03 AC-06','<code>sound-engine.mjs</code> 的效果链现在为空；在此之前只能先切开再分段设 <code>volume</code>。预览和渲染要同一套实现。'],
+['P1','<code>look --beats</code>、<code>look --plan</code>','n','RV-03 RV-05 DE-06','按计划逐条检查切点、hit、约束。'],
+['P1','成片复核（渲染后 <code>look --full</code> + 音频档案重算）','h','RV-04','命令都在，两次回合都没跑；随 skill 规则一起落地，T3 必做。'],
+['P1','Saved 与区间标记对 agent 开放','x','OB-03 AC-07 RV-07','<code>saved.mjs</code> 没有 agent 命令；标记只有时间点，加 in / out 才能标“这段可用”。'],
+['P2','<code>look --json</code> 警告码','n','RV-02 RV-05 OR-06','兜底：原声整轨丢失、reference 被用、AI 声明、音乐未分析、用了未观察区间（R-503 §5.3）。'],
+['P2','不可逆操作的确认','n','DE-05','有了备用区，真正不可逆的只剩删人的文件、覆盖素材、花钱。'],
+['P2','主体出场（MediaPipe 人脸接出，与画布角色库关联）','x','OB-06 RV-03','人脸检测现在只给美颜用。'],
+['P2','模板、画布模板对 agent 只读开放','d','OB-02 AC-04 RV-07','<code>library-search.mjs:6</code> 现在禁止 agent 读模板；要定开放范围。'],
+['P2','<code>data-shot</code> 回溯属性','d','DE-02 AC-02','改 film.html 契约，换来“每个 clip 来自哪个观察”可查。'],
+['P2','结构模板 / 参考片拆解','n','RV-07 OR-01','把一部片的结构（章节、时长、节拍）存成可复用的格式。']];
+
+const PH=Object.keys(PHASES), ORDER={T1:1,T2:2,T3:3};
+document.querySelectorAll('.nAtoms').forEach(el=>el.textContent=ATOMS.length);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const phOf=id=>id.slice(0,2);
+const link=id=>`<a href="#${id}" style="--c:var(${PHASES[phOf(id)][2]})">${id}</a>`;
+const chip=k=>`<i class="chip ${S[k][1]}">${S[k][0]}</i>`;
+
+// 痛点矩阵
+document.querySelector('#painTable tbody').innerHTML=Object.entries(PAINS).map(([p,[n,ev]])=>
+  `<tr><td><span class="pain">${p}</span> <span class="painname">${n}</span></td><td>${ev}</td>`+
+  PH.map(ph=>`<td><div class="ids">${ATOMS.filter(a=>phOf(a[0])===ph&&a[3].includes(p)).map(a=>link(a[0])).join('')}</div></td>`).join('')+'</tr>').join('');
+
+// 任务分级
+document.getElementById('tiers').innerHTML=Object.entries(TIERS).map(([t,[n,d]])=>{
+  const req=ATOMS.filter(a=>ORDER[a[2]]<=ORDER[t]);
+  return `<div><b>${t} ${n}</b><p>${d}</p><p class="note">必做 ${req.length} 个原子</p><div class="ids">${req.map(a=>link(a[0])).join('')}</div></div>`;}).join('');
+
+// 原子
+document.getElementById('phases').innerHTML=PH.map(ph=>{
+  const [zh,en,c,desc]=PHASES[ph];
+  return `<section class="phase" id="ph-${ph}" style="--c:var(${c})">
+  <div class="phase-head"><span class="ph">${ph} · ${en}</span><h3>${zh}</h3><p>${desc}</p></div>
+  <div class="atoms"><div class="atom-h" aria-hidden="true"><span>原子</span><span>粒度与产物</span><span>工具支撑</span><span>完成判据</span></div>
+  ${ATOMS.filter(a=>phOf(a[0])===ph).map(([id,name,tier,pains,grain,out,tools,done])=>
+    `<div class="atom" id="${id}" data-tier="${tier}" data-pains="${pains.join(' ')}" data-status="${tools.map(t=>t[0]).join(' ')}">
+      <div><div class="id">${id}</div><div class="name">${name}</div><div class="meta">${pains.map(p=>`<i class="pain" title="${esc(PAINS[p][0])}">${p}</i>`).join('')}<i class="tier" title="${esc(TIERS[tier][0])}起必做">${tier}+</i></div></div>
+      <div class="grain">${grain}<span class="out">产物：${out}</span></div>
+      <ul>${tools.map(([k,t])=>`<li>${chip(k)}<span>${t}</span></li>`).join('')}</ul>
+      <div class="done">${done}</div></div>`).join('')}
+  </div></section>`;}).join('');
+
+// 筛选：组内单选，组间取交集
+const F={pain:'',tier:'',status:''};
+function group(el,key,items){
+  el.style.cssText='display:inline-flex;flex-wrap:wrap;gap:6px';
+  el.innerHTML=[['','全部'],...items].map(([v,l,t])=>`<button type="button" data-k="${key}" data-v="${v}" aria-pressed="${v===''}"${t?` title="${esc(t)}"`:''}>${l}</button>`).join('');
+}
+group(document.getElementById('fPain'),'pain',Object.entries(PAINS).map(([p,[n]])=>[p,p,n]));
+group(document.getElementById('fTier'),'tier',Object.entries(TIERS).map(([t,[n]])=>[t,t,n]));
+group(document.getElementById('fStatus'),'status',Object.entries(S).map(([k,[n]])=>[k,n]));
+function apply(){
+  let n=0;
+  document.querySelectorAll('.atom').forEach(a=>{
+    const ok=(!F.pain||a.dataset.pains.split(' ').includes(F.pain))
+      &&(!F.tier||ORDER[a.dataset.tier]<=ORDER[F.tier])
+      &&(!F.status||a.dataset.status.split(' ').includes(F.status));
+    a.classList.toggle('dim',!ok); if(ok)n++;
+  });
+  document.querySelectorAll('.phase').forEach(p=>p.style.display=p.querySelector('.atom:not(.dim)')?'':'none');
+  document.getElementById('count').textContent=`显示 ${n} / ${ATOMS.length}`;
+}
+document.querySelector('.filters').addEventListener('click',e=>{
+  const b=e.target.closest('button'); if(!b)return;
+  F[b.dataset.k]=b.dataset.v;
+  document.querySelectorAll(`.filters button[data-k="${b.dataset.k}"]`).forEach(x=>x.setAttribute('aria-pressed',x===b));
+  apply();
+});
+apply();
+
+// 跳到原子时清掉筛选并高亮
+addEventListener('hashchange',()=>{
+  const el=document.getElementById(location.hash.slice(1));
+  if(!el||!el.classList.contains('atom'))return;
+  if(el.classList.contains('dim')){Object.keys(F).forEach(k=>F[k]='');document.querySelectorAll('.filters button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.v===''));apply();el.scrollIntoView();}
+  document.querySelectorAll('.atom.hit').forEach(x=>x.classList.remove('hit'));el.classList.add('hit');
+});
+
+// 工具清单
+document.querySelector('#toolTable tbody').innerHTML=TOOLS.map(([pr,name,k,ids,note])=>
+  `<tr><td class="num"><b>${pr}</b></td><td>${name}</td><td>${chip(k)}</td><td><div class="ids">${ids.split(' ').map(link).join('')}</div></td><td>${note}</td></tr>`).join('');
+</script>
+</body>
+</html>

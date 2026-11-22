@@ -1,0 +1,285 @@
+diff --git a/.changeset/dsh-next-agent.md b/.changeset/dsh-next-agent.md
+new file mode 100644
+index 0000000..87bf035
+--- /dev/null
++++ b/.changeset/dsh-next-agent.md
+@@ -0,0 +1,6 @@
++---
++'@openfilm/desktop': patch
++---
++
++Find the `dsh` inside a local DSH NEXT (DeepSeek Harness desktop) app and start it through a shim, so the DeepSeek
++Harness agent can be used from the desktop app without a separate CLI install.
+diff --git a/apps/desktop/src/agent-installation.mjs b/apps/desktop/src/agent-installation.mjs
+index 6fdfafc..03d6b9b 100644
+--- a/apps/desktop/src/agent-installation.mjs
++++ b/apps/desktop/src/agent-installation.mjs
+@@ -6,8 +6,9 @@
+  * Reads no Electron module, so `node --test` can use it.
+  */
+ import { execFileSync } from 'node:child_process';
+-import { accessSync, closeSync, constants, lstatSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync } from 'node:fs';
+-import { homedir } from 'node:os';
++import { createHash } from 'node:crypto';
++import { accessSync, closeSync, constants, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
++import { homedir, tmpdir } from 'node:os';
+ import { basename, delimiter, dirname, isAbsolute, join } from 'node:path';
+ 
+ import { AGENT_DEFINITIONS, OWN_AGENT_IDS } from './agent-definitions.mjs';
+@@ -51,6 +52,45 @@ export const AGENT_PROGRAMS = Object.freeze({
+ /* where DeepSeek Harness is inside DeepSeek Harness.app, its desktop app (macOS) */
+ const DSH_IN_APP = 'Contents/Resources/runtime/cli/bin/dsh';
+ 
++/* DSH NEXT (a DeepSeek Harness desktop build) keeps the `dsh` CLI inside its own app archive, which only its Electron
++   can load as Node: `ELECTRON_RUN_AS_NODE=1 "DSH NEXT.exe" "?app.asar/node_modules/@deepseek-ai/dsh/lib/bin.js"`.
++   No shim is installed beside it, so one is written in a folder of the app's own (named for the archive's path): the
++   `.asar` in it keeps cmdTarget from taking the window program for the command, and agents.mjs starts it through
++   cmd.exe as it does any other shim. */
++const DSH_NEXT_SCRIPT = ['resources', 'app.asar', 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js'];
++const dshNextPattern = /^(?:DSH NEXT|DeepSeek Harness)(?:\s|$)/i;
++
++function dshNextShimAt(root, { win = windows } = {}) {
++  if (!win) return null;
++  const exe = join(root, 'DSH NEXT.exe');
++  const script = join(root, ...DSH_NEXT_SCRIPT);
++  const resources = join(root, 'resources');
++  /* the script lives inside the archive, which only DSH NEXT's own Electron can read: the archive is what is there.
++     Electron reads a path to an `.asar` as the archive's own root, so `stat` says it is not a file: the folder's
++     listing tells that the archive is there. */
++  const archiveThere = presentFile(join(resources, 'app.asar')) || listedIn(resources, 'app.asar');
++  if (!presentFile(exe) || !archiveThere) return null;
++  const dir = join(tmpdir(), 'openfilm-dsh-next', createHash('sha1').update(root.toLowerCase()).digest('hex').slice(0, 12));
++  const file = join(dir, 'dsh.cmd');
++  const text = `@echo off\r\nset "ELECTRON_RUN_AS_NODE=1"\r\n"${exe}" "${script}" %*\r\n`;
++  try {
++    mkdirSync(dir, { recursive: true });
++    if (!existsFile(file) || readFileSync(file, 'utf8') !== text) writeFileSync(file, text);
++    return file;
++  } catch { return null; }
++}
++
++/** The `dsh` command of a DSH NEXT (or DeepSeek Harness) installed on this computer, through a shim of the app's. */
++export function dshNextShim(home = homedir(), { win = windows, windowsApps } = {}) {
++  if (!win) return null;
++  const roots = unique([...windowsAppDirs('deepseek', home, windowsApps), ...folders(join(localAppData(home), 'Programs'), dshNextPattern)], true);
++  for (const root of roots) {
++    const shim = dshNextShimAt(root, { win });
++    if (shim) return shim;
++  }
++  return null;
++}
++
+ /** %LOCALAPPDATA% (Windows). */
+ const localAppData = (home) => (home === homedir() && process.env.LOCALAPPDATA) || join(home, 'AppData', 'Local');
+ const roamingAppData = (home) => (home === homedir() && process.env.APPDATA) || join(home, 'AppData', 'Roaming');
+@@ -368,6 +408,11 @@ function presentFile(path) {
+   try { const s = lstatSync(path, { throwIfNoEntry: false }); return Boolean(s && (s.isFile() || s.isSymbolicLink())); } catch { return false; }
+ }
+ 
++/** Whether a folder lists a file by this name: Electron's `stat` cannot see an `.asar` archive itself. */
++function listedIn(dir, name) {
++  try { return readdirSync(dir).some((n) => n.toLowerCase() === name.toLowerCase()); } catch { return false; }
++}
++
+ /** each folder once (on Windows whatever its case), as first spelled */
+ function unique(dirs, win) {
+   const seen = new Map();
+@@ -483,12 +528,12 @@ const WINDOWS_APP_NAMES = {
+   codebuddy: /^CodeBuddy(?:\s|$)/i,
+   kimi: /^Kimi(?:\s|$)/i,
+   minimax: /^MiniMax(?:\s|$)/i,
+-  deepseek: /^DeepSeek Harness(?:\s|$)/i,
++  deepseek: /^(?:DeepSeek Harness|DSH NEXT)(?:\s|$)/i,
+   antigravity: /^(?:Google\s+)?Antigravity(?:\s|$)/i,
+ };
+ const WINDOWS_APP_FOLDERS = {
+   copilot: /^GitHub Copilot$/i, cursor: /^cursor$/i, opencode: /^(?:@opencodedesktop|OpenCode)$/i,
+-  codebuddy: /^CodeBuddy/i, kimi: /^Kimi/i, minimax: /^MiniMax/i, deepseek: /^DeepSeek Harness$/i,
++  codebuddy: /^CodeBuddy/i, kimi: /^Kimi/i, minimax: /^MiniMax/i, deepseek: /^(?:DeepSeek Harness|DSH NEXT)$/i,
+   antigravity: /^Antigravity$/i,
+ };
+ const directoryExists = (dir) => { try { return statSync(dir).isDirectory(); } catch { return false; } };
+@@ -538,13 +583,13 @@ export function chosenProgram(path, { names = [], win = windows, home = homedir(
+       }
+       if (best) return best;
+     }
+-    const app = folder || (names.includes('dsh') && /^DeepSeek Harness\.exe$/i.test(basename(path)))
++    const app = folder || (names.includes('dsh') && /^(?:DSH NEXT|DeepSeek Harness)\.exe$/i.test(basename(path)))
+       || (names.includes('opencode') && /^OpenCode\.exe$/i.test(basename(path)));
+     if (app) {
+       const bundled = [
+-        ...(names.includes('dsh') ? [join(root, 'resources', 'runtime', 'cli', 'bin', 'dsh.cmd')] : []),
++        ...(names.includes('dsh') ? [dshNextShimAt(root, { win }), join(root, 'resources', 'runtime', 'cli', 'bin', 'dsh.cmd')] : []),
+         ...(names.includes('opencode') ? [join(root, 'resources', 'opencode-cli.exe')] : []),
+-      ].find((file) => presentFile(file) && !notTheAgent('', file, { win: true }));
++      ].filter(Boolean).find((file) => presentFile(file) && !notTheAgent('', file, { win: true }));
+       if (bundled) return isCmdScript(bundled) ? cmdTarget(bundled) ?? bundled : bundled;
+     }
+   }
+@@ -613,6 +658,8 @@ export function detectAgentInstallation(id, { home = homedir(), env = process.en
+     return { installed: true, cli, source: 'path', install };
+   }
+   cli = copies[0] ?? null;
++  /* DSH NEXT has no shim beside its program: one of the app's own starts its archive's `dsh` */
++  if (!cli && id === 'deepseek') cli = dshNextShim(home, { win, windowsApps });
+   if (cli && (id === 'opencode' || id === 'copilot')) {
+     let version = versionOf(cli);
+     for (const copy of copies.slice(1)) {
+diff --git a/apps/desktop/src/agent-installation.test.mjs b/apps/desktop/src/agent-installation.test.mjs
+index ad68f00..c87e199 100644
+--- a/apps/desktop/src/agent-installation.test.mjs
++++ b/apps/desktop/src/agent-installation.test.mjs
+@@ -1,9 +1,9 @@
+ import { test } from 'node:test';
+ import assert from 'node:assert/strict';
+-import { mkdirSync, mkdtempSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
++import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+ import { tmpdir } from 'node:os';
+ import { join } from 'node:path';
+-import { AGENT_INSTALLERS, antigravityVersion, chosenProgram, claudeAppCli, claudeUpdate, codexAppCopies, claudeVersion, cmdTarget, codexVersion, consoleProgram, desktopApp, detectAgentInstallation, findExecutable, installCommand, laterVersion, notTheAgent, opencodeVersion, searchReport, windowsBinDirs } from './agent-installation.mjs';
++import { AGENT_INSTALLERS, antigravityVersion, chosenProgram, claudeAppCli, claudeUpdate, codexAppCopies, claudeVersion, cmdTarget, codexVersion, consoleProgram, desktopApp, detectAgentInstallation, dshNextShim, findExecutable, installCommand, laterVersion, notTheAgent, opencodeVersion, searchReport, windowsBinDirs } from './agent-installation.mjs';
+ 
+ test("an npm .cmd shim (Windows) runs its package's script: that is what gets started", () => {
+   const npm = mkdtempSync(join(tmpdir(), 'of-npm-'));
+@@ -629,6 +629,24 @@ test('DeepSeek Harness in a custom Windows folder: automatic discovery and choos
+   assert.equal(notTheAgent('deepseek', shim, { chosen: gui, win: true }), null);
+ });
+ 
++test('DSH NEXT keeps dsh inside its app archive: a shim of the app starts it, and choosing the app keeps that shim', () => {
++  const home = mkdtempSync(join(tmpdir(), 'of-dsh-next-'));
++  const root = join(home, 'AppData', 'Local', 'Programs', 'DSH NEXT');
++  put(join(root, 'DSH NEXT.exe'), peProgram(2));
++  put(join(root, 'resources', 'app.asar'));
++  const opts = { home, env: { PATH: '' }, pathDirs: [], applicationDirs: [], win: true,
++    windowsApps: [{ name: 'DSH NEXT 2.0.20-next', directories: [root] }] };
++  const found = detectAgentInstallation('deepseek', opts);
++  assert.equal(found.installed, true);
++  assert.equal(found.source, 'app');
++  assert.equal(found.cli, dshNextShim(home, { win: true, windowsApps: opts.windowsApps }));
++  const text = readFileSync(found.cli, 'utf8');
++  assert.match(text, /ELECTRON_RUN_AS_NODE=1/);
++  assert.match(text, /app\.asar/);
++  assert.equal(cmdTarget(found.cli), null, 'the shim itself is what starts it, not the window program it names');
++  assert.equal(chosenProgram(root, { names: ['dsh'], win: true, home }), found.cli);
++});
++
+ test('the remaining Windows CLI installers are found outside PATH without counting desktop executables', () => {
+   const home = mkdtempSync(join(tmpdir(), 'of-cli-installers-'));
+   const local = join(home, 'AppData', 'Local');
+diff --git a/docs/dsh-next.md b/docs/dsh-next.md
+new file mode 100644
+index 0000000..c0148af
+--- /dev/null
++++ b/docs/dsh-next.md
+@@ -0,0 +1,111 @@
++# DSH NEXT 支持：仓库改动说明
++
++支持本机安装的 **DSH NEXT**（DeepSeek Harness 桌面版）：把它识别为 `deepseek` agent，并用它自带的 Electron
++以 Node 模式运行 app 归档里的 `dsh`，不需要单独安装 `dsh` CLI。
++
++## 改动文件
++
++| 文件 | 内容 |
++| --- | --- |
++| `apps/desktop/src/agent-installation.mjs` | 识别 DSH NEXT、生成启动 shim、检测与手动选择时的回退 |
++| `apps/desktop/src/agent-installation.test.mjs` | 新增 DSH NEXT 的检测与选择用例 |
++| `.changeset/dsh-next-agent.md` | `@openfilm/desktop` 的 patch changeset |
++
++## 1. 识别 `DSH NEXT` 的安装名
++
++`apps/desktop/src/agent-installation.mjs:531`（`WINDOWS_APP_NAMES`）、`:536`（`WINDOWS_APP_FOLDERS`）：
++
++```js
++deepseek: /^(?:DeepSeek Harness|DSH NEXT)(?:\s|$)/i,
++```
++
++原来只匹配 `DeepSeek Harness`。现在开始菜单注册名、安装文件夹名是 `DSH NEXT` 也能命中。
++
++## 2. 生成 `dsh.cmd` shim
++
++`apps/desktop/src/agent-installation.mjs:60`（`DSH_NEXT_SCRIPT`）、`:63`（`dshNextShimAt`）、`:84`（`dshNextShim`）
++
++DSH NEXT 的 `dsh` 在 `resources/app.asar` 内，只有它自己的 Electron 能加载，安装目录旁没有 shim。
++`dshNextShimAt(root)` 在满足以下条件时生成 shim：
++
++- `<root>/DSH NEXT.exe` 存在；
++- `<root>/resources/app.asar` 存在。
++
++生成位置：`%TEMP%\openfilm-dsh-next\<root 路径 sha1 前 12 位>\dsh.cmd`，内容：
++
++```bat
++@echo off
++set "ELECTRON_RUN_AS_NODE=1"
++"<root>\DSH NEXT.exe" "<root>\resources\app.asar\node_modules\@deepseek-ai\dsh\lib\bin.js" %*
++```
++
++内容未变则不重写。`dshNextShim()` 依次在 Windows 开始菜单注册的目录、`%LOCALAPPDATA%\Programs` 下匹配
++`DSH NEXT` / `DeepSeek Harness` 的文件夹。
++
++生成的 shim 交给现有的 `.cmd` 启动路径（`agents.mjs` 用 `cmd.exe /d /s /c` 启动，
++`windowsVerbatimArguments` 保留带空格的路径）。`cmdTarget()` 对它会返回 `null`（目标是 asar 内路径），
++因此不会被 `notTheAgent()` 当成「指向桌面程序的快捷方式」拒绝。
++
++## 3. 手动选择程序时也使用 shim
++
++`apps/desktop/src/agent-installation.mjs:583`（`chosenProgram`）
++
++```js
++...(names.includes('dsh') ? [dshNextShimAt(root, { win }), join(root, 'resources', 'runtime', 'cli', 'bin', 'dsh.cmd')] : []),
++```
++
++候选列表先试 DSH NEXT 的 shim，再试原有的 `runtime/cli/bin/dsh.cmd`；数组经过 `filter(Boolean)`，
++因为 `dshNextShimAt` 可能返回 `null`。
++
++## 4. 检测结果回退到 shim
++
++`apps/desktop/src/agent-installation.mjs:662`（`detectAgentInstallation`）
++
++```js
++cli = copies[0] ?? null;
++/* DSH NEXT has no shim beside its program: one of the app's own starts its archive's `dsh` */
++if (!cli && id === 'deepseek') cli = dshNextShim(home, { win, windowsApps });
++```
++
++没有这一步时，`desktopApp()` 能识别出装了 DeepSeek Harness，但 `cli` 为 `null`，界面显示「未找到」。
++
++## 5. Electron 的 `.asar` 路径判断
++
++`apps/desktop/src/agent-installation.mjs:412`（`listedIn`）
++
++Electron 会把含 `app.asar` 的路径当成 archive 内部路径：`fs.statSync('<...>\resources\app.asar')`
++得到的是 archive 的根，不是文件，`presentFile()` 返回 `false`。
++因此 `dshNextShimAt` 用两种方式判断归档是否存在：
++
++```js
++const archiveThere = presentFile(join(resources, 'app.asar')) || listedIn(resources, 'app.asar');
++```
++
++`listedIn(dir, name)` 用 `readdirSync(dir)` 找同名条目（不区分大小写），不受 Electron asar 处理影响。
++
++## 6. 测试
++
++`apps/desktop/src/agent-installation.test.mjs:632`
++
++新增用例 `DSH NEXT keeps dsh inside its app archive`，断言：
++
++- `detectAgentInstallation('deepseek')` 返回 `installed: true`、`source: 'app'`；
++- `cli` 等于 `dshNextShim()` 生成的路径；
++- shim 文本包含 `ELECTRON_RUN_AS_NODE=1` 和 `app.asar`；
++- `cmdTarget(shim) === null`；
++- `chosenProgram(root, ...)` 返回同一个 shim。
++
++`node --test apps/desktop/src/agent-installation.test.mjs`：45 个测试全部通过。
++
++## 7. Changeset
++
++`.changeset/dsh-next-agent.md`：
++
++```md
++---
++'@openfilm/desktop': patch
++---
++
++Find the `dsh` inside a local DSH NEXT (DeepSeek Harness desktop) app and start it through a shim, so the DeepSeek
++Harness agent can be used from the desktop app without a separate CLI install.
++```

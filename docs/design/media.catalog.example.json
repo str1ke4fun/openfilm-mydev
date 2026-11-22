@@ -1,0 +1,352 @@
+{
+  "version": 1,
+  "providers": {
+    "media-primary": {
+      "name": "主媒体网关（OpenAI 兼容）",
+      "api": "openai-media",
+      "baseURL": "https://media.example.com/v1",
+      "apiKeyEnv": "MEDIA_PRIMARY_API_KEY",
+      "enabled": true,
+      "models": [
+        {
+          "id": "image-v1",
+          "name": "Image v1",
+          "capability": "image",
+          "io": {
+            "inputs": [
+              "text",
+              "image"
+            ],
+            "outputs": [
+              "image"
+            ]
+          },
+          "spec": {
+            "ratios": [
+              "16:9",
+              "9:16",
+              "1:1",
+              "4:3",
+              "3:4"
+            ],
+            "refs": 4,
+            "sizes": [
+              "1k",
+              "2k"
+            ],
+            "transparent": false
+          },
+          "limits": {
+            "maxRefs": 4
+          },
+          "features": {
+            "referenceImages": true,
+            "transparent": false
+          },
+          "cost": {
+            "kind": "metered",
+            "note": "按网关结算"
+          },
+          "privacy": "cloud",
+          "quality": "standard",
+          "latency": "normal"
+        },
+        {
+          "id": "whisper-1",
+          "name": "Whisper",
+          "capability": "asr",
+          "io": {
+            "inputs": [
+              "audio",
+              "video"
+            ],
+            "outputs": [
+              "text",
+              "timed-words"
+            ]
+          },
+          "limits": {
+            "maxBytes": 26214400,
+            "languages": [
+              "zh",
+              "en",
+              "ja"
+            ]
+          },
+          "features": {
+            "timedWords": true
+          },
+          "cost": {
+            "kind": "metered",
+            "note": "按网关结算"
+          },
+          "privacy": "cloud",
+          "quality": "standard",
+          "latency": "fast"
+        }
+      ],
+      "keysUrl": "https://media.example.com/keys",
+      "billingUrl": "https://media.example.com/billing"
+    },
+    "media-voice": {
+      "name": "语音网关（自有 JSON 协议）",
+      "api": "media-json",
+      "baseURL": "https://voice.example.com",
+      "apiKeyEnv": "MEDIA_VOICE_API_KEY",
+      "enabled": true,
+      "models": [
+        {
+          "id": "voice-v1",
+          "name": "Voice v1",
+          "capability": "tts",
+          "io": {
+            "inputs": [
+              "text",
+              "voice-sample"
+            ],
+            "outputs": [
+              "audio",
+              "timed-words"
+            ]
+          },
+          "limits": {
+            "maxBytes": 10485760,
+            "languages": [
+              "zh",
+              "en"
+            ],
+            "voices": 2
+          },
+          "features": {
+            "voiceClone": true,
+            "dialogue": false,
+            "timedWords": true
+          },
+          "cost": {
+            "kind": "metered",
+            "note": "按网关结算"
+          },
+          "privacy": "cloud",
+          "quality": "premium",
+          "latency": "normal"
+        }
+      ],
+      "keysUrl": "https://voice.example.com/keys"
+    },
+    "fal": {
+      "name": "fal.ai",
+      "api": "fal-queue",
+      "baseURL": "https://queue.fal.run",
+      "apiKeyEnv": "FAL_KEY",
+      "enabled": true,
+      "models": [
+        {
+          "id": "fal-ai/flux-2-pro",
+          "name": "FLUX.2 [pro]",
+          "capability": "image",
+          "io": {
+            "inputs": [
+              "text"
+            ],
+            "outputs": [
+              "image"
+            ]
+          },
+          "spec": {
+            "ratios": [
+              "16:9",
+              "9:16",
+              "1:1",
+              "4:3",
+              "3:4",
+              "3:2",
+              "2:3"
+            ],
+            "refs": 0,
+            "sizes": [
+              "1k",
+              "2k"
+            ]
+          },
+          "limits": {
+            "maxRefs": 0
+          },
+          "features": {
+            "referenceImages": false,
+            "transparent": false
+          },
+          "cost": {
+            "kind": "metered",
+            "note": "按 fal.ai 账户计费"
+          },
+          "privacy": "cloud",
+          "quality": "premium",
+          "latency": "normal"
+        },
+        {
+          "id": "seedance-2.0",
+          "name": "Seedance 2.0",
+          "capability": "video",
+          "io": {
+            "inputs": [
+              "text",
+              "image",
+              "video",
+              "audio"
+            ],
+            "outputs": [
+              "video"
+            ]
+          },
+          "spec": {
+            "ratios": [
+              "21:9",
+              "16:9",
+              "4:3",
+              "1:1",
+              "3:4",
+              "9:16"
+            ],
+            "seconds": [
+              4,
+              15
+            ],
+            "refs": 9,
+            "frames": true,
+            "clip": true,
+            "voice": true
+          },
+          "limits": {
+            "maxSeconds": 15,
+            "maxRefs": 9
+          },
+          "features": {
+            "referenceImages": true,
+            "referenceVideos": true,
+            "audioInput": true,
+            "firstFrame": true,
+            "lastFrame": true
+          },
+          "cost": {
+            "kind": "metered",
+            "note": "按 fal.ai 账户计费；视频较贵，运行前确认"
+          },
+          "privacy": "cloud",
+          "quality": "premium",
+          "latency": "slow"
+        }
+      ],
+      "keysUrl": "https://fal.ai/dashboard/keys",
+      "billingUrl": "https://fal.ai/dashboard/billing"
+    },
+    "local": {
+      "name": "本地服务",
+      "api": "local",
+      "baseURL": "http://127.0.0.1:8188",
+      "enabled": true,
+      "models": [
+        {
+          "id": "local-image-v1",
+          "name": "Local Image v1",
+          "capability": "image",
+          "io": {
+            "inputs": [
+              "text"
+            ],
+            "outputs": [
+              "image"
+            ]
+          },
+          "spec": {
+            "ratios": [
+              "1:1"
+            ],
+            "sizes": [
+              "1k"
+            ]
+          },
+          "features": {
+            "referenceImages": false
+          },
+          "cost": {
+            "kind": "free"
+          },
+          "privacy": "local",
+          "quality": "draft",
+          "latency": "fast"
+        },
+        {
+          "id": "local-whisper",
+          "name": "Local Whisper",
+          "capability": "asr",
+          "io": {
+            "inputs": [
+              "audio",
+              "video"
+            ],
+            "outputs": [
+              "text",
+              "timed-words"
+            ]
+          },
+          "features": {
+            "timedWords": true
+          },
+          "cost": {
+            "kind": "free"
+          },
+          "privacy": "local",
+          "quality": "standard",
+          "latency": "normal"
+        }
+      ]
+    }
+  },
+  "routes": {
+    "image": [
+      {
+        "provider": "media-primary",
+        "model": "image-v1"
+      },
+      {
+        "provider": "fal",
+        "model": "fal-ai/flux-2-pro"
+      },
+      {
+        "provider": "local",
+        "model": "local-image-v1",
+        "when": {
+          "privacy": "local"
+        }
+      }
+    ],
+    "video": [
+      {
+        "provider": "fal",
+        "model": "seedance-2.0"
+      }
+    ],
+    "tts": [
+      {
+        "provider": "media-voice",
+        "model": "voice-v1"
+      }
+    ],
+    "asr": [
+      {
+        "provider": "media-primary",
+        "model": "whisper-1"
+      },
+      {
+        "provider": "local",
+        "model": "local-whisper"
+      }
+    ]
+  },
+  "fallback": {
+    "image": "manual",
+    "video": "manual",
+    "tts": "manual",
+    "asr": "retryable"
+  }
+}
