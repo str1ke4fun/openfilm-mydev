@@ -120,8 +120,12 @@ cpSync(productFile, join(stage, 'node_modules/openfilm/product.json'));
 /* 2b. ffmpeg and the headless browser, for the platform and chip built for */
 const { ffmpegDownloadable, fetchFfmpeg } = await import(pathToFileURL(join(desktop, 'src/ffmpeg-runtime.mjs')).href);
 const platform = win ? 'win32' : 'darwin';
-if (ffmpegDownloadable(platform, arch)) await fetchFfmpeg(join(runtime, 'ffmpeg'), { platform, arch, license: true });
-else console.warn(`No ffmpeg build for ${platform}-${arch}: this app downloads none either; people install their own.`);
+if (ffmpegDownloadable(platform, arch)) {
+  const ffmpegDir = join(runtime, 'ffmpeg');
+  /* the license and its source are a download of their own: a runtime kept from a build has them already */
+  const licensed = ['LICENSE', 'README', 'SOURCE'].every((name) => existsSync(join(ffmpegDir, name)));
+  await fetchFfmpeg(ffmpegDir, { platform, arch, license: !licensed });
+} else console.warn(`No ffmpeg build for ${platform}-${arch}: this app downloads none either; people install their own.`);
 run(process.execPath, [join(stage, 'node_modules/playwright-core/cli.js'), 'install', 'chromium-headless-shell'], {
   env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: join(runtime, 'ms-playwright'), PLAYWRIGHT_HOST_PLATFORM_OVERRIDE: win ? 'win64' : arch === 'arm64' ? 'mac15-arm64' : 'mac15' },
 });
