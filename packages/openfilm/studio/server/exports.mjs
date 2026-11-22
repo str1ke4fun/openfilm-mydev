@@ -23,7 +23,8 @@
  *                bitrate is asked with its peaks at it, so the file never comes out over
  *       preset   a platform's name, for the file name
  *       sidecar  'srt' | 'vtt': the subtitles as a file beside the video too
- *       cover    a cover of the film (`covers/<name>`, covers.mjs) drawn as the video's first frame (h264 and hevc)
+ *       cover    a cover of the film (`covers/<name>`, covers.mjs) drawn as the video's first frame (h264 and hevc);
+ *                not with a bitrate (the cover is put on in a second encode, which would not hold the rate)
  *       loudness the sound brought to this many LUFS (-70 to -5), true peaks under -1 dBTP (render --loudness);
  *                none: as mixed
  *   { kind: 'gif', frame?, fill?, width? (long side, default 640), fps? (default 15) }
@@ -342,8 +343,11 @@ function baseName(project, ask) {
 const isNum = (/** @type {unknown} */ v) => typeof v === 'number' && Number.isFinite(v);
 const between = (/** @type {unknown} */ v, /** @type {number} */ lo, /** @type {number} */ hi) => v === undefined || (isNum(v) && /** @type {number} */ (v) >= lo && /** @type {number} */ (v) <= hi);
 
-/** Check what was asked: a kind Studio exports, each field what it takes. Throws an ExportError saying what is wrong. */
-function checked(/** @type {ExportAsk} */ ask) {
+/**
+ * Check what was asked: a kind Studio exports, each field what it takes. Throws an ExportError saying what is wrong.
+ * Exported so the rules can be tested without rendering a film.
+ */
+export function checked(/** @type {ExportAsk} */ ask) {
   const kinds = ['video', 'gif', 'audio', 'stills', 'poster', 'subtitles', 'slides', 'nle', 'project'];
   if (!ask || typeof ask !== 'object' || !kinds.includes(ask.kind)) throw new ExportError(`export one of: ${kinds.join(', ')}`);
   if (ask.range !== undefined && !(Array.isArray(ask.range) && ask.range.length === 2 && isNum(ask.range[0]) && isNum(ask.range[1]) && ask.range[0] >= 0 && ask.range[1] > ask.range[0])) {
@@ -383,6 +387,8 @@ function checked(/** @type {ExportAsk} */ ask) {
       if (ask.cover !== undefined && (typeof ask.cover !== 'string' || !/^covers\/[^/]+$/.test(ask.cover))) throw new ExportError('cover: a cover of the film, covers/<name>');
       if (ask.cover !== undefined && !['h264', 'hevc'].includes(ask.codec ?? 'h264')) throw new ExportError('cover: for h264 and hevc');
       if (ask.cover !== undefined && ask.clip !== undefined) throw new ExportError('cover: for the whole film, not a clip');
+      /* the cover is put on in a second encode: a bitrate asked for the film would not hold */
+      if (ask.cover !== undefined && ask.bitrate !== undefined) throw new ExportError('cover: not with a bitrate; export at a quality, or put the cover on without one');
       if (ask.loudness !== undefined && !isLoudness(ask.loudness)) throw new ExportError(`loudness: ${LOUDNESS_RANGE[0]} to ${LOUDNESS_RANGE[1]} LUFS`);
       break;
     case 'gif':

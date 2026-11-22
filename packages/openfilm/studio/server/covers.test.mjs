@@ -152,6 +152,15 @@ test('the cover the film is shown by: the first made, until another is named', a
   await assert.rejects(setMainCover(root, 'covers/none'));
 });
 
+test('a covers.json cut short reads as none: the first cover shows instead of the page failing', async () => {
+  const root = project();
+  const a = await makeCover(root, { name: 'a', stage: { w: 200, h: 200 }, color: '#000000' });
+  const b = await makeCover(root, { name: 'b', stage: { w: 200, h: 200 }, color: '#ffffff' });
+  await setMainCover(root, b);
+  writeFileSync(join(root, '.film', 'covers.json'), '{"main":');
+  assert.equal(await mainCover(root, await listCovers(root)), a);
+});
+
 test('a design cancelled: the cover put back as it was, one made in it taken to the recycle bin', async () => {
   const root = project();
   const folder = await makeCover(root, { name: 'a', stage: { w: 200, h: 200 }, color: '#000000' });

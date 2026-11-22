@@ -7,6 +7,29 @@ import { join } from 'node:path';
 import { filmHtml } from '../../src/film-doc.mjs';
 import { listProjects, openProject } from './projects.mjs';
 import { startStudio } from './server.mjs';
+import { binRestore, binList, recycle } from './recycle-bin.mjs';
+
+test('a file named item.json keeps its bytes and its name through the recycle bin', async () => {
+  const scratch = await mkdtemp(join(tmpdir(), 'of-recycle-item-'));
+  const before = process.env.OPENFILM_SHARED_HOME;
+  process.env.OPENFILM_SHARED_HOME = join(scratch, 'shared');
+  try {
+    const dir = join(scratch, 'project', 'assets');
+    await mkdir(dir, { recursive: true });
+    const file = join(dir, 'item.json');
+    await writeFile(file, '{"mine":true}\n');
+    await recycle(file);
+    assert.equal(existsSync(file), false);
+    const [item] = await binList();
+    assert.deepEqual([item.name, item.kind], ['item.json', 'file']);
+    const restored = await binRestore([item.id]);
+    assert.equal(restored[0].path, file);
+    assert.equal(await readFile(file, 'utf8'), '{"mine":true}\n');
+  } finally {
+    if (before === undefined) delete process.env.OPENFILM_SHARED_HOME; else process.env.OPENFILM_SHARED_HOME = before;
+    await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+});
 
 test('deletes go to OpenFilm’s recycle bin, come back where they were, and go for good only when asked', async () => {
   const scratch = await mkdtemp(join(tmpdir(), 'of-recycle-'));

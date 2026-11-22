@@ -804,6 +804,7 @@ function wake(c, from = null) {
     return awake;
   }
   /* without the fragment: which seconds play is the film's to keep (a browser would stop the video at its end) */
+  playsFrom(v, 0);
   v.src = url(c.row.src).href;
   /* an exact frame's video loads at that frame: one sought at once after loading can stay on its first frame
      (Chromium). Not while a person watches: a start set before loading stalls the whole picture for a moment */
@@ -829,6 +830,9 @@ function rest(c) {
   clearVideoEffects(c);
   clearVideoLut(c);
   const v = c.el;
+  /* the file that played may have been a graded copy of a part, whose seconds were offset: the original's own
+     seconds are absolute again, also for the next file this element loads */
+  playsFrom(v, 0);
   if (!v.paused) v.pause();
   v.preload = 'none';
   if (v.hasAttribute('src')) { v.removeAttribute('src'); v.load(); }

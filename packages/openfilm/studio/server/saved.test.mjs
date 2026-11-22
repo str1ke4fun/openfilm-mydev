@@ -276,3 +276,16 @@ test('a clip\'s own motion keyframes keep their shape when renamed, so they are 
   assert.deepEqual(Object.keys(keyframes), ['x-2--scale']);
   assert.match(named({ src: 'a.jpg', style: 'animation: x--scale 1s both' }).style, /animation: x-2--scale 1s both/);
 });
+
+test('a renamed @keyframes never lands on another name the same bundle brings', () => {
+  const { keyframes, named } = fittedKeyframes(
+    { pop: 'from { scale: 2; } to { scale: 1; }', 'pop-2': 'from { rotate: 1turn; } to { rotate: 0; }' },
+    { pop: 'from { scale: 3; } to { scale: 1; }' },
+  );
+  /* `pop` skips the bundle's own `pop-2`, so that body is not overwritten */
+  assert.deepEqual(Object.keys(keyframes).sort(), ['pop-2', 'pop-3']);
+  assert.equal(keyframes['pop-2'], 'from { rotate: 1turn; } to { rotate: 0; }');
+  assert.equal(keyframes['pop-3'], 'from { scale: 2; } to { scale: 1; }');
+  assert.match(named({ src: 'a.jpg', style: 'animation: pop 1s both' }).style, /animation: pop-3 1s both/);
+  assert.match(named({ src: 'b.jpg', style: 'animation: pop-2 1s both' }).style, /animation: pop-2 1s both/);
+});

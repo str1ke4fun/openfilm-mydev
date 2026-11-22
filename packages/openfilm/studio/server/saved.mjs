@@ -286,12 +286,19 @@ export function fittedKeyframes(/** @type {Record<string, string>} */ keyframes,
   const set = {};
   /** @type {Map<string, string>} */
   const renamed = new Map();
+  /* the bundle's own names are taken: a renamed one may not land on another that is still to come (`pop` renamed to
+     `pop-2` would otherwise be overwritten by the bundle's own `pop-2`) */
+  const reserved = new Set(Object.keys(keyframes));
   for (const [name, body] of Object.entries(keyframes)) {
     /* a clip's own motion (`<id>--scale`) keeps its shape, `<id>-2--scale`, so it is still read as a clip's own */
     const own = /^(.+)(--(?:translate|scale|rotate|opacity))$/.exec(name);
     let free = name;
-    for (let n = 2; film?.[free] != null && film[free] !== body; n++) free = own ? `${own[1]}-${n}${own[2]}` : `${name}-${n}`;
+    const taken = () => (film?.[free] != null && film[free] !== body)
+      || (set[free] != null && set[free] !== body)
+      || (free !== name && reserved.has(free));
+    for (let n = 2; taken(); n++) free = own ? `${own[1]}-${n}${own[2]}` : `${name}-${n}`;
     set[free] = body;
+    reserved.add(free);
     if (free !== name) renamed.set(name, free);
   }
   /* only the name each `animation` entry plays changes: a property or a url that reads the same is left alone */

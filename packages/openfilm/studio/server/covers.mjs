@@ -92,7 +92,9 @@ const mainNote = (/** @type {string} */ root) => join(root, '.film', 'covers.jso
  * @param {string} root @param {{ folder: string }[]} covers
  */
 export async function mainCover(root, covers) {
-  const named = await readFile(mainNote(root), 'utf8').then((t) => JSON.parse(t).main, () => null);
+  /* a note cut short by an interrupted write (or edited by hand) reads as none: the first cover shows */
+  const named = await readFile(mainNote(root), 'utf8')
+    .then((text) => { try { return JSON.parse(text).main; } catch { return null; } }, () => null);
   return covers.find((c) => c.folder === named)?.folder ?? covers[0]?.folder ?? null;
 }
 

@@ -41,8 +41,11 @@ export async function recycle(path, kind) {
   const id = randomUUID();
   const dir = join(bin, id);
   await mkdir(dir);
+  /* the bin's own note is `item.json`: a thing by that name is kept under another name, or the note would overwrite
+     it (and a folder of that name could not be written at all) */
+  const kept = basename(path).toLowerCase() === ITEM ? `${ITEM}.payload` : basename(path);
   try {
-    await rename(path, join(dir, basename(path)));
+    await rename(path, join(dir, kept));
   } catch (e) {
     await rm(dir, { recursive: true, force: true });
     if (/** @type {NodeJS.ErrnoException} */ (e).code === 'EXDEV') return moveToTrash(path);
@@ -63,15 +66,21 @@ async function sizeOf(/** @type {string} */ path) {
   return sum;
 }
 
+/** The thing kept in a bin folder (the entry beside the bin's `item.json`), or null. @param {string} dir */
+async function payloadOf(/** @type {string} */ dir) {
+  return (await readdir(dir)).find((name) => name !== ITEM) ?? null;
+}
+
 /** One thing in the bin, or null when its folder is not one. @param {string} id */
 async function readItem(id) {
   if (!ID.test(id)) return null;
   const dir = join(binDir(), id);
   try {
     const item = JSON.parse(await readFile(join(dir, ITEM), 'utf8'));
-    const name = (await readdir(dir)).find((n) => n !== ITEM);
-    if (!name || typeof item?.from !== 'string') return null;
-    return /** @type {Recycled} */ ({ id, name, from: item.from, at: String(item.at ?? ''), kind: RECYCLE_KINDS.includes(item.kind) ? item.kind : 'file', size: await sizeOf(join(dir, name)) });
+    const kept = await payloadOf(dir);
+    if (!kept || typeof item?.from !== 'string') return null;
+    /* the name it had where it was, even when the bin keeps the bytes under a name of its own */
+    return /** @type {Recycled} */ ({ id, name: basename(item.from), from: item.from, at: String(item.at ?? ''), kind: RECYCLE_KINDS.includes(item.kind) ? item.kind : 'file', size: await sizeOf(join(dir, kept)) });
   } catch { return null; }
 }
 
@@ -106,7 +115,9 @@ export async function binRestore(ids) {
     const folder = dirname(item.from);
     await mkdir(folder, { recursive: true });
     const path = join(folder, freeName(folder, basename(item.from)));
-    await rename(join(binDir(), id, item.name), path);
+    const kept = await payloadOf(join(binDir(), id));
+    if (!kept) throw new HttpError(404, 'That is not in the recycle bin any more.');
+    await rename(join(binDir(), id, kept), path);
     await rm(join(binDir(), id), { recursive: true, force: true });
     back.push({ id, path, kind: item.kind });
   }

@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createExports, diskFull, exportCapabilities, exportsRoot, ExportError, frameBox, dimsForShortEdge, keepChanges, projectFiles, projectSizes, shareOf, writableFolder } from './exports.mjs';
+import { checked, createExports, diskFull, exportCapabilities, exportsRoot, ExportError, frameBox, dimsForShortEdge, keepChanges, projectFiles, projectSizes, shareOf, writableFolder } from './exports.mjs';
 import { encoders, hardwareEncoder } from '../../src/encoders.mjs';
 import { allocateLanes, containMotion, fadeKeyframes, frameSpan, nleRate, ownLook, planNleTimeline, probeSource, xmemlDocument } from './nle.mjs';
 import { fcpxmlDocument } from './fcpxml.mjs';
@@ -1796,4 +1796,10 @@ test("a drafts folder that refuses a new folder is told apart, and the probe lea
   } finally {
     chmodSync(dir, 0o755);
   }
+});
+
+test('a cover and a bitrate are refused together: the second encode would not hold the rate', () => {
+  assert.throws(() => checked({ kind: 'video', cover: 'covers/a', bitrate: 3_000_000 }), /cover.*bitrate|bitrate.*cover/i);
+  assert.doesNotThrow(() => checked({ kind: 'video', cover: 'covers/a', quality: 'high' }));
+  assert.doesNotThrow(() => checked({ kind: 'video', bitrate: 3_000_000 }));
 });
