@@ -131,7 +131,13 @@ function PricingLink({ provider }: { provider: OwnProvider }) {
  * A service's card: its mark, name and website, with Connect (or how it is connected, and Disconnect); who it is; and
  * every kind it could make, with its models or a dash; at the foot, how it is paid.
  */
-export function ProviderDialog({ provider, hook, onClose }: { provider: OwnProvider; hook: ProvidersHook; onClose: () => void }) {
+export function ProviderDialog({ provider, hook, onClose, onEdit, onDelete }: {
+  provider: OwnProvider;
+  hook: ProvidersHook;
+  onClose: () => void;
+  onEdit?: () => void;
+  onDelete?: () => void;
+}) {
   const t = useT();
   const site = PROVIDER_SITES[provider.id];
   const kinds = SERVICE_VERBS;
@@ -145,7 +151,7 @@ export function ProviderDialog({ provider, hook, onClose }: { provider: OwnProvi
         <DialogIdentity name={provider.name} mark={<ProviderMark id={provider.id} size={24} />}
           website={site ? { href: `https://${site}`, label: site } : undefined} actions={action} status={status} />
       )} />
-      <p className="mt-5 text-[14.5px] leading-relaxed text-[var(--text-muted)]">{provider.added ? t('settings.providers.aboutAdded') : t(`settings.providers.about.${provider.id}`)}</p>
+      <p className="mt-5 text-[14.5px] leading-relaxed text-[var(--text-muted)]">{provider.defined ? t('settings.providers.aboutDefined') : provider.added ? t('settings.providers.aboutAdded') : t(`settings.providers.about.${provider.id}`)}</p>
       <h3 className="mb-1 mt-7 text-[13px] font-medium text-[var(--text-faint)]">{t('settings.providers.makes')}</h3>
       <div className="flex flex-col divide-y divide-[var(--border)] border-y border-[var(--border)]">
         {kinds.map((verb) => {
@@ -166,6 +172,12 @@ export function ProviderDialog({ provider, hook, onClose }: { provider: OwnProvi
         })}
       </div>
       <p className="mt-5 inline-flex flex-wrap items-center gap-x-1.5 text-[13px] leading-relaxed text-[var(--text-faint)]">{paid}{provider.pricingUrl ? <PricingLink provider={provider} /> : null}</p>
+      {provider.defined && (onEdit || onDelete) ? (
+        <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border)] pt-4">
+          {onDelete ? <SettingsButton variant="quiet" className="mr-auto text-[var(--err)]" onClick={onDelete}>{t('settings.providers.defined.delete')}</SettingsButton> : null}
+          {onEdit ? <SettingsButton variant="primary" onClick={onEdit}>{t('settings.providers.defined.edit')}</SettingsButton> : null}
+        </div>
+      ) : null}
     </Card>
   );
 }
@@ -246,9 +258,11 @@ function Connection({ provider, hook, header }: {
             <SettingsButton type="submit" variant="primary" disabled={!key || busy}>{t('settings.providers.save')}</SettingsButton>
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <a href={provider.keysUrl} target="_blank" rel="noreferrer" className={`${settingsLink} text-[14px]`}>
-              {t('settings.providers.getKey').replaceAll('{name}', provider.name)}<ExternalLink size={12} />
-            </a>
+            {provider.keysUrl ? (
+              <a href={provider.keysUrl} target="_blank" rel="noreferrer" className={`${settingsLink} text-[14px]`}>
+                {t('settings.providers.getKey').replaceAll('{name}', provider.name)}<ExternalLink size={12} />
+              </a>
+            ) : null}
             {/* the environment has a key for it: connect with that one, nothing to paste */}
             {provider.envKey ? (
               <button type="button" disabled={busy} onClick={() => void hook.useEnvKey(provider.id).then((ok) => { if (ok) close(); })} className={`${settingsLink} text-[14px]`}>
@@ -263,8 +277,8 @@ function Connection({ provider, hook, header }: {
   );
 }
 
-/** Adding a provider: what a built-in one has to be, and the custom services every other one works through today. */
-export function AddProviderDialog({ onCustom, onClose }: { onCustom: () => void; onClose: () => void }) {
+/** Adding a provider: what a built-in one has to be, a media service of the person's own, and the custom services every other one works through today. */
+export function AddProviderDialog({ onCustom, onDefined, onClose }: { onCustom: () => void; onDefined?: () => void; onClose: () => void }) {
   const t = useT();
   return (
     <Card label={t('settings.providers.addTitle')} onClose={onClose}>
@@ -284,7 +298,8 @@ export function AddProviderDialog({ onCustom, onClose }: { onCustom: () => void;
         ))}
       </ol>
       <div className="mt-6 flex flex-wrap items-center gap-3">
-        <SettingsButton variant="primary" onClick={onCustom}>{t('settings.providers.addCustomAction')}</SettingsButton>
+        {onDefined ? <SettingsButton variant="primary" onClick={onDefined}>{t('settings.providers.defined.add')}</SettingsButton> : null}
+        <SettingsButton variant={onDefined ? 'quiet' : 'primary'} onClick={onCustom}>{t('settings.providers.addCustomAction')}</SettingsButton>
         <a href={ADDING_PROVIDERS} target="_blank" rel="noreferrer" className={`${settingsLink} text-[14.5px]`}>
           {t('settings.providers.addHow')}<ExternalLink size={12} />
         </a>

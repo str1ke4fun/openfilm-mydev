@@ -17,6 +17,7 @@ import { SERVICE_VERBS, offered, providerOrder, useProviders, type OwnProvider, 
 import { Popover } from '@/components/Popover';
 import { ProviderMark } from './ProviderMark';
 import { AddProviderDialog, KIND_ICON, ProviderDialog, ServicesBar } from './ProvidersSection';
+import { DefinedProviderDialog } from './DefinedProviderDialog';
 import { SettingsGroup, SettingsItem, SettingsPage } from './ui';
 import { CustomServices } from './CustomServices';
 import { LocalModelsChip, LocalModelsDialog } from './LocalModels';
@@ -42,10 +43,16 @@ export function ModelsSection() {
   const state = hook.state;
   /* the card open over the page: a provider's id, 'local' (Local services), or 'add' */
   const [card, setCard] = React.useState<string | null>(null);
+  /* the person's own media service being added ('new') or edited */
+  const [editing, setEditing] = React.useState<OwnProvider | 'new' | null>(null);
   /* asks the custom services to open their form (counted, so asking again opens it again) */
   const [addCustom, setAddCustom] = React.useState(0);
   /* Local services opens its own card (LocalModelsDialog), not a service's */
   const shown = card === 'local' ? null : state?.providers.find((p) => p.id === card) ?? null;
+  const removeDefined = async (provider: OwnProvider) => {
+    if (!globalThis.confirm?.(t('settings.providers.defined.deleteConfirm').replaceAll('{name}', provider.name))) return;
+    if (await hook.removeDefined(provider.id)) setCard(null);
+  };
   const row = (verb: ProviderVerb) => <ModelRow key={verb} verb={verb} hook={hook} onConnect={setCard} />;
 
   return (
@@ -60,9 +67,12 @@ export function ModelsSection() {
         </>
       ) : null}
       <CustomServices hook={hook} adding={addCustom} />
-      {shown ? <ProviderDialog provider={shown} hook={hook} onClose={() => setCard(null)} /> : null}
+      {shown ? <ProviderDialog provider={shown} hook={hook} onClose={() => setCard(null)}
+        onEdit={shown.defined ? () => { setCard(null); setEditing(shown); } : undefined}
+        onDelete={shown.defined ? () => void removeDefined(shown) : undefined} /> : null}
       {card === 'local' ? <LocalModelsDialog hook={local} onClose={() => setCard(null)} /> : null}
-      {card === 'add' ? <AddProviderDialog onClose={() => setCard(null)} onCustom={() => { setCard(null); setAddCustom((n) => n + 1); }} /> : null}
+      {card === 'add' ? <AddProviderDialog onClose={() => setCard(null)} onCustom={() => { setCard(null); setAddCustom((n) => n + 1); }} onDefined={() => { setCard(null); setEditing('new'); }} /> : null}
+      {editing ? <DefinedProviderDialog provider={editing === 'new' ? null : editing} hook={hook} onClose={() => setEditing(null)} /> : null}
     </SettingsPage>
   );
 }

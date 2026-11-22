@@ -46,7 +46,7 @@ import {
   agentKeyOf, moveProjectToFolder, openProject, projectById, renameFolder, renameProject, studioHome, studioKey, TOOL_DIR,
 } from './projects.mjs';
 import { FetchError, createFetches, fetchFilm, parseRepoUrl } from './fetch-repo.mjs';
-import { sealKeysWith, sealPlainKeys } from './keys.mjs';
+import { readSettings, sealKeysWith, sealPlainKeys } from './keys.mjs';
 /* the app's Studio seals the person's keys with it (startStudio `sealer`) */
 export { vaultSealer } from './keys.mjs';
 import { BrowseError, browseFolder, browsePlaces } from './browse.mjs';
@@ -85,6 +85,7 @@ import { verifyPublished } from './community-publish.mjs';
 import { publishCheck } from '../../src/publish-cli.mjs';
 import { communitySources, entrySources, setCommunitySources, catalogSkills, installSkill, installedStanding, readCatalog, readDiscover, seedCatalog, uninstallSkill } from './skill-catalog.mjs';
 import { freshProviders, providersRoute } from './providers/index.mjs';
+import { withDefinedVoices } from './providers/defined.mjs';
 import { voicesRoute } from './voices.mjs';
 import { localModelsRoute } from './local-models.mjs';
 import { captionRoutes, writeSubtitleStyle } from './captions.mjs';
@@ -592,7 +593,10 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         await refreshCommunity();
         return json(res, 200, libraryIndex());
       }
-      if (parts[1] === 'voices' && parts.length === 2 && req.method === 'GET') return json(res, 200, withPairs(libraryVoices()));
+      if (parts[1] === 'voices' && parts.length === 2 && req.method === 'GET') {
+        /* the library's ready-made voices, then the voices a service the person defined in Settings declares */
+        return json(res, 200, withPairs(withDefinedVoices(libraryVoices(), await readSettings())));
+      }
       if (parts[1] === 'file' && parts.length === 2 && req.method === 'GET') {
         /* a Community sound or piece of music heard before it is here: passed on as it arrives */
         if (await streamLibrary(url.searchParams.get('path'), res)) return undefined;

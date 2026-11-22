@@ -10,6 +10,42 @@ import { lookup, useLanguage, type Language } from '../i18n/index.ts';
 
 export type ProviderVerb = 'voice' | 'tts' | 'sfx' | 'music' | 'asr' | 'cutout' | 'image-search' | 'video-search' | 'image' | 'video' | 'translate' | 'web-search' | 'web-fetch';
 
+/** The kinds a person's own media service can declare a model for (server: providers/defined.mjs). */
+export type DefinedCapability = 'tts' | 'asr' | 'image' | 'video' | 'music' | 'sfx' | 'cutout' | 'image-search' | 'video-search' | 'translate' | 'web-search';
+
+/** A voice a person's TTS model declares: its id at the service, and what the picker calls it. */
+export interface DefinedVoice {
+  id: string;
+  name?: string;
+  language?: string;
+  gender?: 'm' | 'f' | 'n';
+}
+
+/** One model of a person's own media service, as they declared it (not grouped by capability). */
+export interface DefinedModel {
+  id: string;
+  name?: string;
+  capability: DefinedCapability;
+  voices?: DefinedVoice[];
+  /** the canvas's own description (ratios, seconds, references), kept as sent */
+  spec?: import('./canvas').ModelSpec;
+  features?: Record<string, unknown>;
+  limits?: Record<string, unknown>;
+  [extra: string]: unknown;
+}
+
+/** What Settings sends for a person's own media service; no `key` keeps the one it has, '' takes it away. */
+export interface DefinedProviderFields {
+  id?: string;
+  name: string;
+  api: string;
+  baseURL: string;
+  apiKeyEnv?: string;
+  keysUrl?: string;
+  key?: string;
+  models: DefinedModel[];
+}
+
 
 export interface OwnProvider {
   id: string;
@@ -29,6 +65,14 @@ export interface OwnProvider {
   noKey?: boolean;
   /** one the person (or their agent) added on this computer, not built in */
   added?: boolean;
+  /** one the person defined in Settings → Services: an api, an address, and the models they declared */
+  defined?: boolean;
+  /** the protocol its adapter speaks (a defined service) */
+  api?: string;
+  /** where it is (a defined service) */
+  baseURL?: string;
+  /** its models as declared, with their capability and voices (a defined service) */
+  rawModels?: DefinedModel[];
   /** where its key comes from: kept by Studio, the environment, or none (not connected) */
   source: 'file' | 'env' | null;
   /** the environment has a key for it, connected or not: connecting can use that one */
@@ -87,10 +131,12 @@ export function providerOrder<P extends Pick<OwnProvider, 'id' | 'name' | 'sourc
   const sorted = [...providers].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
   const connected = sorted.filter((p) => p.source);
   const others = sorted.filter((p) => !p.source);
+  /* the person's own services are as near as the recommended ones: they put them there */
+  const own = (p: P) => 'defined' in p && Boolean((p as P & { defined?: boolean }).defined);
   return {
     connected,
-    recommended: others.filter((p) => RECOMMENDED_PROVIDERS.includes(p.id)),
-    more: others.filter((p) => !RECOMMENDED_PROVIDERS.includes(p.id)),
+    recommended: others.filter((p) => RECOMMENDED_PROVIDERS.includes(p.id) || own(p)),
+    more: others.filter((p) => !RECOMMENDED_PROVIDERS.includes(p.id) && !own(p)),
   };
 }
 
@@ -236,6 +282,9 @@ export interface ProvidersHook {
   /** one of the person's own services added (id null) or changed; resolves whether it was kept */
   saveService: (id: string | null, fields: OwnServiceFields) => Promise<boolean>;
   removeService: (id: string) => Promise<void>;
+  /** a media service the person defined (id null adds one); resolves whether it was kept */
+  saveDefined: (id: string | null, fields: DefinedProviderFields) => Promise<boolean>;
+  removeDefined: (id: string) => Promise<boolean>;
 }
 
 /** A provider's name as the language shown says it (Doubao is 豆包 in Chinese), else its own. */
@@ -297,6 +346,8 @@ export function useProviders(): ProvidersHook {
     setLibrarySearch: async (on) => { await change('library-search', '/library-search', { method: 'PUT', json: { on } }); },
     saveService: (id, fields) => change(id ?? 'custom', id ? `/custom/${encodeURIComponent(id)}` : '/custom', { method: id ? 'PUT' : 'POST', json: fields }),
     removeService: async (id) => { await change(id, `/custom/${encodeURIComponent(id)}`, { method: 'DELETE' }); },
+    saveDefined: (id, fields) => change('defined', id ? `/defined/${encodeURIComponent(id)}` : '/defined', { method: id ? 'PUT' : 'POST', json: fields }),
+    removeDefined: (id) => change(id, `/defined/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     /* asked again: what Local services makes changed (a model came, went, or was turned on or off) */
     reload: async () => {
       revision++;

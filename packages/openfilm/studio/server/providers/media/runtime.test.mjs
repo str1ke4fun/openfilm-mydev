@@ -90,3 +90,16 @@ test('probe delegates, and says unknown when the adapter cannot probe', async ()
   const unknown = createRuntimeProvider(flat, adapter(), {}, {});
   assert.equal((await unknown.probe()).status, 'unknown');
 });
+
+test('a refresh or probe that never answers is given a deadline, so Settings is not held open', async () => {
+  const hang = (/** @type {any} */ _url, /** @type {RequestInit} */ init) => new Promise((_, reject) => {
+    init.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+  });
+  const runtime = createRuntimeProvider(flat, adapter({
+    refresh: async (_provider, ctx) => { await /** @type {any} */ (ctx).fetch('https://media.example/models', {}); return []; },
+    probe: async (_provider, ctx) => { await /** @type {any} */ (ctx).fetch('https://media.example/models', {}); return {}; },
+  }), {}, {});
+  await runtime.refresh({ fetch: /** @type {any} */ (hang), timeoutMs: 20 });
+  assert.equal(runtime.degraded, true);
+  assert.equal((await runtime.probe({ fetch: /** @type {any} */ (hang), timeoutMs: 20 })).status, 'unreachable');
+});

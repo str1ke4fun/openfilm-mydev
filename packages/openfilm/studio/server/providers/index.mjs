@@ -38,6 +38,7 @@ import keenable from './keenable.mjs';
 import openfilm from './openfilm.mjs';
 import local from './local.mjs';
 import { addedProblems, addedProviders } from './added.mjs';
+import { definedFrom, removeDefined } from './defined.mjs';
 
 /**
  * @typedef {import('./contract.mjs').Provider} Provider @typedef {import('./contract.mjs').Verb} Verb
@@ -351,6 +352,8 @@ async function state() {
       const invalid = p.id === 'openfilm' && account.connection?.status === 401;
       /* `envKey`: the environment has one (connected or not), so connecting can use it */
       const inEnv = envKey(p);
+      /* a service the person defined, not a built-in module: its definition is what Settings edits */
+      const definition = BUILT_IN.some((builtIn) => builtIn.id === p.id) ? null : settings.providers?.[p.id] ?? null;
       return {
         id: p.id, name: p.name, verbs: p.verbs, models: p.models ?? {}, keysUrl: p.keysUrl, pricingUrl: p.pricingUrl, env: key?.env ?? inEnv?.env ?? p.env, envKey: Boolean(inEnv),
         /* `keyless`: it connects without a key; connected so, it has no last four */
@@ -363,6 +366,8 @@ async function state() {
         ...(p.id === 'openfilm' && profile ? { profile } : {}),
         /* one the person added (added.mjs), not built in */
         ...(p.added ? { added: true } : {}),
+        /* one the person defined in Settings → Services: what it is, and its models as written (not grouped) */
+        ...(definition ? { defined: true, api: definition.api, baseURL: definition.baseURL, rawModels: definition.models ?? [] } : {}),
       };
     }),
     /* the added services left out, and why */
@@ -408,6 +413,42 @@ async function state() {
  */
 export async function providersRoute(req, res, parts, { openBrowser }) {
   if (!parts.length && req.method === 'GET') return json(res, 200, await state());
+  /* the person's own media services (defined.mjs): a flat provider with its models and an optional voice list */
+  if (parts[0] === 'defined' && parts.length <= 2) {
+    const id = parts[1] ?? null;
+    if (id === null ? req.method !== 'POST' : req.method !== 'PUT' && req.method !== 'DELETE') throw new HttpError(405, 'POST to add, PUT or DELETE one');
+    try {
+      if (req.method === 'DELETE') {
+        await changeSettings((s) => removeDefined(s, id));
+      } else {
+        const input = /** @type {Record<string, unknown>} */ (await readJson(req));
+        if (id !== null && !(await readSettings()).providers?.[id]) throw new HttpError(404, 'There is no such service.');
+        /* the key is checked before the settings change: a refused one leaves the old one in place */
+        /** @type {string | undefined} */
+        let key;
+        if (input.key !== undefined) {
+          try { key = input.key === '' ? '' : cleanKey(input.key); }
+          catch (e) { throw new HttpError(400, /** @type {Error} */ (e).message); }
+        }
+        await changeSettings((s) => {
+          const taken = new Set([...BUILT_IN.map((p) => p.id), ...Object.keys(s.providers ?? {})].filter((one) => one !== id));
+          const saved = definedFrom(input, { id, taken });
+          s.providers = { ...(s.providers ?? {}), [saved.id]: saved.provider };
+          if (key !== undefined) {
+            if (key === '') delete s.keys[saved.id];
+            else s.keys[saved.id] = key;
+          }
+          s.off = (s.off ?? []).filter((one) => one !== saved.id);
+        });
+      }
+    } catch (e) {
+      const status = /** @type {{ status?: number }} */ (e)?.status;
+      if (status) throw new HttpError(status, /** @type {Error} */ (e).message);
+      throw e;
+    }
+    await freshProviders({ force: true });
+    return json(res, 200, await state());
+  }
   if (parts[0] === 'custom' && parts.length <= 2) {
     const id = parts[1] ?? null;
     if (id === null ? req.method !== 'POST' : req.method !== 'PUT' && req.method !== 'DELETE') throw new HttpError(405, 'POST to add, PUT or DELETE one');

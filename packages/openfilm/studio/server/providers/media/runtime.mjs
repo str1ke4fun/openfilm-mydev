@@ -51,6 +51,15 @@ export function createRuntimeProvider(flat, adapter, settings = {}, env = {}) {
   /** The key this provider would run with, for free probes and refreshes. */
   const key = () => settings.keys?.[flat.id] || (flat.apiKeyEnv ? env[flat.apiKeyEnv] ?? '' : '');
 
+  /** A refresh or probe of a service that does not answer must not hold Settings open: each request gets a deadline.
+   * @param {{ fetch?: typeof fetch, timeoutMs?: number }} [options] */
+  const withDeadline = (options = {}) => {
+    const doFetch = options.fetch ?? fetch;
+    const timeoutMs = options.timeoutMs ?? 10_000;
+    return (/** @type {any} */ input, /** @type {RequestInit} */ init = {}) =>
+      doFetch(input, { ...init, signal: init.signal ?? AbortSignal.timeout(timeoutMs) });
+  };
+
   /** @type {RuntimeProvider & { degraded?: boolean }} */
   const runtime = {
     id: flat.id,
@@ -59,6 +68,8 @@ export function createRuntimeProvider(flat, adapter, settings = {}, env = {}) {
     keysUrl: flat.keysUrl ?? '',
     billingUrl: flat.billingUrl ?? '',
     ...(flat.pricingUrl ? { pricingUrl: flat.pricingUrl } : {}),
+    /* no key named: it connects in one click, as a free service does (a person may still add an environment name) */
+    ...(flat.apiKeyEnv ? {} : { keyless: true }),
     verbs: /** @type {any[]} */ ([]),
     models: {},
     mediaProvider: flat,
@@ -82,7 +93,7 @@ export function createRuntimeProvider(flat, adapter, settings = {}, env = {}) {
     async refresh(options = {}) {
       if (!adapter.refresh) return;
       try {
-        const found = await adapter.refresh(flat, { key: key(), ...options });
+        const found = await adapter.refresh(flat, { key: key(), ...options, fetch: withDeadline(options) });
         if (Array.isArray(found) && found.length) {
           /* merge by id: a discovered list adds/updates fields, it does not erase a model the person declared */
           const byId = new Map((flat.models ?? []).map((model) => [model.id, model]));
@@ -104,7 +115,7 @@ export function createRuntimeProvider(flat, adapter, settings = {}, env = {}) {
     async probe(options = {}) {
       if (!adapter.probe) return { status: 'unknown', checkedAt: Date.now() };
       try {
-        return await adapter.probe(flat, { key: key(), ...options });
+        return await adapter.probe(flat, { key: key(), ...options, fetch: withDeadline(options) });
       } catch (e) {
         return { status: 'unreachable', checkedAt: Date.now(), detail: e instanceof Error ? e.message : String(e) };
       }

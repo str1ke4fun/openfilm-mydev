@@ -27,6 +27,7 @@
  *     languages?: string[],
  *     voices?: number,
  *   },
+ *   voices?: { id: string, name?: string, language?: string, gender?: 'm' | 'f' | 'n' }[],
  *   features?: {
  *     referenceImages?: boolean | number,
  *     referenceVideos?: boolean | number,

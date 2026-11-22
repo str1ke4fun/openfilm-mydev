@@ -32,6 +32,7 @@
 | SPEC-006 | [SPEC-006 非专业用户引导](specs/2026-11-20-novice-onboarding-design.zh-CN.md) | spec | 待审 | [SPEC-002](specs/2026-11-20-harness-providers-design.zh-CN.md)、R-504、R-501、R-507、R-508 |
 | SPEC-007 | [SPEC-007 路线图](specs/2026-11-20-roadmap.zh-CN.md) | spec | 参考 | [SPEC-005](specs/2026-11-20-clip-perception-design.zh-CN.md)、R-503 |
 | SPEC-008 | [SPEC-008 工作区整理](specs/2026-11-20-workspace-reorganization-design.zh-CN.md) | spec | 草案 | 文档结构与本索引 |
+| SPEC-009 | [SPEC-009 自由的媒体模型管理](specs/2026-11-22-free-media-models-design.zh-CN.md) | spec | 已定 | R-510、R-509、SPEC-003、SPEC-004 |
 | EX-001 | [EX-001 provider catalog 示例](specs/examples/providers.catalog.example.json) | example | 参考 | R-507 |
 | EX-002 | [EX-002 媒体 catalog 示例](specs/examples/media.catalog.example.json) | example | 参考 | [SPEC-003](specs/2026-11-20-media-providers-design.zh-CN.md)、R-509 |
 | TPL-001 | [TPL-001 需求设计模板](templates/requirement-design.zh-CN.md) | template | 参考 | — |
