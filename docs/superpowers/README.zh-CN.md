@@ -51,6 +51,7 @@
 6. 要改剪片质量，先看 [SPEC-005](specs/2026-11-20-clip-perception-design.zh-CN.md) 的“现状与证据”，再看它的开放问题。
 7. 要设计非专业用户的引导，看 [SPEC-006](specs/2026-11-20-novice-onboarding-design.zh-CN.md)；重点不是教程，而是状态、错误恢复和就地操作。
 8. 要把参考片的色彩拆成模板并给素材一键同款，先看 [RES-010](research/2026-11-23-color-replication.zh-CN.md) 的方法与评测，再看 [SPEC-010](specs/2026-11-23-color-replication-design.zh-CN.md) 的格式与接口。
+9. 要按步骤实现色彩复刻，看 [计划](plans/2026-11-23-color-replication.zh-CN.md)；计划文件不入全量索引，统一由 [plans/README.md](plans/README.md) 约定。
 
 ## Superpowers 工作流
 
