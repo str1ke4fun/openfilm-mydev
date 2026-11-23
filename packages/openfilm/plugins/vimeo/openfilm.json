@@ -220,6 +220,6 @@
     "ko": "Vimeo에 영상을 게시하는 사람",
     "es": "Quien publica sus películas en Vimeo"
   },
-  "on": false,
+  "on": true,
   "beta": true
 }

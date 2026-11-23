@@ -10,64 +10,63 @@ import { readBlocks } from './plugin-blocks.mjs';
 const home = () => mkdtempSync(join(tmpdir(), 'of-plugins-'));
 const where = (h) => ({ home: h, mine: join(h, 'mine'), official: join(h, 'official') });
 
-test('the screening, the edit and the canvas are on until the person says, Color is not; the choice is kept by plugin', () => {
+test('every workbench made is on until the person says; the choice is kept by plugin', () => {
   const h = home();
-  assert.deepEqual(workbenchesOn(h), ['screening', 'edit', 'canvas']);
-  assert.deepEqual(pluginStates(h).filter((p) => p.workbench).map((p) => [p.id, p.on]), [['screening', true], ['edit', true], ['canvas', true], ['color', false]]);
-  setPluginOn('color', true, h);
+  assert.deepEqual(workbenchesOn(h), ['screening', 'edit', 'canvas', 'color']);
+  assert.deepEqual(pluginStates(h).filter((p) => p.workbench).map((p) => [p.id, p.on]), [['screening', true], ['edit', true], ['canvas', true], ['color', true]]);
+  setPluginOn('color', false, h);
   setPluginOn('canvas', false, h);
-  assert.deepEqual(workbenchesOn(h), ['screening', 'edit', 'color']);
+  assert.deepEqual(workbenchesOn(h), ['screening', 'edit']);
   /* only what was chosen is kept: a default changed in a later version reaches those who did not choose */
-  assert.deepEqual(JSON.parse(readFileSync(join(h, 'prefs.json'), 'utf8')).plugins, { color: true, canvas: false });
+  assert.deepEqual(JSON.parse(readFileSync(join(h, 'prefs.json'), 'utf8')).plugins, { color: false, canvas: false });
   assert.throws(() => setPluginOn('colour', true, h), /no plugin/);
 });
 
-test('a plugin is got before it is the person\'s, as an editor\'s extensions: one OpenFilm comes with is only turned off', () => {
+test('a plugin made comes with OpenFilm: installed and not removable, only turned off', () => {
   const h = home();
   const state = (id) => { const p = pluginStates(h).find((x) => x.id === id); return [p.installed, p.on, p.builtIn]; };
-  /* on from the start: it comes with OpenFilm; off from the start: in the store until got */
-  assert.deepEqual(state('edit'), [true, true, true]);
-  assert.deepEqual(state('color'), [false, false, false]);
-  /* got, turned off, it stays the person's; removed, it is back to never got and nothing of it is kept */
-  setPluginOn('color', true, h);
-  setPluginOn('color', false, h);
-  assert.deepEqual(state('color'), [true, false, false]);
-  removePlugin('color', h);
-  assert.deepEqual(state('color'), [false, false, false]);
-  assert.deepEqual(JSON.parse(readFileSync(join(h, 'prefs.json'), 'utf8')).plugins, {});
+  /* every plugin made is on from the start, workbenches and connectors alike */
+  for (const id of ['edit', 'color', 'screening', 'canvas', 'adobe', 'vimeo']) assert.deepEqual(state(id), [true, true, true]);
   /* one OpenFilm comes with is not removed: turned off, it is still there */
+  setPluginOn('color', false, h);
+  assert.deepEqual(state('color'), [true, false, true]);
   assert.throws(() => removePlugin('edit', h), /comes with OpenFilm/);
+  assert.throws(() => removePlugin('color', h), /comes with OpenFilm/);
   setPluginOn('edit', false, h);
   assert.deepEqual(state('edit'), [true, false, true]);
+  assert.throws(() => setPluginOn('colour', true, h), /no plugin/);
   assert.throws(() => removePlugin('colour', h), /no plugin/);
 });
 
 test('every plugin can be off at once: no workbench is shown then', () => {
   const h = home();
-  setPluginOn('canvas', false, h);
-  setPluginOn('edit', false, h);
-  setPluginOn('screening', false, h);
+  for (const id of ['canvas', 'edit', 'screening', 'color']) setPluginOn(id, false, h);
   assert.deepEqual(workbenchesOn(h), []);
-  assert.deepEqual(pluginStates(h).filter((p) => p.on), []);
+  assert.deepEqual(pluginStates(h).filter((p) => p.on && p.workbench), []);
   setPluginOn('canvas', true, h);
   assert.deepEqual(workbenchesOn(h), ['canvas']);
   /* a prefs.json written by hand: what is no plugin, or no true or false, is not followed; what else it holds is left */
   mkdirSync(h, { recursive: true });
   writeFileSync(join(h, 'prefs.json'), JSON.stringify({ plugins: { screening: false, edit: false, canvas: false, color: 'yes', other: true, media: false }, kept: 1 }));
-  assert.deepEqual(workbenchesOn(h), []);
-  setPluginOn('color', true, h);
+  /* what is not true or false is not followed, so Color keeps the default it comes with */
   assert.deepEqual(workbenchesOn(h), ['color']);
+  setPluginOn('color', false, h);
+  assert.deepEqual(workbenchesOn(h), []);
   assert.equal(JSON.parse(readFileSync(join(h, 'prefs.json'), 'utf8')).kept, 1);
 });
 
 test('an agent is given the skills the plugins on bring and require, each after those it builds on', () => {
   const h = home();
   const names = () => offeredSkills(where(h)).given.map((s) => s.name);
-  /* as made: the edit, the canvas and Screening on; the film and the media are theirs to need, color is off */
-  assert.deepEqual(names(), ['film', 'media', 'canvas']);
-  assert.equal(pluginsOffLine(h).startsWith('Plugins the person has turned off (Community › Added, in the OpenFilm menu, turns one on): color ('), true);
+  /* as made: every workbench on, so the film, its media, the canvas and the color are all given */
+  assert.deepEqual(names(), ['film', 'media', 'canvas', 'color']);
+  assert.equal(pluginsOffLine(h), null, 'none left off');
   assert.match(promptSkills(h), /^- `canvas` \(after `media`\):/m);
 
+  /* turned off, the color's skill is not given, and the agent is told the plugin is off */
+  setPluginOn('color', false, h);
+  assert.deepEqual(names(), ['film', 'media', 'canvas']);
+  assert.equal(pluginsOffLine(h).startsWith('Plugins the person has turned off (Community › Added, in the OpenFilm menu, turns one on): color ('), true);
   setPluginOn('color', true, h);
   assert.deepEqual(names(), ['film', 'media', 'canvas', 'color']);
   assert.equal(pluginsOffLine(h), null, 'none left off');
@@ -84,6 +83,7 @@ test('an agent is given the skills the plugins on bring and require, each after 
   setPluginOn('screening', true, h);
   assert.deepEqual(names(), ['film', 'media']);
   /* every plugin off: no workbench beside the conversation, so the agent makes the film alone: how one is written and its media */
+  for (const id of ['dropbox', 'frameio', 'notion', 'adobe', 'canva', 'vimeo']) setPluginOn(id, false, h);
   setPluginOn('screening', false, h);
   assert.deepEqual(names(), ['film', 'media']);
 });
@@ -107,9 +107,9 @@ test('a skill of OpenFilm\'s own has no switch of its own: the plugin it goes wi
 test('every plugin made has a switch; what is not made yet is never on, and no agent hears of it', async () => {
   const h = home();
   const state = (id) => pluginStates(h).find((p) => p.id === id);
-  /* 0.4.0 has these four workbenches and six connectors, each connector off until got; the rest come later (none listed before then) */
-  assert.deepEqual(PLUGINS.map((p) => [p.id, p.on]), [['screening', true], ['edit', true], ['canvas', true], ['color', false],
-    ['dropbox', false], ['frameio', false], ['notion', false], ['adobe', false], ['canva', false], ['vimeo', false]]);
+  /* 0.4.0 has these four workbenches and six connectors, all on in this build; the rest come later (none listed before then) */
+  assert.deepEqual(PLUGINS.map((p) => [p.id, p.on]), [['screening', true], ['edit', true], ['canvas', true], ['color', true],
+    ['dropbox', true], ['frameio', true], ['notion', true], ['adobe', true], ['canva', true], ['vimeo', true]]);
   const { CORE_SKILLS } = await import('./skills.mjs');
   /* the film's and the media's go with none: each is there while a plugin on needs it */
   assert.deepEqual(CORE_SKILLS.map((skill) => pluginOfSkill(skill)), [undefined, undefined, 'canvas']);

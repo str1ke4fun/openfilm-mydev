@@ -285,7 +285,7 @@
       ]
     }
   ],
-  "on": false,
+  "on": true,
   "skills": [
     "color"
   ],
