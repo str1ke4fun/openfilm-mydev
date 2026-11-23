@@ -3,13 +3,13 @@ id: SPEC-010
 type: spec
 status: 草案
 date: 2026-11-23
-related: [R-514, RES-010, SPEC-000]
+related: [R-514, RES-010, RES-002, SPEC-000]
 ---
 
 # 色彩复刻：参考片模板与一键同款
 
 > 基线：`dev`，`ea6f0d0`（七个插件已默认打开）。
-> 关联：[RES-010](../research/2026-11-23-color-replication.zh-CN.md)、R-514、SPEC-000 §8.10。
+> 关联：[RES-010](../research/2026-11-23-color-replication.zh-CN.md)、[RES-002](../research/2026-11-23-color-decomposition-survey.zh-CN.md)、R-514、SPEC-000 §8.10。
 > 范围：调色链、ColorDesk、color 插件 CLI/HTTP、评测工具；不改页面渲染器与成片编码器。
 > 不做什么：不训练神经网络，不做生成式重打光，不做颗粒/暗角等空间效果，不把 LUT 当作唯一模板内容。
 

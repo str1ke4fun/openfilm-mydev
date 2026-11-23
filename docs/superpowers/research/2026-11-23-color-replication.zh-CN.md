@@ -3,13 +3,13 @@ id: RES-010
 type: research
 status: 调研中
 date: 2026-11-23
-related: [R-514, SPEC-010, SPEC-000]
+related: [R-514, SPEC-010, SPEC-000, RES-002]
 ---
 
 # 色彩复刻：参考片 → 模板 → 素材
 
 > 范围：OpenFilm 的调色通路，从“看一眼参考片”到“给素材一键同款”。
-> 关联设计：[SPEC-010](../specs/2026-11-23-color-replication-design.zh-CN.md)；需求登记见 SPEC-000 §8.10。
+> 关联设计：[SPEC-010](../specs/2026-11-23-color-replication-design.zh-CN.md)；需求登记见 SPEC-000 §8.10；方法精度、工具许可与实测计划见 [RES-002](2026-11-23-color-decomposition-survey.zh-CN.md)。
 > 证据口径：本工作树（`dev`，2026-11-23）可运行的文件、命令与实测；外部文献只列名称与用途，未联网核验。
 
 ## 1. 结论摘要

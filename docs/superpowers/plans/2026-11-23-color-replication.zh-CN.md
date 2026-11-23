@@ -3,13 +3,13 @@ id: PLAN-2026-11-23-color-replication
 type: plan
 status: 待执行
 date: 2026-11-23
-related: [SPEC-010, RES-010, R-514]
+related: [SPEC-010, RES-010, RES-002, R-514]
 ---
 
 # 实现计划：色彩复刻（参考片 → 模板 → 素材）
 
 Spec：[SPEC-010](../specs/2026-11-23-color-replication-design.zh-CN.md)
-调研：[RES-010](../research/2026-11-23-color-replication.zh-CN.md)
+调研：[RES-010](../research/2026-11-23-color-replication.zh-CN.md)；方法精度、工具许可与实测计划：[RES-002](../research/2026-11-23-color-decomposition-survey.zh-CN.md)
 需求：R-514（SPEC-000 §8.10）
 
 ## 核心结论（动手前先确认）
