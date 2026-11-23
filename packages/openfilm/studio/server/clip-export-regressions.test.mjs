@@ -249,7 +249,8 @@ Caption
     const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', `fps=30,${draftRasterFilter(info, layer.segments[0])}`, '-ss', '0.3', '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-']);
     const at = (x, y) => [...raw.subarray((y * 160 + x) * 4, (y * 160 + x) * 4 + 4)];
     const visible = [];
-    for (let y = 0; y < 90; y++) for (let x = 0; x < 160; x++) if (at(x, y)[3]) visible.push([x, y]);
+    /* below 2% alpha is the tail of the cue's text-shadow blur, not a visible cue (it can reach the band's edge) */
+    for (let y = 0; y < 90; y++) for (let x = 0; x < 160; x++) if (at(x, y)[3] > 4) visible.push([x, y]);
     assert.ok(visible.length > 0, 'the caption layer contains the visible cue');
     assert.ok(visible.every(([, y]) => y >= 20 && y < 45), `the cue remains at its chosen position: ${JSON.stringify(visible.slice(0, 5))}`);
     assert.ok(visible.some(([x, y]) => { const rgba = at(x, y); return rgba[0] > 200 && rgba[1] < 20 && rgba[3] > 250; }), 'the red caption background remains');
