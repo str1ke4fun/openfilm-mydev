@@ -1,0 +1,127 @@
+// Audio baseline: deterministic synthetic signals with known structure.
+// Assertions are on structure (relative ordering, known BPM, silence interval),
+// not on model-like accuracy the pure-DSP tier cannot promise.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  createBreakdown,
+  createSyntheticAudioProvider,
+  syntheticSource,
+  clickChannels,
+  toneChannels,
+  mixChannels,
+} from '../src/index.mjs';
+
+const SR = 8000;
+
+/** @param {Float32Array[]} build @param {number} seconds */
+function audioEngine(build, seconds, ch = 1) {
+  return createBreakdown({
+    providers: { audio: createSyntheticAudioProvider({ sr: SR, seconds, ch, build: () => build }) },
+  });
+}
+
+const source = syntheticSource({ id: 'audio-a', duration: 4 });
+
+test('silence finds the inserted gap and ignores short gaps', async () => {
+  const seconds = 3;
+  const [tone] = toneChannels({ seconds, sr: SR });
+  const gapped = new Float32Array(tone.length);
+  gapped.set(tone.subarray(0, SR), 0);
+  gapped.set(tone.subarray(2 * SR), 2 * SR);
+  const b = audioEngine([gapped], seconds);
+  const [rec] = await b.run('silence', { source });
+  assert.equal(rec.confidence, 'exact');
+  assert.equal(rec.m.segments.length, 1);
+  const gap = rec.m.segments[0];
+  assert.ok(Math.abs(gap.t0 - 1) < 0.1, `gap start ${gap.t0}`);
+  assert.ok(Math.abs(gap.t1 - 2) < 0.1, `gap end ${gap.t1}`);
+  assert.ok(rec.m.ratio > 0.25 && rec.m.ratio < 0.45, `ratio ${rec.m.ratio}`);
+});
+
+test('stereo width and correlation separate identical, inverted and independent channels', async () => {
+  const [l] = toneChannels({ seconds: 2, sr: SR, freq: 300 });
+  const [r] = toneChannels({ seconds: 2, sr: SR, freq: 500 });
+  const source2 = syntheticSource({ id: 'audio-stereo', duration: 2 });
+
+  const [same] = await audioEngine([l, l], 2, 2).run('stereo', { source: source2 });
+  assert.equal(same.m.width, 0);
+  assert.equal(same.m.correlation, 1);
+  assert.equal(same.m.phaseInverted, false);
+
+  const [inverted] = await audioEngine([l, l.map((v) => -v)], 2, 2).run('stereo', { source: source2 });
+  assert.ok(inverted.m.correlation < -0.95);
+  assert.equal(inverted.m.phaseInverted, true);
+
+  const [different] = await audioEngine([l, r], 2, 2).run('stereo', { source: source2 });
+  assert.ok(different.m.width > 0.5, `width ${different.m.width}`);
+  assert.ok(Math.abs(different.m.correlation) < 0.2);
+});
+
+test('hpss separates a steady tone from a click train', async () => {
+  const [tone] = toneChannels({ seconds: 3, sr: SR });
+  const [clicks] = clickChannels({ seconds: 3, sr: SR, bpm: 120 });
+  const src = syntheticSource({ id: 'audio-hpss', duration: 3 });
+  const [t] = await audioEngine([tone], 3).run('hpss', { source: src });
+  const [c] = await audioEngine([clicks], 3).run('hpss', { source: src });
+  assert.ok(t.m.harmonicRatio > 0.8, `tone harmonic ${t.m.harmonicRatio}`);
+  assert.ok(t.m.percussiveRatio < 0.2, `tone percussive ${t.m.percussiveRatio}`);
+  assert.ok(c.m.percussiveRatio > 0.8, `click percussive ${c.m.percussiveRatio}`);
+});
+
+test('onset finds beats and ignores numerical noise on a steady tone', async () => {
+  const [clicks] = clickChannels({ seconds: 4, sr: SR, bpm: 120 });
+  const [tone] = toneChannels({ seconds: 4, sr: SR });
+  const src = syntheticSource({ id: 'audio-onset', duration: 4 });
+  const [c] = await audioEngine([clicks], 4).run('onset', { source: src });
+  assert.ok(c.m.count >= 6 && c.m.count <= 9, `click onset count ${c.m.count}`);
+  const [t] = await audioEngine([tone], 4).run('onset', { source: src });
+  assert.ok(t.m.count <= 2, `tone onset count ${t.m.count}`);
+});
+
+test('tempo reads click trains within a few BPM', async () => {
+  for (const bpm of [90, 120, 140]) {
+    const [clicks] = clickChannels({ seconds: 8, sr: SR, bpm });
+    const src = syntheticSource({ id: `audio-tempo-${bpm}`, duration: 8 });
+    const [rec] = await audioEngine([clicks], 8).run('tempo', { source: src });
+    assert.equal(rec.confidence, 'estimated');
+    assert.ok(Math.abs(rec.m.bpm - bpm) <= 3, `${bpm} -> ${rec.m.bpm}`);
+  }
+});
+
+test('music_activity and energy_curve follow the signal', async () => {
+  const [tone] = toneChannels({ seconds: 3, sr: SR });
+  const src = syntheticSource({ id: 'audio-shape', duration: 3 });
+  const [music] = await audioEngine([tone], 3).run('music_activity', { source: src });
+  assert.ok(music.m.musicRatio > 0.8, `musicRatio ${music.m.musicRatio}`);
+  assert.ok(music.m.runs.some((run) => run.value === 1));
+
+  const [energy] = await audioEngine([tone], 3).run('energy_curve', { source: src });
+  assert.equal(energy.m.points.length, 12);
+  assert.ok(energy.m.peakDb >= energy.m.meanDb);
+  assert.ok(energy.m.dynamicRangeDb >= 0);
+});
+
+test('loudness uses the provider measurement when available', async () => {
+  const [tone] = toneChannels({ seconds: 2, sr: SR, amp: 0.5 });
+  const [rec] = await audioEngine([tone], 2).run('loudness', { source });
+  assert.equal(rec.confidence, 'exact');
+  assert.ok(Number.isFinite(rec.m.integratedLufs));
+  assert.ok(rec.m.integratedLufs < 0);
+});
+
+test('vad without a model is unsupported, not a failure, and overlap degrades honestly', async () => {
+  const [mix] = mixChannels(
+    toneChannels({ seconds: 3, sr: SR, amp: 0.2 }),
+    clickChannels({ seconds: 3, sr: SR, bpm: 120 }),
+  );
+  const src = syntheticSource({ id: 'audio-vad', duration: 3 });
+  const [vad] = await audioEngine([mix], 3).run('vad', { source: src });
+  assert.equal(vad.confidence, 'unsupported');
+  assert.deepEqual(vad.warnings, ['vad-model-missing']);
+
+  const [overlap] = await audioEngine([mix], 3).run('overlap', { source: src });
+  assert.equal(overlap.confidence, 'unverified');
+  assert.deepEqual(overlap.m.overlaps, []);
+  assert.ok(overlap.warnings.includes('no-vad'));
+});

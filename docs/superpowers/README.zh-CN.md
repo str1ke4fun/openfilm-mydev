@@ -23,7 +23,7 @@
 
 | ID | 文档 | 类型 | 状态 | 关联需求 / 文档 |
 | --- | --- | --- | --- | --- |
-| SPEC-000 | [SPEC-000 定制客户端总设计](specs/2026-11-20-custom-client-design.zh-CN.md) | spec | 草案 | R-001…R-509 |
+| SPEC-000 | [SPEC-000 定制客户端总设计](specs/2026-11-20-custom-client-design.zh-CN.md) | spec | 草案 | R-001…R-513 |
 | SPEC-001 | [SPEC-001 安装与首次运行](specs/2026-11-20-install-flow-design.zh-CN.md) | spec | 待审 | R-501、R-403、R-506、R-507、R-508 |
 | SPEC-002 | [SPEC-002 Harness Provider](specs/2026-11-20-harness-providers-design.zh-CN.md) | spec | 待审 | R-502、R-506、R-507、R-508 |
 | SPEC-003 | [SPEC-003 媒体 Provider 总览](specs/2026-11-20-media-providers-design.zh-CN.md) | spec | 待审 | [SPEC-004](specs/2026-11-20-media-provider-contract-design.zh-CN.md)、R-509、R-503、R-504、R-505、R-507、R-508 |
@@ -33,11 +33,23 @@
 | SPEC-007 | [SPEC-007 路线图](specs/2026-11-20-roadmap.zh-CN.md) | spec | 参考 | [SPEC-005](specs/2026-11-20-clip-perception-design.zh-CN.md)、R-503 |
 | SPEC-008 | [SPEC-008 工作区整理](specs/2026-11-20-workspace-reorganization-design.zh-CN.md) | spec | 草案 | 文档结构与本索引 |
 | SPEC-009 | [SPEC-009 自由的媒体模型管理](specs/2026-11-22-free-media-models-design.zh-CN.md) | spec | 已定 | R-510、R-509、SPEC-003、SPEC-004 |
+| SPEC-010 | [SPEC-010 参考片拆解与同款复刻](specs/2026-11-23-reference-breakdown-design.zh-CN.md) | spec | 草案 | R-503、R-511、R-512、[RES-001](research/2026-11-23-audio-breakdown-research.zh-CN.md)、[RES-002](research/2026-11-23-color-breakdown-research.zh-CN.md)、[RES-003](research/2026-11-23-audio-breakdown-measurement.zh-CN.md)、[RES-004](research/2026-11-23-layered-visual-template-ecosystem.zh-CN.md)、[RES-005](research/2026-11-23-product-asr-path-validation.zh-CN.md) |
+| SPEC-011 | [SPEC-011 音频证据模型与原子能力](specs/2026-11-24-audio-evidence-model-design.zh-CN.md) | spec | 草案 | [SPEC-010](specs/2026-11-23-reference-breakdown-design.zh-CN.md)、[RES-006](research/2026-11-24-audio-as-readable-tree.zh-CN.md)、R-512 |
+| SPEC-012 | [SPEC-012 色彩证据模型与原子能力](specs/2026-11-24-color-evidence-model-design.zh-CN.md) | spec | 草案 | [SPEC-010](specs/2026-11-23-reference-breakdown-design.zh-CN.md)、[SPEC-011](specs/2026-11-24-audio-evidence-model-design.zh-CN.md)、R-511、[RES-002](research/2026-11-23-color-breakdown-research.zh-CN.md)、[RES-004](research/2026-11-23-layered-visual-template-ecosystem.zh-CN.md)、[RES-007](research/2026-11-24-color-as-readable-tree.zh-CN.md)、[RES-008](research/2026-11-24-color-tree-on-real-clips.zh-CN.md) |
+| SPEC-013 | [SPEC-013 可移植证据能力包（Node）](specs/2026-11-24-portable-evidence-package-design.zh-CN.md) | spec | 已定 | [SPEC-010](specs/2026-11-23-reference-breakdown-design.zh-CN.md)、[SPEC-011](specs/2026-11-24-audio-evidence-model-design.zh-CN.md)、[SPEC-012](specs/2026-11-24-color-evidence-model-design.zh-CN.md)、R-511、R-512、R-513、[RES-006](research/2026-11-24-audio-as-readable-tree.zh-CN.md)、[RES-007](research/2026-11-24-color-as-readable-tree.zh-CN.md)、[RES-008](research/2026-11-24-color-tree-on-real-clips.zh-CN.md) |
 | EX-001 | [EX-001 provider catalog 示例](specs/examples/providers.catalog.example.json) | example | 参考 | R-507 |
 | EX-002 | [EX-002 媒体 catalog 示例](specs/examples/media.catalog.example.json) | example | 参考 | [SPEC-003](specs/2026-11-20-media-providers-design.zh-CN.md)、R-509 |
 | TPL-001 | [TPL-001 需求设计模板](templates/requirement-design.zh-CN.md) | template | 参考 | — |
+| RES-001 | [RES-001 音频拆解调研](research/2026-11-23-audio-breakdown-research.zh-CN.md) | research | 调研中 | [SPEC-010](specs/2026-11-23-reference-breakdown-design.zh-CN.md)、R-512 |
+| RES-002 | [RES-002 色彩拆解与复刻调研](research/2026-11-23-color-breakdown-research.zh-CN.md) | research | 调研中 | [SPEC-010](specs/2026-11-23-reference-breakdown-design.zh-CN.md)、R-511、R-503、[RES-001](research/2026-11-23-audio-breakdown-research.zh-CN.md) |
+| RES-003 | [RES-003 音频拆解实测](research/2026-11-23-audio-breakdown-measurement.zh-CN.md) | research | 调研中 | [SPEC-010](specs/2026-11-23-reference-breakdown-design.zh-CN.md)、R-512、R-503、[RES-001](research/2026-11-23-audio-breakdown-research.zh-CN.md) |
+| RES-004 | [RES-004 分层视觉模板生态](research/2026-11-23-layered-visual-template-ecosystem.zh-CN.md) | research | 调研中 | [SPEC-010](specs/2026-11-23-reference-breakdown-design.zh-CN.md)、R-511、R-503、[RES-002](research/2026-11-23-color-breakdown-research.zh-CN.md) |
+| RES-005 | [RES-005 产品 ASR 路径复核](research/2026-11-23-product-asr-path-validation.zh-CN.md) | research | 调研中 | [RES-003](research/2026-11-23-audio-breakdown-measurement.zh-CN.md)、[RES-001](research/2026-11-23-audio-breakdown-research.zh-CN.md)、[SPEC-010](specs/2026-11-23-reference-breakdown-design.zh-CN.md)、R-512 |
+| RES-006 | [RES-006 音频逆向为可读树](research/2026-11-24-audio-as-readable-tree.zh-CN.md) | research | 调研中 | [RES-001](research/2026-11-23-audio-breakdown-research.zh-CN.md)、[RES-003](research/2026-11-23-audio-breakdown-measurement.zh-CN.md)、[RES-005](research/2026-11-23-product-asr-path-validation.zh-CN.md)、[SPEC-010](specs/2026-11-23-reference-breakdown-design.zh-CN.md)、R-512 |
+| RES-007 | [RES-007 色彩即代码](research/2026-11-24-color-as-readable-tree.zh-CN.md) | research | 调研中 | [SPEC-010](specs/2026-11-23-reference-breakdown-design.zh-CN.md)、R-511、R-503、[RES-002](research/2026-11-23-color-breakdown-research.zh-CN.md)、[RES-004](research/2026-11-23-layered-visual-template-ecosystem.zh-CN.md) |
+| RES-008 | [RES-008 真实片段上的色彩树](research/2026-11-24-color-tree-on-real-clips.zh-CN.md) | research | 调研中 | [SPEC-010](specs/2026-11-23-reference-breakdown-design.zh-CN.md)、R-511、R-503、[RES-002](research/2026-11-23-color-breakdown-research.zh-CN.md)、[RES-007](research/2026-11-24-color-as-readable-tree.zh-CN.md) |
 
-调研与复盘文档放在 `research/`（`RES-xxx`），使用同一套 frontmatter、ID 与索引规则；本工作树尚未导入这些文件，因此表中暂无条目。
+调研与复盘文档放在 `research/`（`RES-xxx`），使用同一套 frontmatter、ID 与索引规则；当前已导入 RES-001（音频选型）、RES-002（色彩）、RES-003（音频实测）、RES-004（分层视觉模板生态）、RES-005（产品 ASR 路径复核）、RES-006（音频逆向为可读树）、RES-007（色彩即代码）、RES-008（真实片段上的色彩树）。
 
 ## 阅读顺序
 
@@ -48,6 +60,7 @@
 5. 要按接口和路由算法开工，看 [SPEC-004](specs/2026-11-20-media-provider-contract-design.zh-CN.md)。
 6. 要改剪片质量，先看 [SPEC-005](specs/2026-11-20-clip-perception-design.zh-CN.md) 的“现状与证据”，再看它的开放问题。
 7. 要设计非专业用户的引导，看 [SPEC-006](specs/2026-11-20-novice-onboarding-design.zh-CN.md)；重点不是教程，而是状态、错误恢复和就地操作。
+8. 要做参考片拆解、色彩复刻或音频拆解，先看 [SPEC-010](specs/2026-11-23-reference-breakdown-design.zh-CN.md) 的阶段性任务，再看 [SPEC-011](specs/2026-11-24-audio-evidence-model-design.zh-CN.md) 的音频证据模型与原子能力目录、[SPEC-012](specs/2026-11-24-color-evidence-model-design.zh-CN.md) 的色彩证据模型与“粗打标 + 按需拆解”目录，然后看 [RES-001](research/2026-11-23-audio-breakdown-research.zh-CN.md) 的音频选型、[RES-003](research/2026-11-23-audio-breakdown-measurement.zh-CN.md) 的音频实测边界、[RES-005](research/2026-11-23-product-asr-path-validation.zh-CN.md) 的产品 ASR 路径复核、[RES-006](research/2026-11-24-audio-as-readable-tree.zh-CN.md) 的音频树表示与可逆边界、[RES-002](research/2026-11-23-color-breakdown-research.zh-CN.md) 的色彩实测结论、[RES-004](research/2026-11-23-layered-visual-template-ecosystem.zh-CN.md) 的分层视觉模板生态路线、[RES-007](research/2026-11-24-color-as-readable-tree.zh-CN.md) 的“调色即代码”树格式与逆向边界，以及 [RES-008](research/2026-11-24-color-tree-on-real-clips.zh-CN.md) 的两段真实片段拆解、时间留出与跨素材迁移实测。要把这些能力做成可搬走的独立包、定包结构与阶段任务，再看 [SPEC-013](specs/2026-11-24-portable-evidence-package-design.zh-CN.md)。
 
 ## Superpowers 工作流
 

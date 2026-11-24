@@ -3,7 +3,7 @@ id: SPEC-000
 type: spec
 status: 草案
 date: 2026-11-20
-related: [R-001, R-002, R-003, R-004, R-005, R-006, R-007, R-008, R-009, R-010, R-011, R-012, R-013, R-014, R-015, R-016, R-017, R-018, R-101, R-401, R-402, R-403, R-501, R-502, R-503, R-504, R-505, R-506, R-507, R-508, R-509, R-510]
+related: [R-001, R-002, R-003, R-004, R-005, R-006, R-007, R-008, R-009, R-010, R-011, R-012, R-013, R-014, R-015, R-016, R-017, R-018, R-101, R-401, R-402, R-403, R-501, R-502, R-503, R-504, R-505, R-506, R-507, R-508, R-509, R-510, R-511, R-512]
 ---
 
 # 定制客户端设计文档（OpenFilm 二开）
@@ -506,6 +506,10 @@ node apps/desktop/scripts/release.mjs --platform=win
 | R-507 | 内置 provider 目录与一键打通 | P0 | 待评估 | 是 |
 | R-508 | 连接状态机与错误恢复 | P0 | 待评估 | 是 |
 | R-509 | 图片/视频/音频多 provider、模型能力与候选路由 | P0 | 待评估 | 是 |
+| R-510 | 用户自建媒体服务的模型与声音管理（TTS 优先） | P0 | 已定 | 是 |
+| R-511 | 参考片拆解与同款复刻 | P1 | 调研中 | 是 |
+| R-512 | 音频拆解与 Audio Map | P0 | 调研中 | 是 |
+| R-513 | 可移植证据能力包（Node） | P1 | 调研中 | 是 |
 
 ### 8.3 品牌与身份
 
@@ -563,6 +567,15 @@ node apps/desktop/scripts/release.mjs --platform=win
 | --- | --- | --- | --- | --- |
 | R-509 | 图片/视频/音频多 provider、模型能力与候选路由 | P0 | 待评估 | 保留 provider adapter；增加与 LLM 同构的扁平 provider（api + baseURL + models[] + key）、能力匹配、有序候选、可见回退；总览见 `docs/superpowers/specs/2026-11-20-media-providers-design.zh-CN.md`，实现契约见 `docs/superpowers/specs/2026-11-20-media-provider-contract-design.zh-CN.md` |
 | R-510 | 用户自建媒体服务的模型与声音管理（TTS 优先） | P0 | 已定 | 在 Settings → Services 中新增/编辑/删除扁平 provider（api + baseURL + models[]），TTS 模型可声明声音并进入声音选择器；见 `docs/superpowers/specs/2026-11-22-free-media-models-design.zh-CN.md` |
+|  |  |  |  |  |
+
+### 8.10 参考片理解与音频拆解
+
+| 编号 | 需求 | 优先级 | 状态 | 备注 |
+| --- | --- | --- | --- | --- |
+| R-511 | 参考片拆解与同款复刻 | P1 | 调研中 | 视频内容轴/机械化结构轴粒度探针；色彩模板拆解与复刻两条评测线；见 `docs/superpowers/specs/2026-11-23-reference-breakdown-design.zh-CN.md` |
+| R-512 | 音频拆解与 Audio Map | P0 | 调研中 | 语音/音乐/环境声/静音分段、词级转写、拍点、事件、音画关系；没有 `.vtt` 时 Agent 仍能读时间线事实；见 `docs/superpowers/specs/2026-11-23-reference-breakdown-design.zh-CN.md` 与 `docs/superpowers/research/2026-11-23-audio-breakdown-research.zh-CN.md` |
+| R-513 | 可移植证据能力包（Node） | P1 | 调研中 | 把 R-511/R-512 的能力收敛为独立包 `packages/breakdown`：六个证据契约、四个可替换接口、纯 Node 音频重写、卡/探针两级与宿主无关缓存；openfilm 只作第一个 adapter；见 `docs/superpowers/specs/2026-11-24-portable-evidence-package-design.zh-CN.md` |
 |  |  |  |  |  |
 
 ## 9. 测试与验收
