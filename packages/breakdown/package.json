@@ -27,7 +27,8 @@
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.mjs\"",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "bench": "node bench/wingman.mjs"
   },
   "dependencies": {
     "zod": "^4.6.6"

@@ -117,6 +117,24 @@ export const hueShareCapability = {
 budget, sampleFrames, pcm, probe, derived }`. `derived` is shared across all
 capabilities of one materialize pass (frames and trees are computed once).
 
+## Real-clip bench
+
+`bench/wingman.mjs` runs both cards, the probe set and the public `fitTree`
+capability against one real clip, then compares the result with known ground
+truth (duration, tech tags, loudness, cut points, tempo). It writes only to a
+temporary output directory; no footage or analysis output is committed.
+
+```sh
+node bench/wingman.mjs --video /path/to/clip.mp4 --json "$TEMP/report.json"
+node bench/wingman.mjs --video /path/to/clip.mp4 --only audio --sr 16000
+```
+
+Useful flags: `--out`, `--sr` (default 8000), `--fps` (1), `--width/--height`
+(96x54), `--max-frames` (110), `--only color,audio`, `--keep`. The run clears
+`<out>/analysis` first unless `--keep` is passed, so the first card pass is a
+true cold run. The comparison tolerances are specific to the clip this harness
+was written for; adjust the `compare()` block for other footage.
+
 ## Status and honesty
 
 - Color is sRGB 8-bit. 10-bit / HDR / ACEScct are listed in `untested`.
