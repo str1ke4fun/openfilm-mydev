@@ -166,6 +166,7 @@ node packages/breakdown/bench/library.mjs \
 
 - 单镜头素材 `shotCount=1` 是正常的；p90 12 与 max 30 都出现在 90 s 左右的草稿/合辑上，与“十几秒预告片式快切”相符。
 - `chromaMean` 从 4.25（近灰）到 25.11（高饱和），说明卡片确实在区分素材，而不是输出同一组常数。
+- **修正（2026-11-24）**：`stats`/`palette` 的采样上限是 48 帧 × 1 fps，provider 用 `-frames:v 48` 截断，因此只覆盖素材前 48 秒（92.7 s 的片段只有约 52%）。`shotCount` 来自 `scenes` 全片解码，不受影响。上表的 `chromaMean`/`Lp`/`palette` 应理解为“头部代表值”，详见 §9。
 
 ### 5.2 音频卡（108 张）
 
@@ -265,6 +266,9 @@ node packages/breakdown/bench/library.mjs \
 - **`cards.json` 未实现。** 项目库里只有 `cards/<sha>.<kind>.json` 与证据集；宿主必须知道 sha 才能 `getCard("<sha>:<kind>")`。M4 的索引职责没有变。
 - **存储布局与 SPEC-013 原文不一致（已按实现修正 §9.4）。** 实现是 `<sha>/<cap>/<paramsHash>.v<n>.json` + `cards/<sha>.<kind>.json`，没有 `color/`、`audio/` 分层，也没有 `trees/`。
 - **去重的 canonical 路径不是契约。** 同一内容保留先扫描到的路径（readdir 顺序，Windows 上不保证字典序），重复项记在 `duplicatePaths`。卡片按 `sha256` 命名，不受影响；但“哪个路径代表这个源”不能当稳定事实用。
+- **颜色统计只覆盖前 48 秒（2026-11-24 补充）。** `ctx.sampleFrames` 默认 `max=48`，帧 Provider 以 `-frames:v 48` 截断；1 fps 下等于只分析前 48 秒。长于 48 秒的素材，`chromaMean`/`Lp`/`palette` 是头部代表值；`shots` 走全片 `scenes` 解码，不受影响。下一批的“单次全片解码 + 480×270 采样”会一并修掉。
+- **媒体事实只保留了 9 个字段。** `TechSchema` 丢掉了码率、`pix_fmt`、SAR/DAR、旋转、`chroma_location`、`field_order`、容器/流 tags 等 ffprobe 已解析的内容；71/161 个视频没有任何色彩标签却无告警，9 个音频容器的 `attached_pic` 封面会被 `techFromFfprobe` 当成视频流。详见 `.dev/research/mechanical-gaps.zh-CN.md`。
+- **去重只认字节相等。** sha256 找到 121 个重复；画面级 pHash 另有 9 组、31 个“不同 sha 但同画面”的候选（其中一簇为单链接聚类，仍需复核）。这说明库里的真实冗余高于 51.7%。
 - **没测宿主侧。** `soon`/`sweep`、watcher 自激保护（跑分析不得触发 `mediaIndex.soon`）、中断与恢复、并发 2、Evaluator 与宿主色彩管线的一致性，都还没接。热跑等价于“续跑”，但不是“中断后续跑”。
 - **媒体边界。** 不测 HDR/10-bit/VFR/LOG/竖屏/低码率；抽帧固定 96×54、1 fps；卡片是粗标，不是逐帧真值。
 - **音频边界。** 无模型 VAD/ASR；`music_activity` 是音调能量启发式；`silence` 只认数字静音（-70 LUFS 是 ebur128 的静音读数）；`tempo` 见 §7。
