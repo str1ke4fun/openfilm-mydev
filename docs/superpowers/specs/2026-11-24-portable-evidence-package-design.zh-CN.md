@@ -623,3 +623,4 @@ openfilm audio text <file|clip>       # 确定性文本投影
 | --- | --- |
 | 2026-11-24 | 初稿：确立资产/胶水分层、`packages/breakdown` 独立包、四个接口、Node 重写策略、两级分辨率与阶段任务。 |
 | 2026-11-24 | M0–M2 在 `feat/R-513-portable-evidence-package` 落地：契约、注册表、色彩/音频能力、`materialize`、memory/directory Store、ffmpeg/synthetic Provider、可移植性测试；M3（模型）与 M4（openfilm adapter）未开始。 |
+| 2026-11-24 | 用 project_wingman 成片（109.433 s、1080p30）实测 M0–M2：两张卡冷/热、缓存幂等、成本、响度/切点/tempo 对照；发现并修复 `audioOf` 采样率与 `stereo` 单声道两个缺陷。音频卡 2.42 s/分钟达标；tempo 与 fade 切点未达标，见 [RES-009](../research/2026-11-24-breakdown-on-project-wingman.zh-CN.md)。 |
