@@ -28,7 +28,8 @@
   "scripts": {
     "test": "node --test \"test/**/*.test.mjs\"",
     "typecheck": "tsc --noEmit",
-    "bench": "node bench/wingman.mjs"
+    "bench": "node bench/wingman.mjs",
+    "bench:library": "node bench/library.mjs"
   },
   "dependencies": {
     "zod": "^4.6.6"

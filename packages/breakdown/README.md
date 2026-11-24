@@ -135,6 +135,23 @@ Useful flags: `--out`, `--sr` (default 8000), `--fps` (1), `--width/--height`
 true cold run. The comparison tolerances are specific to the clip this harness
 was written for; adjust the `compare()` block for other footage.
 
+## Project library init
+
+`bench/library.mjs` walks a project, hashes and dedupes media by sha256, probes
+it, and runs the S-level card path for every video/audio source. It prints cold
+and warm init time, cost per media minute, card coverage, and every skipped
+reason; per-source rows go to CSV.
+
+```sh
+node bench/library.mjs --project /path/to/project --scope index --passes 2
+node bench/library.mjs --project /path/to/project --scope all --out "$TEMP/lib" --clean
+```
+
+`--scope index` uses the host's `.film/media.json`; `--scope all` scans every
+video/audio file outside `.film/`. The default store is
+`<project>/.film/analysis`. Still images are counted but not carded in this
+tier. `--include` and `--limit` are for pilot runs.
+
 ## Status and honesty
 
 - Color is sRGB 8-bit. 10-bit / HDR / ACEScct are listed in `untested`.
