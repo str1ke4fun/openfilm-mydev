@@ -10,7 +10,9 @@ import {
   clickChannels,
   toneChannels,
   mixChannels,
+  silenceChannels,
 } from '../src/index.mjs';
+import { estimateTempo } from '../src/caps/audio/tempo.mjs';
 
 const SR = 8000;
 
@@ -129,6 +131,26 @@ test('tempo reads click trains within a few BPM', async () => {
     assert.equal(rec.confidence, 'estimated');
     assert.ok(Math.abs(rec.m.bpm - bpm) <= 3, `${bpm} -> ${rec.m.bpm}`);
   }
+});
+
+test('tempo reports no pulse instead of a boundary BPM on silence', async () => {
+  const [silent] = silenceChannels(4, SR);
+  const src = syntheticSource({ id: 'audio-tempo-silence', duration: 4 });
+  const [rec] = await audioEngine([silent], 4).run('tempo', { source: src });
+  assert.equal(rec.m.bpm, null);
+  assert.equal(rec.m.ambiguous, true);
+  assert.equal(rec.m.reason, 'no-pulse');
+  assert.deepEqual(rec.warnings, ['no-pulse']);
+});
+
+test('tempo stays inside the configured BPM range at coarse hops', () => {
+  // A long file raises the STFT hop; lag quantization used to push the result
+  // above maxBpm (254 BPM on a 5 min track).
+  const hop = 627;
+  const env = new Float32Array(256);
+  for (let i = 0; i < env.length; i += 3) env[i] = 1;
+  const m = estimateTempo(env, { sr: SR, hop, minBpm: 40, maxBpm: 220 });
+  assert.ok(m.bpm == null || (m.bpm >= 40 && m.bpm <= 220), `bpm ${m.bpm}`);
 });
 
 test('music_activity and energy_curve follow the signal', async () => {

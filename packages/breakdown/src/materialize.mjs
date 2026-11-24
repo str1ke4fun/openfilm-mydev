@@ -160,7 +160,7 @@ function buildAudioCard({ source, records, coverage, costMs }) {
       truePeak: loud ? finite(loud.truePeakDbfs, -120) : null,
       onsetPerMin: onset ? finite(onset.densityPerMin) : null,
       onsetCount: onset ? finite(onset.count) : null,
-      tempo: tempo ? finite(tempo.bpm, 0) : null,
+      tempo: tempo && Number.isFinite(tempo.bpm) ? finite(tempo.bpm) : null,
       tempoAmbiguous: tempo ? Boolean(tempo.ambiguous) : null,
       musicRatio: music ? finite(music.musicRatio) : null,
     },
@@ -322,6 +322,7 @@ async function materializeOne(engine, source, kind, opts) {
   return {
     card,
     skipped: Object.entries(reasons).map(([cap, reason]) => `${source.id}:${kind}:${cap}:${reason}`),
+    cachedAll: allowed.length > 0 && cached === allowed.length,
   };
 }
 
@@ -356,7 +357,13 @@ export async function materialize(engine, sources, opts = {}) {
       const result = await materializeOne(engine, source, kind, { ...opts, providers, store });
       cards.push(result.card);
       skipped.push(...result.skipped);
-      if (store.putCard) await store.putCard(`${source.sha256}:${kind}`, result.card);
+      // A fully cached pass must not rewrite the stored card: that would replace
+      // the cold `costMs` with the cache-hit cost and make init results mutable.
+      if (store.putCard) {
+        const key = `${source.sha256}:${kind}`;
+        const existing = store.getCard ? await store.getCard(key) : null;
+        if (!existing || !result.cachedAll) await store.putCard(key, result.card);
+      }
     }
   }
 

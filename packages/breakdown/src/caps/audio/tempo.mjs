@@ -15,8 +15,10 @@ export function estimateTempo(env, { sr, hop, minBpm = 40, maxBpm = 220 }) {
   mean /= n;
   const x = new Float64Array(n);
   for (let i = 0; i < n; i++) x[i] = env[i] - mean;
-  const minLag = Math.max(1, Math.floor((60 * sr) / (maxBpm * hop)));
-  const maxLag = Math.min(n - 2, Math.ceil((60 * sr) / (minBpm * hop)));
+  // Lag rounding must not widen the BPM range: a floor on the shortest lag
+  // reports values above `maxBpm` at coarse hops (e.g. 254 BPM on a 5 min file).
+  const minLag = Math.max(1, Math.ceil((60 * sr) / (maxBpm * hop)));
+  const maxLag = Math.min(n - 2, Math.floor((60 * sr) / (minBpm * hop)));
   if (maxLag <= minLag) return { bpm: null, candidates: [], ambiguous: true, reason: 'out-of-range' };
 
   /** @type {{lag: number, score: number}[]} */
@@ -37,6 +39,8 @@ export function estimateTempo(env, { sr, hop, minBpm = 40, maxBpm = 220 }) {
   // envelope repeats at 2x/3x the beat lag, and picking the largest score alone
   // reports half or a third of the true tempo.
   const top = Math.max(...scores.map((s) => s.score));
+  const byScore = [...scores].sort((a, b) => b.score - a.score);
+  const candidates = byScore.slice(0, 3).map((s) => ({ bpm: round3((60 * sr) / (hop * s.lag)), score: round3(s.score) }));
   /** @type {{lag: number, score: number}[]} */
   const peaks = [];
   for (let i = 0; i < scores.length; i++) {
@@ -44,10 +48,15 @@ export function estimateTempo(env, { sr, hop, minBpm = 40, maxBpm = 220 }) {
     const next = scores[i + 1]?.score ?? -Infinity;
     if (scores[i].score >= prev && scores[i].score > next) peaks.push(scores[i]);
   }
-  const chosen = peaks.find((p) => p.score >= 0.85 * top && p.score > 0.1) ?? scores.reduce((a, b) => (b.score > a.score ? b : a));
+  // Silence and steady tones have a flat onset envelope: the normalized
+  // autocorrelation is ~0 everywhere, and the old fallback picked the shortest
+  // lag, i.e. exactly `maxBpm`. Report "no pulse" instead of a boundary value.
+  const strong = peaks.filter((p) => p.score > 0.1);
+  if (!strong.length) {
+    return { bpm: null, candidates, ambiguous: true, reason: 'no-pulse', score: round3(top) };
+  }
+  const chosen = strong.find((p) => p.score >= 0.85 * top) ?? strong.reduce((a, b) => (b.score > a.score ? b : a));
   const bpm = round3((60 * sr) / (hop * chosen.lag));
-  const byScore = [...scores].sort((a, b) => b.score - a.score);
-  const candidates = byScore.slice(0, 3).map((s) => ({ bpm: round3((60 * sr) / (hop * s.lag)), score: round3(s.score) }));
   const ambiguous = byScore[1] != null && byScore[1].score > 0.9 * byScore[0].score && byScore[1].lag !== chosen.lag;
   return {
     bpm,
@@ -61,7 +70,7 @@ export function estimateTempo(env, { sr, hop, minBpm = 40, maxBpm = 220 }) {
 
 export const tempoCapability = {
   id: 'tempo',
-  version: 1,
+  version: 2,
   inputs: ['pcm'],
   outputs: ['tempo'],
   cost: /** @type {const} */ ('S'),
@@ -80,7 +89,7 @@ export const tempoCapability = {
         cap: tempoCapability,
         confidence: 'estimated',
         m,
-        warnings: m.ambiguous ? ['tempo-ambiguous'] : undefined,
+        warnings: m.reason === 'no-pulse' ? ['no-pulse'] : m.ambiguous ? ['tempo-ambiguous'] : undefined,
       }),
     ];
   },

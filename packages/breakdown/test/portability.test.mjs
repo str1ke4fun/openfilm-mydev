@@ -145,6 +145,24 @@ test('a directory store persists cards across engine instances', async () => {
   }
 });
 
+test('a fully cached pass keeps the stored card and its cold cost', async () => {
+  const base = createMemoryStore();
+  let puts = 0;
+  const store = {
+    ...base,
+    async putCard(key, card) {
+      puts += 1;
+      return base.putCard(key, card);
+    },
+  };
+  const b = createBreakdown({ providers: providers(), store });
+  const first = (await b.materialize(audioSource, { kind: 'audio' })).cards[0];
+  await b.materialize(audioSource, { kind: 'audio' });
+  assert.equal(puts, 1, 'the warm pass must not rewrite the card');
+  const stored = await store.getCard(`${audioSource.sha256}:audio`);
+  assert.equal(stored.costMs, first.costMs);
+});
+
 test('missing providers yield skipped reasons instead of fabricated cards', async () => {
   const b = createBreakdown({ providers: {} });
   const { cards, skipped } = await b.materialize(colorSource);
