@@ -47,7 +47,9 @@ export const stereoCapability = {
   deps: [],
   /** @param {import('../../providers/types.mjs').CapabilityContext} ctx */
   async run(ctx) {
-    const { channels } = await audioOf(ctx);
+    // Ask for both channels explicitly: `audioOf` defaults to mono for cost, and
+    // a mono decode always reports correlation 1 / width 0.
+    const { channels } = await audioOf(ctx, { ch: 2 });
     const m = stereoMetrics(channels);
     return [makeRecord(ctx, { cap: stereoCapability, confidence: 'exact', m })];
   },

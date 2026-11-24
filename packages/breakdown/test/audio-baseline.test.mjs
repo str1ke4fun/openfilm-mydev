@@ -58,6 +58,48 @@ test('stereo width and correlation separate identical, inverted and independent 
   assert.ok(Math.abs(different.m.correlation) < 0.2);
 });
 
+test('timings use the PCM rate, not the container rate', async () => {
+  // A 48 kHz container decoded at 8 kHz: every time axis must stay in seconds.
+  const seconds = 3;
+  const [tone] = toneChannels({ seconds, sr: SR });
+  const gapped = new Float32Array(tone.length);
+  gapped.set(tone.subarray(0, SR), 0);
+  gapped.set(tone.subarray(2 * SR), 2 * SR);
+  const provider = {
+    async pcm(_src, opts = {}) {
+      const ch = opts.ch ?? 1;
+      return Array.from({ length: ch }, () => gapped);
+    },
+    async probe() {
+      return { audio: { sr: 48000, ch: 2, codec: 'aac' } };
+    },
+  };
+  const b = createBreakdown({ providers: { audio: provider } });
+  const [rec] = await b.run('silence', { source: syntheticSource({ id: 'audio-rate', duration: seconds }) });
+  assert.equal(rec.m.total, seconds);
+  assert.equal(rec.m.segments.length, 1);
+  assert.ok(Math.abs(rec.m.segments[0].t0 - 1) < 0.1, `gap start ${rec.m.segments[0].t0}`);
+  assert.ok(Math.abs(rec.m.segments[0].t1 - 2) < 0.1, `gap end ${rec.m.segments[0].t1}`);
+});
+
+test('stereo asks the provider for both channels', async () => {
+  const [tone] = toneChannels({ seconds: 2, sr: SR, freq: 300 });
+  const provider = {
+    async pcm(_src, opts = {}) {
+      // Like ffmpeg: `-ac 1` really returns one channel.
+      return (opts.ch ?? 1) >= 2 ? [tone, tone.map((v) => -v)] : [tone];
+    },
+    async probe() {
+      return { audio: { sr: 48000, ch: 2, codec: 'aac' } };
+    },
+  };
+  const b = createBreakdown({ providers: { audio: provider } });
+  const [rec] = await b.run('stereo', { source: syntheticSource({ id: 'audio-ch', duration: 2 }) });
+  assert.equal(rec.m.channels, 2);
+  assert.ok(rec.m.correlation < -0.95, `correlation ${rec.m.correlation}`);
+  assert.equal(rec.m.phaseInverted, true);
+});
+
 test('hpss separates a steady tone from a click train', async () => {
   const [tone] = toneChannels({ seconds: 3, sr: SR });
   const [clicks] = clickChannels({ seconds: 3, sr: SR, bpm: 120 });

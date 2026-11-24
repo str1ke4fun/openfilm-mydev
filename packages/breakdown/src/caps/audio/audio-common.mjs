@@ -3,15 +3,20 @@
 import { mono } from './spectrum.mjs';
 
 /**
+ * Fetch PCM and return the rate the samples are actually at.
+ *
+ * The container rate from `probe()` is not that rate: ffmpeg resamples to the
+ * `sr` we request. Using the container rate here made every time axis six times
+ * too short on a 48 kHz source decoded at 8 kHz (silence durations, onset times,
+ * music runs, BPM). The provider contract is: `pcm` returns channels sampled at
+ * `opts.sr`.
  * @param {import('../../providers/types.mjs').CapabilityContext} ctx
  * @param {object} [opts]
  */
 export async function audioOf(ctx, opts = {}) {
   const sr = Number(ctx.params.sr ?? 8000);
   const channels = await ctx.pcm({ sr, ...opts });
-  const tech = await ctx.probe();
-  const actualSr = Number(tech?.audio?.sr ?? sr);
-  return { channels, sr: actualSr, mono: mono(channels) };
+  return { channels, sr, mono: mono(channels) };
 }
 
 /**
