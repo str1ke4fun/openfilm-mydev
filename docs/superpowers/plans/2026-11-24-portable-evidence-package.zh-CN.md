@@ -63,7 +63,7 @@ pnpm --filter @openfilm/breakdown typecheck
 pnpm check:docs
 ```
 
-结果：测试 32 通过 / 0 失败；`tsc --noEmit` 无输出；文档检查通过。测试只用合成 Provider，不需要 ffmpeg、素材或网络。真实成片复核（project_wingman）另见 [RES-009](../research/2026-11-24-breakdown-on-project-wingman.zh-CN.md)；复核过程中补齐的两个回归测试使测试数从 30 变为 32。
+结果：测试 35 通过 / 0 失败；`tsc --noEmit` 无输出；文档检查通过。测试只用合成 Provider，不需要 ffmpeg、素材或网络。真实成片复核（project_wingman）见 [RES-009](../research/2026-11-24-breakdown-on-project-wingman.zh-CN.md)；素材库 init 复核见 [RES-010](../research/2026-11-24-breakdown-library-init-on-project-wingman.zh-CN.md)。两次真实媒体复核各补齐回归测试，测试数从 30 变为 32、再变为 35。
 
 ## 备注
 

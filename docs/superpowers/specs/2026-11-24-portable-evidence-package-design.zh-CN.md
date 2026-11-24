@@ -553,11 +553,14 @@ openfilm audio text <file|clip>       # 确定性文本投影
 ```text
 .film/
   analysis/
-    color/<sha256>/<cap>/<paramsHash>.v<version>.json
-    audio/<sha256>/<cap>/<paramsHash>.v<version>.json
-    trees/<sha256>/<treeId>.json
-  cards.json            # { color: {<sha256>: card}, audio: {<sha256>: card} }，可重算
+    <sha256>/<cap>/<paramsHash>.v<version>.json   # 证据集，按能力版本化
+    cards/<sha256>.<kind>.json                    # 素材卡，每个源 × kind 一张
+  cards.json            # { color: {<sha256>: card}, audio: {<sha256>: card} }，M4；当前未实现
 ```
+
+- 证据集不按 `color/`、`audio/` 分层：`kind` 由能力与卡片决定，源目录只按 `sha256` 分。卡片以 `<sha256>:<kind>` 为键，热跑读到卡后不再重写（保留冷跑 `costMs`）。
+- 树产物（`trees/<sha256>/<treeId>.json`）留给 M4；当前 `fitTree` 走 `runCapabilities`，不写卡片。
+- `cards.json` 是 M4 的读模型，可从 `cards/` 重建；在它落地前，宿主只能用 `getCard("<sha>:<kind>")` 逐张读取。
 
 - `.film/` 已被项目自己的 `.gitignore(*)` 排除，符合“分析结果不写进项目文档”。
 - 默认不随项目导出（`PROJECT_PARTS` 不含 `analysis`）；是否加入由用户决定，写进开放问题。
@@ -624,3 +627,4 @@ openfilm audio text <file|clip>       # 确定性文本投影
 | 2026-11-24 | 初稿：确立资产/胶水分层、`packages/breakdown` 独立包、四个接口、Node 重写策略、两级分辨率与阶段任务。 |
 | 2026-11-24 | M0–M2 在 `feat/R-513-portable-evidence-package` 落地：契约、注册表、色彩/音频能力、`materialize`、memory/directory Store、ffmpeg/synthetic Provider、可移植性测试；M3（模型）与 M4（openfilm adapter）未开始。 |
 | 2026-11-24 | 用 project_wingman 成片（109.433 s、1080p30）实测 M0–M2：两张卡冷/热、缓存幂等、成本、响度/切点/tempo 对照；发现并修复 `audioOf` 采样率与 `stereo` 单声道两个缺陷。音频卡 2.42 s/分钟达标；tempo 与 fade 切点未达标，见 [RES-009](../research/2026-11-24-breakdown-on-project-wingman.zh-CN.md)。 |
+| 2026-11-24 | 库级 init 实测（`bench/library.mjs`，234 文件 → 113 唯一源 → 195 卡）：冷跑 399 s / 6.66 min、热跑 1.27 s、0 失败；全套 color 5.04 / audio 2.60 / 合计 5.52 s/分钟；Store 2.2 MB、RSS 236 MB。库级数据修复三个缺陷：静音 `tempo=220.588` 且 `ambiguous=false`、长文件 hop 抬高导致 BPM 越界、热跑缓存命中覆盖冷跑 `costMs`；`tempo` 版本升至 2，卡片只在冷跑或部分命中时写回。§9.4 的 Store 布局按实现修正。见 [RES-010](../research/2026-11-24-breakdown-library-init-on-project-wingman.zh-CN.md)。 |
