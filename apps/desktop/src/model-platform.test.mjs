@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { createModelPlatform } from './model-platform.mjs';
+import { createModelPlatform, dshApplyPayload } from './model-platform.mjs';
 
 const seal = (key) => `sealed:${Buffer.from(key, 'utf8').toString('base64')}`;
 const unseal = (value) => Buffer.from(value.replace(/^sealed:/, ''), 'base64').toString('utf8');
@@ -48,6 +48,9 @@ function fixture() {
     '        apiKeyEnv: WEB_KEY',
     '        models:',
     '          - id: web-model',
+    '            name: Web Model',
+    '            contextWindow: 131072',
+    '            input: [text, image]',
     '- id: agent-default-model',
     '  config: { provider: web-main, model: web-model }',
     '',
@@ -183,16 +186,38 @@ test('DSH profiles are read with their providers, and switching one applies it t
   const dsh = listed.harnesses.find((h) => h.id === 'deepseek');
   const web = dsh.profiles.find((p) => p.id === 'web');
   assert.deepEqual(web.providers.map((p) => p.id), ['web-main']);
+  assert.deepEqual(web.providers[0].models, ['web-model']);
+  assert.equal('modelDefs' in web.providers[0], false, 'the page sees model ids only');
   assert.equal(web.defaultModel.model, 'web-model');
   const switched = await platform.switchProfile('deepseek', 'web');
   assert.equal(switched.ok, true);
   assert.equal(applied.id, 'web');
+  assert.deepEqual(applied.providers[0].modelDefs, [{ id: 'web-model', name: 'Web Model', contextWindow: 131072, input: ['text', 'image'] }]);
   assert.equal(switched.list.harnesses.find((h) => h.id === 'deepseek').profiles.find((p) => p.id === 'web').isCurrent, true);
 
   const providerUsed = await platform.switchDshProvider('web', 'web-main', 'web-model');
   assert.equal(providerUsed.ok, true);
   assert.deepEqual(applied.defaultModel, { provider: 'web-main', model: 'web-model' });
   assert.deepEqual(applied.acpModel, { provider: 'web-main', model: 'web-model' });
+});
+
+test('the DSH apply payload keeps model capabilities and sends no page-only fields', () => {
+  const payload = dshApplyPayload({
+    id: 'web',
+    providers: [{
+      id: 'web-main', name: 'Web Main', api: 'openai-completions', baseURL: 'https://web.example/v1', apiKeyEnv: 'WEB_KEY',
+      keyStatus: 'dsh', last4: null, models: ['web-model'],
+      modelDefs: [{ id: 'web-model', name: 'Web Model', input: ['text', 'image'] }],
+    }],
+    defaultModel: { provider: 'web-main', model: 'web-model' },
+    acpModel: null,
+  });
+  assert.deepEqual(payload.providers, [{
+    id: 'web-main', displayName: 'Web Main', api: 'openai-completions', baseURL: 'https://web.example/v1',
+    apiKeyEnv: 'WEB_KEY', models: [{ id: 'web-model', name: 'Web Model', input: ['text', 'image'] }],
+  }]);
+  assert.deepEqual(payload.defaultModel, { provider: 'web-main', model: 'web-model' });
+  assert.deepEqual(payload.acpModel, { provider: 'web-main', model: 'web-model' });
 });
 
 test('probe sends only the minimal request and redacts a key in an error', async () => {

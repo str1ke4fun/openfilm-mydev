@@ -42,7 +42,7 @@ import { detectAgentInstallation } from './agent-installation.mjs';
 import { catalogFile, loadCatalog } from './harness-catalog.mjs';
 import { createHarnessRuntime, registerHarnessIpc } from './harness-ipc.mjs';
 import { harnessKeys } from './harness-keys.mjs';
-import { createModelPlatform } from './model-platform.mjs';
+import { createModelPlatform, dshApplyPayload } from './model-platform.mjs';
 import { registerModelPlatformIpc } from './model-platform-ipc.mjs';
 import { createSetup, registerSetupIpc } from './setup-ipc.mjs';
 import { agentUsage, forgetAgentUsage } from './agent-usage.mjs';
@@ -879,14 +879,7 @@ async function start() {
     harnessKeys: harnessKeyStore,
     dshRefs: dshCredentialRefs,
     overlayPath: join(DATA, 'harness', 'dsh-acp.patch.yml'),
-    applyDsh: async (profile) => harness.save({
-      providers: (profile.providers ?? []).map((provider) => ({
-        id: provider.id, displayName: provider.name, api: provider.api, baseURL: provider.baseURL,
-        apiKeyEnv: provider.apiKeyEnv, models: (provider.models ?? []).map((id) => ({ id })),
-      })),
-      defaultModel: profile.defaultModel,
-      acpModel: profile.acpModel ?? profile.defaultModel,
-    }),
+    applyDsh: async (profile) => harness.save(dshApplyPayload(profile)),
   });
   registerModelPlatformIpc(ipcMain, { models: modelPlatform, trusted: fromPage });
   /* the first-run panel: each agent's own state, independent of the others; dismissals and the default agent are kept
