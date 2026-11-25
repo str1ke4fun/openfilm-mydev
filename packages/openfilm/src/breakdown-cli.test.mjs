@@ -299,14 +299,16 @@ const cardRecords = [
 ];
 
 /** A host that builds the two synthetic cards, so the command can be tested without ffmpeg. */
-function cardHostOf(media, { records = () => cardRecords, cards, onSource } = {}) {
+function cardHostOf(media, { records = () => cardRecords, cards, onSource, probe } = {}) {
   const calls = [];
+  const probeCalls = [];
   const source = (file) => ({
     schema: 'source-ref/0', id: file.path, sha256: 'a'.repeat(64), duration: 12.5,
     tech: { width: 1280, height: 720, audio: { sr: 48000, ch: 2 } }, bytes: file.size,
   });
-  return {
+  const out = {
     calls,
+    probeCalls,
     makeHost: async ({ project }) => ({
       project,
       media: async () => media,
@@ -325,8 +327,13 @@ function cardHostOf(media, { records = () => cardRecords, cards, onSource } = {}
       },
       recordsOf: async () => records(),
       madeOf: () => undefined,
+      probe: async (id, options) => {
+        probeCalls.push({ id, ...options });
+        return probe ? probe(id, options) : { id, records: [], caps: [id], costMs: 1 };
+      },
     }),
   };
+  return out;
 }
 
 const oneVideo = [{ path: 'assets/a.mp4', abs: '', kind: 'video', size: 10, mtime: 100 }];
@@ -434,4 +441,83 @@ test('card --force builds again, and a missing file is a failure with its code',
   const unnamed = await breakdownCommand(['card'], { cwd: root, makeHost: host.makeHost });
   assert.equal(unnamed.code, 2);
   assert.match((unnamed.stderr ?? []).join('\n'), /which file/);
+});
+
+test('probe runs one capability and leaves the card index alone', async (t) => {
+  const root = await project(t, { files: ['assets/a.mp4'] });
+  const file = { ...oneVideo[0], abs: join(root, 'assets/a.mp4') };
+  await cards(root, { schema: 'cards-index/0', version: 1, media: { 'assets/a.mp4': { sha256: 'a'.repeat(64), size: 10, mtime: 100, state: 'done' } } });
+  const before = await readFile(join(root, '.film', 'cards.json'), 'utf8');
+  const host = cardHostOf([file], {
+    probe: () => ({
+      id: 'shots',
+      caps: ['shots'],
+      costMs: 4820,
+      records: [{ cap: 'shots', method: { id: 'shots', version: 1 }, confidence: 'exact', m: { times: [3.2, 11.7, 26.4], count: 3 } }],
+    }),
+  });
+
+  const result = await breakdownCommand(['probe', 'assets/a.mp4', '--shots', '--json'], { cwd: root, makeHost: host.makeHost });
+  assert.equal(result.code, 0, (result.stderr ?? []).join('\n'));
+  const value = JSON.parse(result.lines.join('\n'));
+  assert.equal(value.ok, true);
+  assert.equal(value.command, 'probe');
+  assert.equal(value.cached, false);
+  assert.equal(value.probe, 'shots');
+  assert.equal(value.cost, 'M');
+  assert.deepEqual(value.media, { path: 'assets/a.mp4', sha256: 'a'.repeat(64) });
+  assert.deepEqual(value.evidence, [{ cap: 'shots', version: 1, confidence: 'exact', m: { times: [3.2, 11.7, 26.4], count: 3 } }]);
+  assert.deepEqual(value.warnings, []);
+  assert.equal(host.probeCalls[0].id, 'shots');
+  assert.equal(host.probeCalls[0].level, 'M');
+  assert.equal(host.probeCalls[0].wallMs, 120_000);
+  assert.equal(await readFile(join(root, '.film', 'cards.json'), 'utf8'), before, 'probe does not write the card index');
+
+  const human = await breakdownCommand(['probe', 'assets/a.mp4', '--shots'], { cwd: root, makeHost: host.makeHost });
+  assert.match(human.lines.join('\n'), /^probe {2}assets\/a\.mp4 {2}shots {2}M/);
+  assert.match(human.lines.join('\n'), /evidence {2}shots v1 {2}exact/);
+});
+
+test('a missing VAD model is an answer, not an error', async (t) => {
+  const root = await project(t, { files: ['assets/a.mp4'] });
+  const host = cardHostOf([{ ...oneVideo[0], abs: join(root, 'assets/a.mp4') }], {
+    probe: () => ({
+      id: 'vad',
+      caps: ['vad'],
+      costMs: 0,
+      records: [{ cap: 'vad', method: { id: 'vad', version: 1 }, confidence: 'unsupported', m: {}, warnings: ['vad-model-missing'] }],
+    }),
+  });
+
+  const result = await breakdownCommand(['probe', 'assets/a.mp4', '--vad', '--json'], { cwd: root, makeHost: host.makeHost });
+  assert.equal(result.code, 0);
+  const value = JSON.parse(result.lines.join('\n'));
+  assert.equal(value.ok, true);
+  assert.equal(value.evidence[0].confidence, 'unsupported');
+  assert.deepEqual(value.warnings, ['vad-model-missing']);
+});
+
+test('probe needs exactly one switch, a known budget and a media file', async (t) => {
+  const root = await project(t, { files: ['assets/a.mp4'] });
+  const host = cardHostOf([{ ...oneVideo[0], abs: join(root, 'assets/a.mp4') }]);
+  const fails = async (words) => {
+    const result = await breakdownCommand(['probe', ...words], { cwd: root, makeHost: host.makeHost });
+    assert.equal(result.code, 2, words.join(' '));
+    return (result.stderr ?? []).join('\n');
+  };
+  assert.match(await fails(['assets/a.mp4']), /--shots, --vad or --music/);
+  assert.match(await fails(['assets/a.mp4', '--shots', '--vad']), /one probe at a time/);
+  assert.match(await fails(['assets/a.mp4', '--shots', '--budget=Z']), /--budget is one of/);
+  assert.match(await fails(['assets/a.mp4', '--shots', '--max-seconds=0']), /positive number/);
+
+  const xl = await breakdownCommand(['probe', 'assets/a.mp4', '--shots', '--budget=XL', '--json'], { cwd: root, makeHost: host.makeHost });
+  assert.equal(xl.code, 0);
+  assert.equal(JSON.parse(xl.lines.join('\n')).cost, 'XL');
+  assert.match((xl.stderr ?? []).join('\n'), /XL probes can take minutes/);
+  assert.equal(host.probeCalls.at(-1).level, 'XL');
+
+  const image = cardHostOf([{ path: 'assets/a.png', abs: join(root, 'assets/a.png'), kind: 'image', size: 1, mtime: 1 }]);
+  const refused = await breakdownCommand(['probe', 'assets/a.png', '--shots', '--json'], { cwd: root, makeHost: image.makeHost });
+  assert.equal(refused.code, 1);
+  assert.equal(JSON.parse(refused.lines.join('\n')).error.code, 'not-supported');
 });

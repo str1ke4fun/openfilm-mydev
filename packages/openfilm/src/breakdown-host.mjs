@@ -199,6 +199,7 @@ async function removeLock(file) {
  *   recordsOf(sha256: string): Promise<any[]>,
  *   madeOf(fp: string): any,
  *   cardsOf(source: any, options?: { force?: boolean, budget?: any }): Promise<{ cards: any[], skipped: string[], costMs: number, cached: boolean }>,
+ *   probe(id: string, options?: { source: any, level?: 'S' | 'M' | 'L' | 'XL', wallMs?: number }): Promise<{ id: string, records: any[], caps: string[], costMs: number }>,
  *   close(): Promise<void>
  * }} BreakdownHost
  */
@@ -364,6 +365,40 @@ export async function createBreakdownHost({
         costMs += result.costMs;
       }
       return { cards, skipped, costMs, cached };
+    },
+
+    /**
+     * Run one capability afresh and store its records. A missing VAD model is an answer, not an error: the record
+     * says `unsupported` so a reader never turns "not measured" into 0%.
+     * @param {string} id
+     * @param {{ source: any, level?: 'S' | 'M' | 'L' | 'XL', wallMs?: number }} [options]
+     */
+    async probe(id, { source, level = 'M', wallMs = 120_000 } = {}) {
+      const cap = engine.registry.get(id);
+      if (id === 'vad' && !all.audio?.vad) {
+        return {
+          id,
+          caps: [id],
+          costMs: 0,
+          records: [{
+            evidenceId: `vad-${String(source?.sha256 ?? '').slice(0, 12)}-unsupported`,
+            cap: 'vad',
+            target: { type: 'file' },
+            paramsHash: 'none',
+            method: { id, version: cap.version },
+            confidence: 'unsupported',
+            m: {},
+            warnings: ['vad-model-missing'],
+          }],
+        };
+      }
+      try {
+        return await engine.probe(id, { source, budget: lib.createBudget({ level, wallMs }) });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (/budget/i.test(message)) throw new HostError('budget-exceeded', message);
+        throw error;
+      }
     },
 
     async close() { /* the directory store holds no open handles */ },

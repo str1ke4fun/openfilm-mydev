@@ -596,6 +596,96 @@ async function cardCommand(ctx, words) {
   return { code: /** @type {const} */ (0), lines };
 }
 
+/** The probe switches and the capability each runs. */
+const PROBES = { shots: 'shots', vad: 'vad', music: 'music_activity' };
+
+/** @param {Context} ctx @param {string[]} words */
+async function probeCommand(ctx, words) {
+  const parsed = wordsOf(ctx, 'probe', words, {
+    shots: { type: 'boolean' },
+    vad: { type: 'boolean' },
+    music: { type: 'boolean' },
+    budget: { type: 'string' },
+    'max-seconds': { type: 'string' },
+  }, { positionals: true });
+  if (parsed.error) return parsed.error;
+  if (parsed.done) return parsed.done;
+  ctx.json = Boolean(parsed.json);
+  const o = parsed.values ?? {};
+  const chosen = /** @type {('shots' | 'vad' | 'music')[]} */ (['shots', 'vad', 'music'].filter((name) => Boolean(o[name])));
+  if (!chosen.length) return usage(ctx, 'probe', 'which probe? give one of --shots, --vad or --music');
+  if (chosen.length > 1) return usage(ctx, 'probe', 'one probe at a time');
+  const probe = chosen[0];
+  const key = parsed.positionals?.[0];
+  if (!key) return usage(ctx, 'probe', 'which file? give a project path or the start of a sha256');
+  if (parsed.positionals.length > 1) return usage(ctx, 'probe', 'one file at a time');
+
+  const level = String(o.budget ?? 'M').toUpperCase();
+  if (!['S', 'M', 'L', 'XL'].includes(level)) return usage(ctx, 'probe', `--budget is one of S, M, L, XL, not ${o.budget}`);
+  const maxSeconds = o['max-seconds'] == null ? 120 : Number(o['max-seconds']);
+  if (!Number.isFinite(maxSeconds) || maxSeconds <= 0) return usage(ctx, 'probe', `--max-seconds is a positive number, not ${o['max-seconds']}`);
+  const stderr = [];
+  if (level === 'XL') stderr.push('note: --budget XL probes can take minutes; stop it with ctrl+c if it is not wanted');
+
+  const project = lookProject([], ctx.cwd);
+  if (!project) return noProject(ctx, 'probe');
+
+  const host = await ctx.makeHost({ project });
+  /** @type {any} */
+  let file;
+  try {
+    file = await host.lookup(key);
+  } catch (error) {
+    return failed(ctx, 'probe', error);
+  }
+  if (file.kind === 'image') return failed(ctx, 'probe', new HostError('not-supported', `${file.path} is a picture; probes read video and sound`));
+
+  const before = await openCards(host.project);
+  const known = before.get(file.path);
+  const unchanged = known != null && known.size === file.size && known.mtime === file.mtime;
+  const knownSha = unchanged && typeof known.sha256 === 'string' ? known.sha256 : undefined;
+
+  /** @type {any} */
+  let source;
+  /** @type {any} */
+  let result;
+  try {
+    source = await host.sourceOf(file, { sha256: knownSha });
+    result = await withAnalysisLock(host.project, () => host.probe(PROBES[probe], { source, level, wallMs: maxSeconds * 1000 }));
+  } catch (error) {
+    return failed(ctx, 'probe', error);
+  }
+
+  const evidence = (result.records ?? []).map((/** @type {any} */ record) => ({
+    cap: record.cap,
+    version: record.method?.version ?? 1,
+    confidence: record.confidence,
+    ...(record.m !== undefined ? { m: record.m } : {}),
+  }));
+  const warnings = [...new Set([
+    ...(result.records ?? []).flatMap((/** @type {any} */ record) => record.warnings ?? []),
+  ])].sort();
+  const value = {
+    schema: ENVELOPE_SCHEMA,
+    ok: true,
+    command: 'probe',
+    cached: false,
+    costMs: Date.now() - ctx.started,
+    probe,
+    media: { path: file.path, sha256: String(source.sha256).toLowerCase() },
+    cost: level,
+    evidence,
+    warnings,
+    next: [],
+  };
+
+  if (ctx.json) return { code: /** @type {const} */ (0), lines: [JSON.stringify(value, null, 2)], ...(stderr.length ? { stderr } : {}) };
+  const lines = [`probe  ${file.path}  ${probe}  ${level}  ${Date.now() - ctx.started} ms`];
+  for (const record of evidence) lines.push(`evidence  ${record.cap} v${record.version}  ${record.confidence}`);
+  for (const warning of warnings) lines.push(`! ${warning}`);
+  return { code: /** @type {const} */ (0), lines, ...(stderr.length ? { stderr } : {}) };
+}
+
 /**
  * @param {string[]} argv what was typed after `breakdown`
  * @param {{ run?: string, cwd?: string, makeHost?: typeof createBreakdownHost }} [options]
@@ -607,7 +697,7 @@ export async function breakdownCommand(argv, { run = 'openfilm', cwd = process.c
   if (!sub || sub === '--help' || sub === '-h') {
     return { code: sub ? 0 : 2, lines: [named(BREAKDOWN_HELP, run)] };
   }
-  if (sub !== 'status' && sub !== 'find' && sub !== 'card') {
+  if (sub !== 'status' && sub !== 'find' && sub !== 'card' && sub !== 'probe') {
     const json = argv.includes('--json');
     return json
       ? { code: 2, lines: [JSON.stringify(failure(sub, 'usage', `unknown command: ${run} breakdown ${sub}`), null, 2)] }
@@ -616,5 +706,6 @@ export async function breakdownCommand(argv, { run = 'openfilm', cwd = process.c
   /** @type {Context} */
   const ctx = { run, cwd, json: argv.includes('--json'), started: Date.now(), makeHost };
   if (sub === 'status') return statusCommand(ctx, rest);
-  return sub === 'find' ? findCommand(ctx, rest) : cardCommand(ctx, rest);
+  if (sub === 'find') return findCommand(ctx, rest);
+  return sub === 'card' ? cardCommand(ctx, rest) : probeCommand(ctx, rest);
 }

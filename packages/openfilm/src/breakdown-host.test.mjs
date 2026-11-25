@@ -192,6 +192,25 @@ test('cardsOf builds only the card the streams support, and reports cache hits',
   await assert.rejects(host.cardsOf(still), (error) => error.code === 'not-supported');
 });
 
+test('probe runs one capability and stores it, and a missing VAD model stays unsupported', async (t) => {
+  const root = await project(t, { 'assets/a.mp4': '' });
+  const host = await createBreakdownHost({ project: root, providers: synthetic() });
+  const asset = {
+    path: 'assets/a.mp4', sha256: 'e'.repeat(64), duration: 4, width: 48, height: 27, fps: 25,
+    video: { codec: 'h264' }, audio: { codec: 'pcm', channels: 1, sampleRate: 16000 }, hasAudio: true,
+  };
+  const source = sourceRefOf(asset, { path: 'assets/a.mp4' });
+
+  const vad = await host.probe('vad', { source });
+  assert.deepEqual(vad.records.map((record) => record.confidence), ['unsupported']);
+  assert.deepEqual(vad.records[0].warnings, ['vad-model-missing']);
+  assert.equal((await host.recordsOf(asset.sha256)).length, 0, 'nothing unsupported is stored');
+
+  const stats = await host.probe('stats', { source });
+  assert.ok(stats.records.length > 0);
+  assert.ok((await host.recordsOf(asset.sha256)).some((record) => record.cap === 'stats'));
+});
+
 test('the analysis lock keeps a second writer out and takes over a stale one', async (t) => {
   const root = await project(t);
   const lock = join(root, '.film', 'analysis', '.lock');
