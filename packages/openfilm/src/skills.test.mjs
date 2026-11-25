@@ -398,6 +398,8 @@ test("OpenFilm's own skills: in order, each listed after the system prompt, prin
   assert.match(text('film'), /The one rule: the picture depends only on t/);
   assert.match(text('media'), /--take <id>/);
   assert.match(text('breakdown'), /openfilm breakdown find/);
+  assert.match(text('breakdown'), /openfilm breakdown open --json/, 'it opens the workspace before anything else');
+  assert.match(text('breakdown'), /Never run `index` to answer/, 'index is for the person asking, not for reading footage');
   assert.match(text('canvas'), /canvas apply/);
   assert.match(text('color'), /openfilm color look/);
   /* read from their files, they say the command on the PATH (the app's own, or the one installed) */
@@ -417,6 +419,7 @@ test("OpenFilm's own skills: in order, each listed after the system prompt, prin
   const breakdown = await skillCommand(['openfilm/breakdown'], 'openfilm', { cwd: tmpdir() });
   assert.ok(breakdown.ok);
   assert.ok(breakdown.lines[0].includes('openfilm breakdown find'), 'printed, it teaches the command by name');
+  assert.ok(breakdown.lines[0].includes('openfilm breakdown open'), 'printed, it says where the flow starts');
   assert.ok(!listSkills().some((s) => core.some((c) => c.name === s.name)), 'in no library');
 });
 
