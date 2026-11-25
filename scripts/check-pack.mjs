@@ -17,7 +17,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isDeepStrictEqual } from 'node:util';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 
 const ROOT = join(import.meta.dirname, '..');
 const PACKAGES = [
@@ -38,7 +38,8 @@ const FORBIDDEN = [
 
 const problems = [];
 const problem = (pkg, text) => problems.push(`${pkg}: ${text}`);
-const tar = (args) => execFileSync('tar', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+/** Tar runs from the temp folder with paths relative to it: GNU tar on Windows reads a drive letter (`C:`) as a host. */
+const tar = (args) => execFileSync('tar', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, cwd: tmp });
 
 /** The files a package.json points at, as tarball paths (patterns with `*` are left out). */
 function pointedAt(manifest) {
@@ -58,8 +59,8 @@ try {
     const productBefore = name === 'openfilm' ? readFileSync(join(pkgDir, 'product.json')) : null;
     const dest = join(tmp, name.replace(/[@/]/g, '_'));
     execFileSync('pnpm', ['pack', '--pack-destination', dest], { cwd: pkgDir, stdio: ['ignore', 'ignore', 'inherit'], shell: process.platform === 'win32' });
-    const tgz = join(dest, readdirSync(dest).find((f) => f.endsWith('.tgz')));
-    const files = tar(['-tzf', tgz]).trim().split('\n').map((f) => f.replace(/^package\//, ''));
+    const tgz = relative(tmp, join(dest, readdirSync(dest).find((f) => f.endsWith('.tgz'))));
+    const files = tar(['-tzf', tgz]).trim().split('\n').map((f) => f.replace(/\r$/, '').replace(/^package\//, ''));
     const read = (file) => tar(['-xzOf', tgz, `package/${file}`]);
     const manifest = JSON.parse(read('package.json'));
 
