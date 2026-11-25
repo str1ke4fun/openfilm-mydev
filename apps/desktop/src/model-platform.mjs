@@ -34,6 +34,17 @@ const JS_TAG = Object.freeze({ tag: 'tag:yaml.org,2002:js', resolve: (value) => 
 const text = (value) => (typeof value === 'string' ? value.trim() : typeof value === 'number' ? String(value) : '');
 const unique = (values) => [...new Set(values.map(text).filter(Boolean))];
 const plain = (value) => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
+
+/** A DSH patch entry's models as full definitions, each with a string id. */
+function dshModels(raw) {
+  const defs = [];
+  for (const model of Array.isArray(raw) ? raw : []) {
+    const source = typeof model === 'string' ? { id: model } : plain(model);
+    const id = text(source.id);
+    if (id) defs.push({ ...source, id });
+  }
+  return defs;
+}
 const isLoopback = (host) => host === 'localhost' || host.endsWith('.localhost') || host === '::1' || /^127(\.\d{1,3}){3}$/.test(host);
 
 /** An address a key may be sent to: https, or http only to this computer. */
@@ -370,9 +381,10 @@ export function createModelPlatform({
     const llm = list.find((e) => e?.id === 'llm-pi-ai');
     const providers = Object.entries(plain(llm?.config?.providers)).map(([id, rawProvider]) => {
       const p = plain(rawProvider);
+      const modelDefs = dshModels(p.models);
       return {
         id, name: text(p.displayName) || id, api: text(p.api) || 'openai-responses', baseURL: text(p.baseURL),
-        apiKeyEnv: text(p.apiKeyEnv), models: unique((Array.isArray(p.models) ? p.models : []).map((m) => m?.id)),
+        apiKeyEnv: text(p.apiKeyEnv), models: unique(modelDefs.map((model) => model.id)), modelDefs,
       };
     });
     return {
@@ -462,6 +474,12 @@ export function createModelPlatform({
 
   // ── public API ──────────────────────────────────────────────────────────────
 
+  /** A DSH profile as the page gets it: model ids, not the full definitions the overlay writer needs. */
+  function publicDshProfile(profile) {
+    const { providers, ...rest } = profile;
+    return { ...rest, providers: (providers ?? []).map(({ modelDefs, ...provider }) => provider) };
+  }
+
   function list() {
     const store = readStore();
     if (!store.imported.ccSwitch) {
@@ -474,7 +492,7 @@ export function createModelPlatform({
     const next = readStore();
     const harnesses = HARNESSES.map((harness) => {
       if (harness.id === 'deepseek') {
-        return { ...harness, activeId: next.active.deepseek ?? 'acp', profiles: dshProfiles() };
+        return { ...harness, activeId: next.active.deepseek ?? 'acp', profiles: dshProfiles().map(publicDshProfile) };
       }
       const { profiles, activeId } = harnessProfiles(/** @type {'claude' | 'codex'} */ (harness.id));
       return { ...harness, activeId, profiles };
@@ -638,6 +656,33 @@ export function createModelPlatform({
     probe,
     importCcSwitch,
     importCurrent,
+  };
+}
+
+/**
+ * A DSH profile as `harness.save` takes it. Each model keeps the capabilities the DSH profile declared (`input`,
+ * window, token limit), so switching a provider in OpenFilm does not narrow the model to text-only. A profile read
+ * by the model platform carries `modelDefs`; a page-shaped profile with only ids still maps to `{ id }`.
+ */
+export function dshApplyPayload(profile) {
+  const defaultModel = profile?.defaultModel ?? null;
+  const acpModel = profile?.acpModel ?? defaultModel;
+  return {
+    providers: (profile?.providers ?? []).map((provider) => {
+      const defs = Array.isArray(provider?.modelDefs)
+        ? provider.modelDefs
+        : (provider?.models ?? []).map((model) => (typeof model === 'string' ? { id: model } : model));
+      return {
+        id: provider.id,
+        displayName: provider.name ?? provider.displayName ?? provider.id,
+        api: provider.api,
+        baseURL: provider.baseURL,
+        apiKeyEnv: provider.apiKeyEnv,
+        models: defs.map((model) => ({ ...(typeof model === 'string' ? { id: model } : plain(model)) })),
+      };
+    }),
+    defaultModel,
+    acpModel,
   };
 }
 

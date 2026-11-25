@@ -63,12 +63,19 @@ test('a missing harness is reported, not thrown at the page', async () => {
 test('save writes the whole provider map, backs up, and detects an outside change', async () => {
   const { runtime } = runtimeFor();
   const read = await runtime.read();
-  const providers = read.profile.providers.map((p) => (p.id === 'company-fatfish' ? { ...p, baseURL: 'https://moved.example.invalid/v1' } : p));
+  const providers = read.profile.providers.map((p) => (p.id === 'company-fatfish'
+    ? {
+        ...p,
+        baseURL: 'https://moved.example.invalid/v1',
+        models: p.models.map((model) => (model.id === 'deepseek-v4-1-flash-261017' ? { ...model, input: ['text', 'image'] } : model)),
+      }
+    : p));
   const saved = await runtime.save({ providers, defaultModel: read.profile.defaultModel, acpModel: read.profile.acpModel, sourceHash: read.profile.profileHash });
   assert.equal(saved.ok, true);
   const overlay = readFileSync(saved.overlayPath, 'utf8');
   for (const id of ['company-fatfish', 'testfatfish', 'local-tools']) assert.match(overlay, new RegExp(`${id}:`));
   assert.match(overlay, /https:\/\/moved\.example\.invalid\/v1/);
+  assert.match(overlay, /input:\n\s+- text\n\s+- image/, 'a model capability survives the overlay write');
   assert.match(overlay, /# source: .*cordis\.patch\.yml/);
   assert.match(overlay, new RegExp(`# sourceHash: ${read.profile.profileHash}`));
 
