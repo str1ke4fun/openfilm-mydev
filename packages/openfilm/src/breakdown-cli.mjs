@@ -11,12 +11,13 @@ import { readFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { libraryCoverage, openCards, stateOf } from './cards-store.mjs';
-import { createBreakdownHost, originOf } from './breakdown-host.mjs';
+import { createBreakdownHost, HostError, originOf, withAnalysisLock } from './breakdown-host.mjs';
 import { readFilmFile } from './film-doc.mjs';
 import { inferRole } from './inspect.mjs';
 import { fingerprint } from './media-fingerprint.mjs';
 import { lookProject } from './plugin-look.mjs';
 import { fileOf } from './shared.mjs';
+import { summarizeAudio, summarizeColor } from './card-summary.mjs';
 
 export const ENVELOPE_SCHEMA = 'openfilm.breakdown/0';
 
@@ -111,19 +112,35 @@ function noProject(ctx, command) {
 }
 
 /**
+ * A command that ran and failed: its own code on stderr, or the envelope on stdout.
+ * @param {Context} ctx @param {string} command @param {unknown} error
+ */
+function failed(ctx, command, error) {
+  const code = error instanceof HostError ? error.code : 'analysis-failed';
+  const message = error instanceof Error ? error.message : String(error);
+  if (ctx.json) return { code: /** @type {const} */ (1), lines: [JSON.stringify(failure(command, code, message), null, 2)] };
+  return { code: /** @type {const} */ (1), lines: [], stderr: [`${ctx.run} breakdown ${command}: ${message}`] };
+}
+
+/**
  * Parse one subcommand's words. Its own options: `--music` is a fact to find by here and a probe there.
  * @param {Context} ctx @param {string} command @param {string[]} words
  * @param {import('node:util').ParseArgsConfig['options']} options
+ * @param {{ positionals?: boolean }} [shape]
  */
-function wordsOf(ctx, command, words, options) {
+function wordsOf(ctx, command, words, options, { positionals = false } = {}) {
   let parsed;
   try {
-    parsed = parseArgs({ args: words, allowPositionals: false, options: { ...options, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } } });
+    parsed = parseArgs({ args: words, allowPositionals: positionals, options: { ...options, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } } });
   } catch (error) {
     return { error: usage(ctx, command, /** @type {Error} */ (error).message.replace(/\. To specify a positional argument.*$/s, '')) };
   }
   if (parsed.values.help) return { done: { code: /** @type {const} */ (0), lines: [named(BREAKDOWN_HELP, ctx.run)] } };
-  return { values: /** @type {Record<string, string | boolean | undefined>} */ (parsed.values), json: Boolean(parsed.values.json) };
+  return {
+    values: /** @type {Record<string, string | boolean | undefined>} */ (parsed.values),
+    positionals: parsed.positionals,
+    json: Boolean(parsed.values.json),
+  };
 }
 
 /** A range `MIN:MAX`, both ends inside. @param {string} text @param {string} flag */
@@ -430,6 +447,155 @@ async function findCommand(ctx, words) {
   return { code: /** @type {const} */ (0), lines };
 }
 
+/** The colour facts a card summary holds, for one human line. @param {any} summary */
+function colorFacts(summary) {
+  const facts = [];
+  if (summary.brightness != null) facts.push(`luma ${summary.brightness}`);
+  if (summary.warmth != null) facts.push(`warmth ${summary.warmth}`);
+  if (summary.saturation != null) facts.push(`sat ${summary.saturation}`);
+  if (summary.contrast != null) facts.push(`contrast ${summary.contrast}`);
+  if (summary.shots != null) facts.push(`${summary.shots} shots`);
+  if (summary.palette.length) facts.push(`${summary.palette.length} colours`);
+  return facts.join(' · ') || '-';
+}
+
+/** The sound facts a card summary holds, for one human line. @param {any} summary */
+function audioFacts(summary) {
+  const facts = [];
+  if (summary.speechPct != null) facts.push(`speech ${summary.speechPct}%`);
+  if (summary.musicPct != null) facts.push(`music ${summary.musicPct}%`);
+  if (summary.silencePct != null) facts.push(`silence ${summary.silencePct}%`);
+  if (summary.loudnessLufs != null) facts.push(`${summary.loudnessLufs} LUFS`);
+  if (summary.onsetPerMin != null) facts.push(`${summary.onsetPerMin} onsets/min`);
+  if (summary.tempoBpm != null) facts.push(`${summary.tempoBpm} BPM${summary.tempoAmbiguous ? '?' : ''}`);
+  return facts.join(' · ') || '-';
+}
+
+/** @param {Context} ctx @param {string[]} words */
+async function cardCommand(ctx, words) {
+  const parsed = wordsOf(ctx, 'card', words, { force: { type: 'boolean' } }, { positionals: true });
+  if (parsed.error) return parsed.error;
+  if (parsed.done) return parsed.done;
+  ctx.json = Boolean(parsed.json);
+  const force = Boolean(parsed.values?.force);
+  const key = parsed.positionals?.[0];
+  if (!key) return usage(ctx, 'card', 'which file? give a project path or the start of a sha256');
+  if (parsed.positionals.length > 1) return usage(ctx, 'card', 'one file at a time');
+
+  const project = lookProject([], ctx.cwd);
+  if (!project) return noProject(ctx, 'card');
+
+  const host = await ctx.makeHost({ project });
+  /** @type {any} */
+  let file;
+  try {
+    file = await host.lookup(key);
+  } catch (error) {
+    return failed(ctx, 'card', error);
+  }
+
+  const before = await openCards(host.project);
+  const known = before.get(file.path);
+  const unchanged = known != null && known.size === file.size && known.mtime === file.mtime;
+  const knownSha = unchanged && typeof known.sha256 === 'string' ? known.sha256 : undefined;
+
+  /** @type {any} */
+  let source;
+  try {
+    source = await host.sourceOf(file, { sha256: knownSha });
+  } catch (error) {
+    return failed(ctx, 'card', error);
+  }
+
+  /** @type {any} */
+  let outcome;
+  try {
+    outcome = await withAnalysisLock(host.project, async () => {
+      const result = await host.cardsOf(source, { force });
+      const cards = await openCards(host.project);
+      const stored = cards.get(file.path);
+      const same = stored != null && stored.size === file.size && stored.mtime === file.mtime;
+
+      /** @type {Record<string, any>} */
+      const raw = {};
+      for (const card of result.cards) if (card?.kind) raw[card.kind] = card;
+      const ranCaps = new Set(Object.values(raw).flatMap((card) => card.coverage?.ran ?? []));
+      const allRecords = await host.recordsOf(source.sha256);
+      const records = allRecords.filter((record) => ranCaps.has(record.cap));
+      const expectedKinds = (Number(source.tech?.width) > 0 && Number(source.tech?.height) > 0 ? 1 : 0)
+        + (source.tech?.audio ? 1 : 0);
+
+      /** @type {Record<string, any>} */
+      const coverage = {};
+      for (const [kind, card] of Object.entries(raw)) coverage[kind] = card.coverage ?? null;
+      const warnings = [...new Set(Object.values(raw).flatMap((card) => /** @type {string[]} */ (card.warnings ?? [])))].sort();
+
+      const cut = file.path.lastIndexOf('/');
+      const role = inferRole({ path: file.path, dir: cut > 0 ? file.path.slice(0, cut) : undefined });
+      const fp = same && typeof stored.fp === 'string' ? stored.fp : await fingerprint(file.abs);
+      const origin = same && typeof stored.origin === 'string'
+        ? stored.origin
+        : originOf({ made: fp ? host.madeOf(fp) : undefined, role });
+
+      /** @type {any} */
+      const entry = {
+        fp,
+        sha256: String(source.sha256).toLowerCase(),
+        size: file.size,
+        mtime: file.mtime,
+        kind: file.kind,
+        duration: source.duration,
+        origin,
+        state: Object.keys(raw).length && Object.keys(raw).length >= expectedKinds ? 'done' : 'partial',
+        at: new Date().toISOString(),
+        costMs: result.costMs,
+        warnings,
+        coverage,
+        color: raw.color ? summarizeColor(raw.color, records) : null,
+        audio: raw.audio ? summarizeAudio(raw.audio, records) : null,
+      };
+      cards.set(file.path, entry);
+      await cards.flush();
+      return { result, entry, raw, cards };
+    });
+  } catch (error) {
+    return failed(ctx, 'card', error);
+  }
+
+  const { result, entry, raw } = outcome;
+  const used = projectUsage(host.project).byPath;
+  const media = { path: file.path, ...entry, used: { clips: used.get(file.path) ?? 0 } };
+  const next = [];
+
+  if (ctx.json) {
+    /** @type {Envelope} */
+    const value = {
+      schema: ENVELOPE_SCHEMA,
+      ok: true,
+      command: 'card',
+      cached: Boolean(result.cached),
+      costMs: Date.now() - ctx.started,
+      media,
+      coverage: entry.coverage,
+      cards: raw,
+      probes: [],
+      warnings: entry.warnings,
+      next,
+    };
+    return { code: /** @type {const} */ (0), lines: [JSON.stringify(value, null, 2)] };
+  }
+
+  const lines = [
+    `card  ${file.path}  ${entry.state}  ${result.cached ? 'cached' : `built in ${entry.costMs} ms`}`,
+    `sha   ${entry.sha256.slice(0, 12)}…`,
+  ];
+  if (entry.color) lines.push(`color  ${colorFacts(entry.color)}  ${entry.color.confidence}`);
+  if (entry.audio) lines.push(`audio  ${audioFacts(entry.audio)}  ${entry.audio.confidence}`);
+  lines.push(`used  ${media.used.clips} clip${media.used.clips === 1 ? '' : 's'}`);
+  for (const warning of entry.warnings) lines.push(`! ${warning}`);
+  return { code: /** @type {const} */ (0), lines };
+}
+
 /**
  * @param {string[]} argv what was typed after `breakdown`
  * @param {{ run?: string, cwd?: string, makeHost?: typeof createBreakdownHost }} [options]
@@ -441,7 +607,7 @@ export async function breakdownCommand(argv, { run = 'openfilm', cwd = process.c
   if (!sub || sub === '--help' || sub === '-h') {
     return { code: sub ? 0 : 2, lines: [named(BREAKDOWN_HELP, run)] };
   }
-  if (sub !== 'status' && sub !== 'find') {
+  if (sub !== 'status' && sub !== 'find' && sub !== 'card') {
     const json = argv.includes('--json');
     return json
       ? { code: 2, lines: [JSON.stringify(failure(sub, 'usage', `unknown command: ${run} breakdown ${sub}`), null, 2)] }
@@ -449,5 +615,6 @@ export async function breakdownCommand(argv, { run = 'openfilm', cwd = process.c
   }
   /** @type {Context} */
   const ctx = { run, cwd, json: argv.includes('--json'), started: Date.now(), makeHost };
-  return sub === 'status' ? statusCommand(ctx, rest) : findCommand(ctx, rest);
+  if (sub === 'status') return statusCommand(ctx, rest);
+  return sub === 'find' ? findCommand(ctx, rest) : cardCommand(ctx, rest);
 }

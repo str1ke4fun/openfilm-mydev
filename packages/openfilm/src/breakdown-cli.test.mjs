@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { breakdownCommand, ENVELOPE_SCHEMA } from './breakdown-cli.mjs';
+import { HostError } from './breakdown-host.mjs';
 import { filmHtml } from './film-doc.mjs';
 
 async function project(t, { tracks = [], files = [] } = {}) {
@@ -265,4 +266,172 @@ test('find refuses contradictory or malformed filters', async (t) => {
   assert.match(await fails(['--sort=nope']), /--sort is one of/);
   assert.match(await fails(['--limit=0']), /whole number from 1/);
   assert.match(await fails(['--origin=made-up']), /--origin takes/);
+});
+
+const rawColorCard = {
+  schema: 'material-card/0', kind: 'color',
+  source: { sha256: 'a'.repeat(64), duration: 12.5 },
+  tech: { width: 1280, height: 720 },
+  labels: { Lp: [0, 46], cast: { wb: [1, 1, 1] }, palette: ['#1a1c22'] },
+  runs: Array.from({ length: 7 }, (_, i) => ({ start: i, end: i + 1, labels: {}, conf: 'exact' })),
+  signature: { Lp: [0, 46], chromaMean: 21, contrast: 12.4, shotCount: 7, palette: [] },
+  coverage: { ran: ['shots', 'stats', 'palette'], skipped: [], reasons: {} },
+  warnings: [],
+  costMs: 5,
+};
+const rawAudioCard = {
+  schema: 'material-card/0', kind: 'audio',
+  source: { sha256: 'a'.repeat(64), duration: 12.5 },
+  shares: { speech: 0.62, music: 0.03, silence: 0.12 },
+  labels: {},
+  runs: [],
+  signature: { lufs: -17.3, truePeak: -1.2, musicRatio: 0.03 },
+  coverage: { ran: ['probeAudio', 'loudness', 'silence', 'stereo', 'hpss', 'onset', 'tempo', 'music_activity'], skipped: [], reasons: {} },
+  warnings: ['vad-model-missing'],
+  costMs: 7,
+};
+const cardRecords = [
+  { cap: 'shots', confidence: 'exact' },
+  { cap: 'stats', confidence: 'exact' },
+  { cap: 'palette', confidence: 'estimated' },
+  { cap: 'probeAudio', confidence: 'exact' },
+  { cap: 'loudness', confidence: 'estimated' },
+];
+
+/** A host that builds the two synthetic cards, so the command can be tested without ffmpeg. */
+function cardHostOf(media, { records = () => cardRecords, cards, onSource } = {}) {
+  const calls = [];
+  const source = (file) => ({
+    schema: 'source-ref/0', id: file.path, sha256: 'a'.repeat(64), duration: 12.5,
+    tech: { width: 1280, height: 720, audio: { sr: 48000, ch: 2 } }, bytes: file.size,
+  });
+  return {
+    calls,
+    makeHost: async ({ project }) => ({
+      project,
+      media: async () => media,
+      lookup: async (key) => {
+        const file = media.find((entry) => entry.path === key);
+        if (!file) throw new HostError('not-media', `${key} is not media in this project`);
+        return file;
+      },
+      sourceOf: async (file, options) => {
+        onSource?.(options);
+        return source(file);
+      },
+      cardsOf: async (_source, options) => {
+        calls.push(options);
+        return cards ? cards() : { cards: [rawColorCard, rawAudioCard], skipped: [], costMs: 12, cached: true };
+      },
+      recordsOf: async () => records(),
+      madeOf: () => undefined,
+    }),
+  };
+}
+
+const oneVideo = [{ path: 'assets/a.mp4', abs: '', kind: 'video', size: 10, mtime: 100 }];
+
+test('card builds the card for one file, writes it to the index, and reports the facts', async (t) => {
+  const root = await project(t, { tracks: [{ clips: [{ src: 'assets/a.mp4' }] }], files: ['assets/a.mp4'] });
+  const host = cardHostOf([{ ...oneVideo[0], abs: join(root, 'assets/a.mp4') }], {
+    cards: () => ({ cards: [rawColorCard, rawAudioCard], skipped: [], costMs: 12, cached: false }),
+  });
+
+  const result = await breakdownCommand(['card', 'assets/a.mp4', '--json'], { cwd: root, makeHost: host.makeHost });
+  assert.equal(result.code, 0, (result.stderr ?? []).join('\n'));
+  const value = JSON.parse(result.lines.join('\n'));
+  assert.equal(value.ok, true);
+  assert.equal(value.command, 'card');
+  assert.equal(value.cached, false);
+  assert.equal(value.media.path, 'assets/a.mp4');
+  assert.equal(value.media.state, 'done');
+  assert.equal(value.media.sha256, 'a'.repeat(64));
+  assert.match(value.media.fp, /^f1-[0-9a-f]{32}$/);
+  assert.equal(value.media.origin, 'imported');
+  assert.deepEqual(value.media.used, { clips: 1 });
+  assert.equal(value.media.color.brightness, 46);
+  assert.equal(value.media.color.shots, 7);
+  assert.equal(value.media.color.confidence, 'estimated');
+  assert.equal(value.media.audio.speechPct, 62);
+  assert.equal(value.media.audio.musicPct, 3);
+  assert.deepEqual(value.media.warnings, ['vad-model-missing']);
+  assert.deepEqual(value.coverage.color, rawColorCard.coverage);
+  assert.deepEqual(value.coverage.audio, rawAudioCard.coverage);
+  assert.deepEqual(value.cards, { color: rawColorCard, audio: rawAudioCard }, 'the cards verbatim');
+  assert.deepEqual(value.probes, []);
+  assert.equal(host.calls[0].force, false);
+
+  const index = JSON.parse(await readFile(join(root, '.film', 'cards.json'), 'utf8'));
+  assert.equal(index.media['assets/a.mp4'].state, 'done');
+  assert.equal(index.media['assets/a.mp4'].color.brightness, 46);
+  assert.equal(index.media['assets/a.mp4'].coverage.color.ran.includes('shots'), true);
+  assert.equal(index.media['assets/a.mp4'].size, 10);
+  assert.equal(index.media['assets/a.mp4'].mtime, 100);
+
+  const human = await breakdownCommand(['card', 'assets/a.mp4'], { cwd: root, makeHost: host.makeHost });
+  assert.equal(human.code, 0);
+  const text = human.lines.join('\n');
+  assert.match(text, /^card {2}assets\/a\.mp4 {2}done {2}(cached|built in 12 ms)/);
+  assert.match(text, /color {2}luma 46 · warmth 0 · sat 21 · contrast 12\.4 · 7 shots · 1 colours {2}estimated/);
+  assert.match(text, /audio {2}speech 62% · music 3% · silence 12% · -17\.3 LUFS {2}estimated/);
+  assert.match(text, /used {2}1 clip/);
+  assert.match(text, /! vad-model-missing/);
+});
+
+test('card answers from stored evidence when nothing changed, and probe records do not move its values', async (t) => {
+  const root = await project(t, { tracks: [{ clips: [{ src: 'assets/a.mp4' }] }], files: ['assets/a.mp4'] });
+  const file = { ...oneVideo[0], abs: join(root, 'assets/a.mp4') };
+  await cards(root, {
+    schema: 'cards-index/0',
+    version: 1,
+    index: { state: 'idle', done: 0, total: 0 },
+    media: {
+      'assets/a.mp4': {
+        fp: 'f1-' + 'c'.repeat(32), sha256: 'a'.repeat(64), size: 10, mtime: 100, state: 'done',
+        duration: 12.5, origin: 'imported',
+        coverage: { color: rawColorCard.coverage, audio: rawAudioCard.coverage },
+        color: { brightness: 46, warmth: 0, saturation: 21, contrast: 12.4, shots: 7, palette: ['#1a1c22'], confidence: 'estimated' },
+        audio: { speechPct: 62, musicPct: 3, silencePct: 12, loudnessLufs: -17.3, confidence: 'exact' },
+      },
+    },
+  });
+
+  let probed = false;
+  const host = cardHostOf([file], {
+    records: () => [...cardRecords, ...(probed ? [{ cap: 'vad', confidence: 'estimated' }, { cap: 'shots', confidence: 'exact' }] : [])],
+  });
+
+  const first = await breakdownCommand(['card', 'assets/a.mp4', '--json'], { cwd: root, makeHost: host.makeHost });
+  const one = JSON.parse(first.lines.join('\n'));
+  assert.equal(one.cached, true);
+  assert.equal(host.calls.length, 1);
+
+  probed = true;
+  const second = await breakdownCommand(['card', 'assets/a.mp4', '--json'], { cwd: root, makeHost: host.makeHost });
+  const two = JSON.parse(second.lines.join('\n'));
+  assert.deepEqual(two.cards, one.cards);
+  assert.deepEqual(two.media.color, one.media.color);
+  assert.deepEqual(two.media.audio, one.media.audio);
+  assert.equal(two.media.fp, 'f1-' + 'c'.repeat(32), 'the fingerprint already known is kept');
+});
+
+test('card --force builds again, and a missing file is a failure with its code', async (t) => {
+  const root = await project(t, { files: ['assets/a.mp4'] });
+  const file = { ...oneVideo[0], abs: join(root, 'assets/a.mp4') };
+  await cards(root, { schema: 'cards-index/0', version: 1, media: { 'assets/a.mp4': { sha256: 'a'.repeat(64), size: 10, mtime: 100, state: 'done' } } });
+  const host = cardHostOf([file]);
+
+  const forced = await breakdownCommand(['card', 'assets/a.mp4', '--force', '--json'], { cwd: root, makeHost: host.makeHost });
+  assert.equal(forced.code, 0);
+  assert.equal(host.calls[0].force, true);
+
+  const missing = await breakdownCommand(['card', 'assets/nope.mp4', '--json'], { cwd: root, makeHost: host.makeHost });
+  assert.equal(missing.code, 1);
+  const value = JSON.parse(missing.lines.join('\n'));
+  assert.equal(value.ok, false);
+  assert.equal(value.error.code, 'not-media');
+
+  const unnamed = await breakdownCommand(['card'], { cwd: root, makeHost: host.makeHost });
+  assert.equal(unnamed.code, 2);
+  assert.match((unnamed.stderr ?? []).join('\n'), /which file/);
 });
