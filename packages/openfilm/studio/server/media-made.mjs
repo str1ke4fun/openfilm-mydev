@@ -39,8 +39,8 @@ import { isOutputName } from './providers/common.mjs';
  */
 
 /** The verbs whose files are made by a model; the rest that land files are found on the web. */
-const MADE = new Set(['image', 'video', 'music', 'sfx', 'tts', 'cutout']);
-const FOUND = new Set(['image-search', 'video-search']);
+export const MADE = new Set(['image', 'video', 'music', 'sfx', 'tts', 'cutout']);
+export const FOUND = new Set(['image-search', 'video-search']);
 /** The ones that can be asked for again as they were. */
 const AGAIN = new Set(['image', 'video', 'music', 'sfx', 'tts']);
 const KEPT_MAX = 5000;

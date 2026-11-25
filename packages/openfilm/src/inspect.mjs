@@ -83,12 +83,13 @@ const ROLE_TABLE = [
 
 /**
  * A media file's L0 facts, by ffprobe and a sha256 of its bytes. `audio: true` also measures loudness and true peak
- * with ffmpeg. `shots` and `quality` are accepted for the CLI's contract but are L2/P1 work: they are not guessed here.
+ * with ffmpeg. `sha256`: the digest the caller already knows (a card was stored for this file), so the bytes are not
+ * read again. `shots` and `quality` are accepted for the CLI's contract but are L2/P1 work: they are not guessed here.
  * @param {string} file
- * @param {{ shots?: boolean, audio?: boolean, quality?: boolean, id?: string }} [opts]
+ * @param {{ shots?: boolean, audio?: boolean, quality?: boolean, id?: string, sha256?: string }} [opts]
  * @returns {Promise<AssetRecord>}
  */
-export async function inspectFile(file, { shots: _shots = false, audio: measure = false, quality: _quality = false, id = 'a1' } = {}) {
+export async function inspectFile(file, { shots: _shots = false, audio: measure = false, quality: _quality = false, id = 'a1', sha256 } = {}) {
   if (!existsSync(file) || !isFile(file)) throw new Error(`${file}: no such file`);
   const probe = spawnSync('ffprobe', ['-v', 'error', '-show_entries',
     'format=duration,bit_rate:stream=index,codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate,channels,sample_rate,bit_rate',
@@ -103,12 +104,13 @@ export async function inspectFile(file, { shots: _shots = false, audio: measure 
   const seconds = Number(info.format?.duration) || Number(video?.duration) || Number(sound?.duration) || 0;
   const [w, h] = video ? [Number(video.width) || 0, Number(video.height) || 0] : [0, 0];
   const fps = video && !still ? rateOf(video.avg_frame_rate) ?? rateOf(video.r_frame_rate) : null;
+  const digest = typeof sha256 === 'string' && /^[0-9a-fA-F]{64}$/.test(sha256) ? sha256.toLowerCase() : await sha256Of(file);
 
   /** @type {AssetRecord} */
   const asset = {
     id,
-    path: posix(file),
-    sha256: await sha256Of(file),
+    path: file,
+    sha256: digest,
     role: inferRole({ path: file, dir: dirname(file) }),
     origin: 'unknown',
     rights: 'unknown',
