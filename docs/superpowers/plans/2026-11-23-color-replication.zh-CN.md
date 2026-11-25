@@ -3,14 +3,14 @@ id: PLAN-2026-11-23-color-replication
 type: plan
 status: 待执行
 date: 2026-11-23
-related: [SPEC-010, RES-010, RES-002, R-514]
+related: [SPEC-015, RES-014, RES-013, R-516]
 ---
 
 # 实现计划：色彩复刻（参考片 → 模板 → 素材）
 
-Spec：[SPEC-010](../specs/2026-11-23-color-replication-design.zh-CN.md)
-调研：[RES-010](../research/2026-11-23-color-replication.zh-CN.md)；方法精度、工具许可与实测计划：[RES-002](../research/2026-11-23-color-decomposition-survey.zh-CN.md)
-需求：R-514（SPEC-000 §8.10）
+Spec：[SPEC-015](../specs/2026-11-23-color-replication-design.zh-CN.md)
+调研：[RES-014](../research/2026-11-23-color-replication.zh-CN.md)；方法精度、工具许可与实测计划：[RES-013](../research/2026-11-23-color-decomposition-survey.zh-CN.md)
+需求：R-516（SPEC-000 §8.11）
 
 ## 核心结论（动手前先确认）
 
@@ -84,8 +84,8 @@ Spec：[SPEC-010](../specs/2026-11-23-color-replication-design.zh-CN.md)
 
 19. [ ] `packages/openfilm/plugins/color/bench/synth.mjs`：确定性 PRNG + 受限算子空间 + 真值清单。
 20. [ ] 套件：≥20 个真值 look × 6 类素材；输出算子 F1、参数误差、函数空间 ΔE00、跨场景泛化、置信度 ECE、成本。
-21. [ ] 基线结果存 `bench/results/<date>.json`；RES-010 只引用数字，不手抄。
-22. [ ] 手工冒烟按 SPEC-010 §6.2 全过；更新本计划勾选与 SPEC-010 状态。
+21. [ ] 基线结果存 `bench/results/<date>.json`；RES-014 只引用数字，不手抄。
+22. [ ] 手工冒烟按 SPEC-015 §6.2 全过；更新本计划勾选与 SPEC-015 状态。
 
 ## 验证命令
 
@@ -114,5 +114,5 @@ node scripts/check-docs.mjs
 
 ## 分支
 
-`feat/R-514-color-replication`，从 `dev` 起；工作树 `.worktrees/feat-R-514-color-replication`。
+`feat/R-516-color-replication`，从 `dev` 起；工作树 `.worktrees/feat-R-516-color-replication`。
 每个任务先写失败测试，通过后提交；M1–M5 各自独立可回滚。

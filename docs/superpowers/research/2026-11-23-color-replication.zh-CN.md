@@ -1,15 +1,15 @@
 ---
-id: RES-010
+id: RES-014
 type: research
 status: 调研中
 date: 2026-11-23
-related: [R-514, SPEC-010, SPEC-000, RES-002]
+related: [R-516, SPEC-015, SPEC-000, RES-013]
 ---
 
 # 色彩复刻：参考片 → 模板 → 素材
 
 > 范围：OpenFilm 的调色通路，从“看一眼参考片”到“给素材一键同款”。
-> 关联设计：[SPEC-010](../specs/2026-11-23-color-replication-design.zh-CN.md)；需求登记见 SPEC-000 §8.10；方法精度、工具许可与实测计划见 [RES-002](2026-11-23-color-decomposition-survey.zh-CN.md)。
+> 关联设计：[SPEC-015](../specs/2026-11-23-color-replication-design.zh-CN.md)；需求登记见 SPEC-000 §8.11；方法精度、工具许可与实测计划见 [RES-013](2026-11-23-color-decomposition-survey.zh-CN.md)。
 > 证据口径：本工作树（`dev`，2026-11-23）可运行的文件、命令与实测；外部文献只列名称与用途，未联网核验。
 
 ## 1. 结论摘要
@@ -122,7 +122,7 @@ const offset = [0,1,2].map(k => ref.spread.mean[k] - mine.mean[k] * slope[k]);
 
 ## 5. 模板格式（研究结论）
 
-详细 schema 与编译规则见 SPEC-010 §5。研究层面的结论：
+详细 schema 与编译规则见 SPEC-015 §5。研究层面的结论：
 
 - **JSON 清单是事实来源**，包含：`id/slug/name`、`kind`（`layer|screen`）、`space`（`acescct|display`）、`ops[]`、`strength` 的编译方式、`source`（参考、输入变换、取帧）、`analysis`（前后统计、残差、置信度）、`tags`、`created`。
 - **CTF 是编译产物**，由 `ops[]` 确定性生成；同一清单必须得到同一字节。禁止把无法解释的 LUT 当作唯一内容——LUT 只能作为 `residual` 附在参数层之后。

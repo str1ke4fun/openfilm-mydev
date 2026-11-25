@@ -1,16 +1,16 @@
 ---
-id: RES-002
+id: RES-013
 type: research
 status: 调研中
 date: 2026-11-23
-related: [RES-010, SPEC-010, R-514]
+related: [RES-014, SPEC-015, R-516]
 ---
 
 # 色彩拆解与复刻调研：方法精度、工具许可与实测计划
 
-> 定位：[RES-010](2026-11-23-color-replication.zh-CN.md) 回答“产品上怎么闭环”，本文回答“现有方法各自能到什么精度、哪些工具可用、许可如何、该怎么实测”。
+> 定位：[RES-014](2026-11-23-color-replication.zh-CN.md) 回答“产品上怎么闭环”，本文回答“现有方法各自能到什么精度、哪些工具可用、许可如何、该怎么实测”。
 > 结构：按用户给定的五节展开（问题与现有代码 → 方法谱系 → 工具与许可 → 基准与指标 → P0–P2 实测计划）。仓库当前没有 RES-001，本文不引用不存在的文档。
-> 术语映射：讨论中提到的 `grade-template.json` 在本仓库不存在；[SPEC-010](../specs/2026-11-23-color-replication-design.zh-CN.md) 的对应物是 `look.json`（模板清单）加确定性编译出的 CTF。本文统一用 `look.json`。
+> 术语映射：讨论中提到的 `grade-template.json` 在本仓库不存在；[SPEC-015](../specs/2026-11-23-color-replication-design.zh-CN.md) 的对应物是 `look.json`（模板清单）加确定性编译出的 CTF。本文统一用 `look.json`。
 > 证据口径：本工作树 `dev`（2026-11-23）可运行的文件、命令与本地实测。外部工具许可除本机包元数据外**未联网核验**（搜索不可用），已在表中标注。
 
 ## 0. 一句话结论
@@ -63,7 +63,7 @@ related: [RES-010, SPEC-010, R-514]
 - 保真度检查（paired/unpaired）；
 - 页面变体（`screen`）。
 
-这就是 SPEC-010 要补的那一层。现有 `match` 每次重算后直接写镜头自己的层，不能沉淀为资产。
+这就是 SPEC-015 要补的那一层。现有 `match` 每次重算后直接写镜头自己的层，不能沉淀为资产。
 
 ### 1.4 现有代码能回答什么、不能回答什么
 
@@ -269,7 +269,7 @@ related: [RES-010, SPEC-010, R-514]
 
 ### 4.5 阈值的现状
 
-RES-010 建议的 ΔE00 p50 ≤2.0、p95 ≤5.0 是**工程目标**，不是物理常数。本文的实测给出两个校准点：
+RES-014 建议的 ΔE00 p50 ≤2.0、p95 ≤5.0 是**工程目标**，不是物理常数。本文的实测给出两个校准点：
 
 - 8 位量化底噪 p50 0.18 / p95 0.48：低于这个量级的差异不可测。
 - 配对二次多项式跨内容 p50 1.54 / p95 4.87：如果目标是“自动方法接近配对上界”，p50 2.0/p95 5.0 是合理的；如果目标是“只给参考片”，目前没有方法达到，阈值必须按单参考基线重新定。
@@ -459,4 +459,4 @@ looks   warm / teal-orange / green-shift（见 §2.3）
 | 色链是文件列表；`filterWrite` 无模板层 | `packages/openfilm/studio/ui/src/lib/clip-color.ts:36-42,161-174` |
 | 当前 `match` 的均值/方差与 0.6–1.7 夹取 | `packages/openfilm/plugins/color/grade.mjs:532-563`（`:558`） |
 | 成片副本 65³ + ffmpeg 四面体 | `packages/openfilm/src/seekable.mjs:379,494-515` |
-| `grade-template.json` 不存在；对应物是 `look.json` | 全仓 `grep` 无结果；SPEC-010 §5 |
+| `grade-template.json` 不存在；对应物是 `look.json` | 全仓 `grep` 无结果；SPEC-015 §5 |

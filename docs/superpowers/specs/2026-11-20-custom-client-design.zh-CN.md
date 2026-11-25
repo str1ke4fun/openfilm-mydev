@@ -507,7 +507,7 @@ node apps/desktop/scripts/release.mjs --platform=win
 | R-508 | 连接状态机与错误恢复 | P0 | 待评估 | 是 |
 | R-509 | 图片/视频/音频多 provider、模型能力与候选路由 | P0 | 待评估 | 是 |
 | R-510 | 用户自建媒体服务的模型与声音管理（TTS 优先） | P0 | 已定 | 是 |
-| R-514 | 参考片色彩模板化与一键复刻 | P1 | 草案 | 是 |
+| R-516 | 参考片色彩模板化与一键复刻 | P1 | 草案 | 是 |
 
 ### 8.3 品牌与身份
 
@@ -567,11 +567,11 @@ node apps/desktop/scripts/release.mjs --platform=win
 | R-510 | 用户自建媒体服务的模型与声音管理（TTS 优先） | P0 | 已定 | 在 Settings → Services 中新增/编辑/删除扁平 provider（api + baseURL + models[]），TTS 模型可声明声音并进入声音选择器；见 `docs/superpowers/specs/2026-11-22-free-media-models-design.zh-CN.md` |
 |  |  |  |  |  |
 
-### 8.10 调色与色彩复刻
+### 8.11 调色与色彩复刻
 
 | 编号 | 需求 | 优先级 | 状态 | 备注 |
 | --- | --- | --- | --- | --- |
-| R-514 | 参考片色彩模板化与一键复刻 | P1 | 草案 | 参考镜头/图片/视频拆成可复用的 look 模板（JSON 清单 + 确定性 CTF），支持 layer/screen 两种形态、0–100% 强度、跨项目携带与保真度报告；见 `docs/superpowers/specs/2026-11-23-color-replication-design.zh-CN.md`，调研见 `docs/superpowers/research/2026-11-23-color-replication.zh-CN.md` |
+| R-516 | 参考片色彩模板化与一键复刻 | P1 | 草案 | 参考镜头/图片/视频拆成可复用的 look 模板（JSON 清单 + 确定性 CTF），支持 layer/screen 两种形态、0–100% 强度、跨项目携带与保真度报告；见 `docs/superpowers/specs/2026-11-23-color-replication-design.zh-CN.md`，调研见 `docs/superpowers/research/2026-11-23-color-replication.zh-CN.md` |
 |  |  |  |  |  |
 
 ## 9. 测试与验收

@@ -33,12 +33,12 @@
 | SPEC-007 | [SPEC-007 路线图](specs/2026-11-20-roadmap.zh-CN.md) | spec | 参考 | [SPEC-005](specs/2026-11-20-clip-perception-design.zh-CN.md)、R-503 |
 | SPEC-008 | [SPEC-008 工作区整理](specs/2026-11-20-workspace-reorganization-design.zh-CN.md) | spec | 草案 | 文档结构与本索引 |
 | SPEC-009 | [SPEC-009 自由的媒体模型管理](specs/2026-11-22-free-media-models-design.zh-CN.md) | spec | 已定 | R-510、R-509、SPEC-003、SPEC-004 |
-| SPEC-010 | [SPEC-010 色彩复刻](specs/2026-11-23-color-replication-design.zh-CN.md) | spec | 草案 | [RES-010](research/2026-11-23-color-replication.zh-CN.md)、R-514、SPEC-000 |
+| SPEC-015 | [SPEC-015 色彩复刻](specs/2026-11-23-color-replication-design.zh-CN.md) | spec | 草案 | [RES-014](research/2026-11-23-color-replication.zh-CN.md)、R-516、SPEC-000 |
 | EX-001 | [EX-001 provider catalog 示例](specs/examples/providers.catalog.example.json) | example | 参考 | R-507 |
 | EX-002 | [EX-002 媒体 catalog 示例](specs/examples/media.catalog.example.json) | example | 参考 | [SPEC-003](specs/2026-11-20-media-providers-design.zh-CN.md)、R-509 |
 | TPL-001 | [TPL-001 需求设计模板](templates/requirement-design.zh-CN.md) | template | 参考 | — |
-| RES-002 | [RES-002 色彩拆解与复刻调研](research/2026-11-23-color-decomposition-survey.zh-CN.md) | research | 调研中 | [RES-010](research/2026-11-23-color-replication.zh-CN.md)、[SPEC-010](specs/2026-11-23-color-replication-design.zh-CN.md)、R-514 |
-| RES-010 | [RES-010 色彩复刻调研](research/2026-11-23-color-replication.zh-CN.md) | research | 调研中 | [SPEC-010](specs/2026-11-23-color-replication-design.zh-CN.md)、R-514 |
+| RES-013 | [RES-013 色彩拆解与复刻调研](research/2026-11-23-color-decomposition-survey.zh-CN.md) | research | 调研中 | [RES-014](research/2026-11-23-color-replication.zh-CN.md)、[SPEC-015](specs/2026-11-23-color-replication-design.zh-CN.md)、R-516 |
+| RES-014 | [RES-014 色彩复刻调研](research/2026-11-23-color-replication.zh-CN.md) | research | 调研中 | [SPEC-015](specs/2026-11-23-color-replication-design.zh-CN.md)、R-516 |
 
 调研与复盘文档放在 `research/`（`RES-xxx`），使用同一套 frontmatter、ID 与索引规则。
 
@@ -51,8 +51,8 @@
 5. 要按接口和路由算法开工，看 [SPEC-004](specs/2026-11-20-media-provider-contract-design.zh-CN.md)。
 6. 要改剪片质量，先看 [SPEC-005](specs/2026-11-20-clip-perception-design.zh-CN.md) 的“现状与证据”，再看它的开放问题。
 7. 要设计非专业用户的引导，看 [SPEC-006](specs/2026-11-20-novice-onboarding-design.zh-CN.md)；重点不是教程，而是状态、错误恢复和就地操作。
-8. 要把参考片的色彩拆成模板并给素材一键同款，先看 [RES-002](research/2026-11-23-color-decomposition-survey.zh-CN.md) 的方法精度、工具许可与实测计划，再看 [RES-010](research/2026-11-23-color-replication.zh-CN.md) 的产品闭环，最后看 [SPEC-010](specs/2026-11-23-color-replication-design.zh-CN.md) 的格式与接口。
-9. 要按步骤实现色彩复刻，看 [计划](plans/2026-11-23-color-replication.zh-CN.md)；计划文件不入全量索引，统一由 [plans/README.md](plans/README.md) 约定。
+9. 要把参考片的色彩拆成模板并给素材一键同款，先看 [RES-013](research/2026-11-23-color-decomposition-survey.zh-CN.md) 的方法精度、工具许可与实测计划，再看 [RES-014](research/2026-11-23-color-replication.zh-CN.md) 的产品闭环，最后看 [SPEC-015](specs/2026-11-23-color-replication-design.zh-CN.md) 的格式与接口。
+10. 要按步骤实现色彩复刻，看 [计划](plans/2026-11-23-color-replication.zh-CN.md)；计划文件不入全量索引，统一由 [plans/README.md](plans/README.md) 约定。
 
 ## Superpowers 工作流
 
