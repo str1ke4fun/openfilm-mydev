@@ -6,6 +6,8 @@ import { registerAudioCapabilities } from './caps/audio/index.mjs';
 import { referenceEvaluator } from './evaluator/reference.mjs';
 import { createMemoryStore } from './store/memory.mjs';
 import { createBudget } from './budget.mjs';
+import { executeCaps } from './execute.mjs';
+import { cacheKey, inputFingerprint, paramsHash } from './hash.mjs';
 import { materialize, runCapabilities } from './materialize.mjs';
 import { parseSourceRef } from './schema/source.mjs';
 
@@ -52,13 +54,14 @@ export function createBreakdown({
       return this;
     },
 
-    /** @returns {{ id: string, version: number, cost: string, confidenceCap: string, deps: string[] }[]} */
+    /** @returns {{ id: string, version: number, cost: string, confidenceCap: string, failureModes: string[], deps: string[] }[]} */
     capabilities() {
-      return registry.list().map(({ id, version, cost, confidenceCap, deps }) => ({
+      return registry.list().map(({ id, version, cost, confidenceCap, failureModes, deps }) => ({
         id,
         version,
         cost,
         confidenceCap,
+        failureModes,
         deps,
       }));
     },
@@ -76,15 +79,78 @@ export function createBreakdown({
      */
     async run(id, { source, params, target, budget }) {
       const parsed = parseSourceRef(source);
-      const kind = id.startsWith('probe') || isAudioCap(id) ? 'audio' : 'color';
       const { results } = await runCapabilities(engine, [id], parsed, {
         params,
-        target: target ?? (kind === 'audio' ? { type: 'file' } : { type: 'clip' }),
+        target: target ?? targetOf(kindOf(id)),
         budget,
       });
       const result = results.find((r) => r.cap.id === id);
       if (!result) throw new Error(`capability did not run: ${id}`);
       return result.records;
+    },
+
+    /**
+     * Run one capability (and its dependencies) and persist the records under
+     * the same cache key materialize() reads. A probe always re-runs: it is how
+     * a host asks for fresher evidence. An over-budget probe persists nothing.
+     * @param {string} id
+     * @param {{
+     *   source: import('./schema/source.mjs').SourceRef,
+     *   params?: Record<string, unknown>,
+     *   target?: import('./schema/evidence.mjs').EvidenceRecord['target'],
+     *   budget?: import('./budget.mjs').Budget
+     * }} options
+     * @returns {Promise<{ id: string, records: import('./schema/evidence.mjs').EvidenceRecord[], caps: string[], costMs: number }>}
+     */
+    async probe(id, { source, params = {}, target, budget }) {
+      const parsed = parseSourceRef(source);
+      const cap = registry.get(id);
+      const t = target ?? targetOf(kindOf(id));
+      const runBudget = budget ?? engine.budget;
+      for (const dependency of registry.order([cap.id])) {
+        if (!runBudget.allows(dependency.cost)) {
+          throw new Error(`capability not allowed by budget: ${dependency.id}`);
+        }
+      }
+      const started = Date.now();
+      const { results } = await executeCaps({
+        registry,
+        ids: [cap.id],
+        source: parsed,
+        target: t,
+        paramsFor: () => params,
+        providers,
+        evaluator,
+        store,
+        budget: runBudget,
+      });
+      if (runBudget.exceeded()) throw new Error(`budget exceeded while probing ${cap.id}`);
+
+      const fingerprint = inputFingerprint({ target: t, tech: parsed.tech, duration: parsed.duration });
+      for (const result of results) {
+        const key = cacheKey({
+          source: parsed.sha256,
+          cap: result.cap.id,
+          paramsHash: paramsHash(result.cap.id, result.cap.version, params),
+          fingerprint,
+        });
+        const previous = await store.get(key);
+        await store.put(key, {
+          schema: 'evidence/0',
+          source: { sha256: parsed.sha256, duration: parsed.duration },
+          version: (previous?.version ?? 0) + 1,
+          records: result.records,
+          relations: [],
+        });
+      }
+
+      const own = results.find((result) => result.cap.id === cap.id);
+      return {
+        id: cap.id,
+        records: own ? own.records : [],
+        caps: results.map((result) => result.cap.id),
+        costMs: Date.now() - started,
+      };
     },
 
     /**
@@ -136,6 +202,16 @@ const AUDIO_CAPS = new Set([
 /** @param {string} id */
 function isAudioCap(id) {
   return AUDIO_CAPS.has(id);
+}
+
+/** @param {string} id @returns {'color' | 'audio'} */
+function kindOf(id) {
+  return id.startsWith('probe') || isAudioCap(id) ? 'audio' : 'color';
+}
+
+/** @param {'color' | 'audio'} kind @returns {import('./schema/evidence.mjs').EvidenceRecord['target']} */
+function targetOf(kind) {
+  return kind === 'audio' ? { type: 'file' } : { type: 'clip' };
 }
 
 // Convenience re-exports so a host can use one entry point.

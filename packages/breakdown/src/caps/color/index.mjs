@@ -24,8 +24,11 @@ export const colorCapabilities = [
   shotsCapability,
 ];
 
-/** Caps that belong to the cheap material card. */
-export const colorCardCaps = ['shots', 'stats', 'palette'];
+/**
+ * Caps that belong to the cheap material card. `anchor` is card-grade too: it is
+ * the only source of `labels.cast`, and hosts read warmth from it.
+ */
+export const colorCardCaps = ['shots', 'stats', 'palette', 'anchor'];
 
 /**
  * @param {import('../../registry.mjs').Registry} registry

@@ -335,7 +335,7 @@ async function materializeOne(engine, source, kind, opts) {
  *   providers?: import('./providers/types.mjs').Providers,
  *   params?: Record<string, unknown>, force?: boolean
  * }} [opts]
- * @returns {Promise<{ cards: import('./schema/card.mjs').MaterialCard[], skipped: string[], costMs: number }>}
+ * @returns {Promise<{ cards: import('./schema/card.mjs').MaterialCard[], skipped: string[], costMs: number, cached: boolean }>}
  */
 export async function materialize(engine, sources, opts = {}) {
   const started = Date.now();
@@ -347,6 +347,7 @@ export async function materialize(engine, sources, opts = {}) {
   const skipped = [];
   const store = opts.store ?? engine.store;
   const providers = opts.providers ?? engine.providers;
+  let everyCardCached = true;
 
   for (const source of list) {
     for (const kind of kinds) {
@@ -356,6 +357,7 @@ export async function materialize(engine, sources, opts = {}) {
       }
       const result = await materializeOne(engine, source, kind, { ...opts, providers, store });
       cards.push(result.card);
+      everyCardCached = everyCardCached && result.cachedAll;
       skipped.push(...result.skipped);
       // A fully cached pass must not rewrite the stored card: that would replace
       // the cold `costMs` with the cache-hit cost and make init results mutable.
@@ -367,7 +369,7 @@ export async function materialize(engine, sources, opts = {}) {
     }
   }
 
-  return { cards, skipped, costMs: Date.now() - started };
+  return { cards, skipped, costMs: Date.now() - started, cached: cards.length > 0 && everyCardCached };
 }
 
 /**

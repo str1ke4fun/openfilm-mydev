@@ -43,7 +43,7 @@ test('one card per kind from synthetic providers, with honest coverage', async (
 
   const color = cards.find((c) => c.kind === 'color');
   const audio = cards.find((c) => c.kind === 'audio');
-  assert.deepEqual(color.coverage.ran, ['shots', 'stats', 'palette']);
+  assert.deepEqual(color.coverage.ran, ['shots', 'stats', 'palette', 'anchor']);
   assert.deepEqual(audio.coverage.ran, [
     'probeAudio',
     'loudness',
@@ -122,7 +122,7 @@ test('budget refusal is recorded as skipped, never silently dropped', async () =
   const { cards, skipped } = await b.materialize(colorSource, { kind: 'color' });
   assert.equal(cards.length, 1);
   assert.deepEqual(cards[0].coverage.ran, []);
-  assert.deepEqual(cards[0].coverage.skipped, ['shots', 'stats', 'palette']);
+  assert.deepEqual(cards[0].coverage.skipped, ['shots', 'stats', 'palette', 'anchor']);
   assert.equal(cards[0].coverage.reasons.stats, 'budget');
   assert.ok(skipped.every((s) => s.endsWith(':budget')));
 });
