@@ -1,7 +1,7 @@
 ---
 id: PLAN-2026-11-25-breakdown-workspace-open
 type: plan
-status: 待审
+status: 已实施
 date: 2026-11-25
 related: [SPEC-014, SPEC-013, R-515]
 ---
@@ -260,9 +260,9 @@ openfilm breakdown open [--json]
 
 ### T1 抽出 `projectReport` 与 `projectUsage`
 
-- [ ] 新增 `workspace.mjs`，把 `projectUsage` 移入；`projectReport(host)` 从 `statusCommand` 原样抽出。
-- [ ] `breakdown-cli.mjs` 改为引用；`status` 输出逐字不变；`find`/`index` 不变。
-- [ ] 现有 `breakdown-cli.test.mjs` 全绿。
+- [x] 新增 `workspace.mjs`，把 `projectUsage` 移入；`projectReport(host)` 从 `statusCommand` 原样抽出。
+- [x] `breakdown-cli.mjs` 改为引用；`status` 输出逐字不变；`find`/`index` 不变。
+- [x] 现有 `breakdown-cli.test.mjs` 全绿。
 
 验证：
 
@@ -275,8 +275,8 @@ node --test packages/openfilm/src/workspace.test.mjs
 
 ### T2 工作区清单
 
-- [ ] `WORKSPACE_SCHEMA/VERSION`、`workspaceFile`、`readWorkspace`、`openWorkspace`；原子写、损坏重写、版本更高不动。
-- [ ] `workspace.test.mjs` 覆盖 §8 的全部单元用例，特别是“`.film` 在、清单不在 → created:true”和“锁被占时 `open` 不等”。
+- [x] `WORKSPACE_SCHEMA/VERSION`、`workspaceFile`、`readWorkspace`、`openWorkspace`；原子写、损坏重写、版本更高不动。
+- [x] `workspace.test.mjs` 覆盖 §8 的全部单元用例，特别是“`.film` 在、清单不在 → created:true”和“锁被占时 `open` 不等”。
 
 验证：
 
@@ -288,8 +288,8 @@ node --test packages/openfilm/src/workspace.test.mjs
 
 ### T3 CLI `open`
 
-- [ ] `openCommand`、帮助、分派、信封、退出码；`bin` 的用法行。
-- [ ] `breakdown-cli.test.mjs` 增量；假 host 的 `cardsOf` 被调用即失败。
+- [x] `openCommand`、帮助、分派、信封、退出码；`bin` 的用法行。
+- [x] `breakdown-cli.test.mjs` 增量；假 host 的 `cardsOf` 被调用即失败。
 
 验证：
 
@@ -302,8 +302,8 @@ node packages/openfilm/bin/openfilm.mjs breakdown --help
 
 ### T4 技能
 
-- [ ] `SKILL.md` 第一步 `open`；“何时 `index`”一段；不改 `openfilm.json` 与技能顺序。
-- [ ] `skills.test.mjs` 增量断言。
+- [x] `SKILL.md` 第一步 `open`；“何时 `index`”一段；不改 `openfilm.json` 与技能顺序。
+- [x] `skills.test.mjs` 增量断言。
 
 验证：
 
@@ -316,8 +316,8 @@ node packages/openfilm/bin/openfilm.mjs skill openfilm/breakdown
 
 ### T5 SPEC-014 回写
 
-- [ ] 按 §12 修改既有章节；新增 §7.5；A 期契约写入 §5.2/§5.6/§5.8/§9/§13。
-- [ ] 变更记录加一行，指向本计划。
+- [x] 按 §12 修改既有章节；新增 §7.5；A 期契约写入 §5.2/§5.6/§5.8/§9/§13。
+- [x] 变更记录加一行，指向本计划。
 
 验证：
 
@@ -329,14 +329,14 @@ pnpm check:docs
 
 ### T6 验收
 
-- [ ] 真实项目（`project_wingman`，28 源）：
+- [x] 真实项目（`project_wingman`，28 源）：
   - 首次 `open` 在 100 ms 量级完成，建出 `.film/analysis/workspace.json`；
   - 第二次 `open` 返回 `created:false`，`createdAt` 不变；
   - `cards.json` 的 mtime 不变、证据目录没有新版本；
   - 统计与 `status --json` 的 `coverage/counts` 逐项相等；
   - 在 `index` 运行中再跑一次 `open`，1 s 内返回。
-- [ ] 临时项目（无 `.film`）：`open` 后只有 `.film/analysis/workspace.json`，没有 `.lock`、没有 `cards.json`。
-- [ ] 全量验证。
+- [x] 临时项目（无 `.film`）：`open` 后只有 `.film/analysis/workspace.json`，没有 `.lock`、没有 `cards.json`。
+- [x] 全量验证。
 
 验证：
 
@@ -362,6 +362,21 @@ node scripts/audit-public.mjs --no-secrets
 7. 技能正文与打印文本都含 `openfilm breakdown open`；`index` 仍标注“只在用户明确要求时”。
 8. `pnpm typecheck`、`pnpm check:docs`、`pnpm check:pack` 通过；`audit-public --no-secrets` 不因本轮改动新增告警。
 9. 没有新增 Studio HTTP 路由、UI 组件或聊天引用改动（A 期契约不算实现）。
+
+### 实测记录（2026-11-25，Windows 11 / Node 24.19）
+
+| 场景 | 结果 |
+| --- | --- |
+| 空项目（只有 `film.html`，无 `.film`）首次 `open` | `created:true`，进程内 `costMs` 118 ms（含 Node 启动的墙钟约 0.5 s）；`.film` 下只有 `analysis/workspace.json`，无 `.lock`、无 `cards.json` |
+| 同上第二次 `open` | `created:false`，`costMs` 104 ms，`createdAt` 不变 |
+| 真实项目 `project_wingman`（28 源，`cards.json` 113 条目） | 首次 `open` `costMs` 335 ms、`created:true`；第二次 `costMs` 160 ms、`created:false`；`cards.json` 的 sha256 与 mtime 前后不变；`.film/analysis` 只多出 `workspace.json` |
+| 真实项目 `status --json` vs `open --json` | `coverage` 与 `counts` 逐项相等（28/28，`done:28`，`used.clips:31`） |
+| 无清单项目的 `status`/`find` | 退出 0，`.film` 文件哈希前后一致（零写盘） |
+| `index --force --wait` 运行中（`.lock` 存在、`index.state:"running"`）跑 `open` | 进程内 124 ms、墙钟 503 ms 返回，`exit 0`，无 `busy`；分析随后 `done 2/2` |
+| 关联测试 | `breakdown-cli`/`workspace`/`skills`/`cards-store`/`breakdown-host` 共 80 项全绿 |
+| 全量检查 | `pnpm typecheck`、`pnpm check:docs`（29 文档 / 226 链接）、`pnpm check:pack` 通过；`audit-public --no-secrets` 无新增告警（8 条 private-path 告警均来自本计划之外的既有文档；本机未装 gitleaks，未跑密钥扫描） |
+
+> 与计划的偏差：T1–T3 的实现落在同一批文件中，合并为一个提交 `Breakdown: open the analysis workspace on entry`；其余提交与计划一致。
 
 ## 11. 风险与开放问题
 
@@ -439,3 +454,4 @@ POST /api/projects/:id/files/analyze/stop
 | 日期 | 变更 |
 | --- | --- |
 | 2026-11-25 | 初稿：显式 `open`、`workspace.json`、共享 `projectReport`、技能与 T1–T6；A 期弹窗/按钮契约。 |
+| 2026-11-25 | T1–T6 完成：`workspace.mjs`、CLI `open`、技能、SPEC-014 回写与真实项目验收；实测记录见 §10。 |
