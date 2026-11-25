@@ -256,7 +256,7 @@ insight?: {
 - `running`：队列中或运行中；不重复发起。
 - `partial`：至少一张卡，但 `coverage.skipped` 非空或有告警；数值照常显示，状态点黄。
 - `done`：适用种类的卡齐全、无告警。
-- `stale`：`media.json` 的 `fp` 与卡条目不一致（文件被替换/修改）；**不显示旧数值**，只显示“素材已变，需要重新分析”。
+- `stale`：条目的 `size` 或 `mtime` 与当前文件不一致（文件被替换/修改；v0 的 `stateOf` 不比 `fp`）；UI **不显示旧数值**，只显示“素材已变，需要重新分析”。CLI 的 `find`/`status` 仍带旧事实但明确标 `state:'stale'`，Agent 不得引用。
 - `failed`：最后一次失败且无卡；显示重试入口。
 
 **用量**：`used` 来自 `openfilm look` 的 clips 解析，按 `src` 归并到项目路径。用量不写进 `cards.json`（`film.html` 变一次就全量失效），在请求时算一次。
@@ -369,8 +369,8 @@ UI
 | `openfilm breakdown status [--json]` | 库的卡覆盖到哪了？哪些已用但没卡？ | S | 否 | 读 `cards.json` + `media.json` + `look` 的用量 |
 | `openfilm breakdown find [filters] [--json]` | 哪些素材符合条件？ | S | 否 | 只读索引；支持用量/来源/类型/时长/亮度/冷暖/人声/音乐/告警/未分析 |
 | `openfilm breakdown card <path 或 sha> [--json]` | 这一段到底是什么数值？ | S（缺卡时建卡） | 是 | 缺卡则按需建两张卡，写证据 store 与 `cards.json` |
-| `openfilm breakdown probe <path> --shots\|--vad\|--music\|--color-tree [--json]` | 候选片段细看 | M / XL | 是（证据新版本） | 默认 `--budget M`；XL 需显式 `--budget XL` |
-| `openfilm breakdown index [--wait] [--max-minutes=N] [--json]` | 把整个库跑一遍 | S×N | 是 | 默认不阻塞；Agent 只有用户明确要求时才可调用 |
+| `openfilm breakdown probe <path> --shots\|--vad\|--music [--json]` | 候选片段细看 | M | 是（证据新版本） | 默认 `--budget M`；XL 需显式 `--budget XL`；v0 不做 `--color-tree`，色树只在色彩插件的 `look`/详情页 |
+| `openfilm breakdown index [--wait] [--max-minutes=N] [--json]` | 把整个库跑一遍 | S×N | 是 | 前台运行到 `--max-minutes` 为止（默认 2）后返回 `paused`；`--wait` 才跑完全部；不 fork 后台进程；Agent 只有用户明确要求时才可调用 |
 
 `find` 过滤参数（v0）：
 
@@ -487,7 +487,7 @@ SPEC-013 §9.2 提议过按模态拆命令（`openfilm color card|probe|apply|tr
 ### 6.5 技能 `breakdown`
 
 - 位置：`packages/openfilm/manual/breakdown/SKILL.md` + `openfilm.json`（五语 title/summary/details）。
-- 注册：`CORE_SKILLS` 加 `'breakdown'`；`WITHOUT_PLUGINS` 加 `'breakdown'`（CLI 是核心能力，不依赖插件）；`openfilm.json` 的 `order` 设 3，`canvas` 的 order 由 3 改 4（保持 film → media → breakdown → canvas → color 的阅读顺序）。
+- 注册：`CORE_SKILLS` 加 `'breakdown'`，实际为 `['film', 'media', 'breakdown', 'canvas']`；`WITHOUT_PLUGINS` 加 `'breakdown'`（CLI 是核心能力，不依赖插件）；`plugins/edit/openfilm.json` 的 `requires` 在 `media` 之后加 `'breakdown'`（剪辑才需要读素材）；`manual/breakdown/openfilm.json` 的 `order` 设 3，`plugins/canvas/skills/canvas/openfilm.json` 的 order 由 3 改 4（保持 film → media → breakdown → canvas 的展示顺序）。`color` 不在 `CORE_SKILLS` 里，仍是 color 插件的技能（order 7），插件关着就不出现；开着时排在最后。
 - 测试影响：`src/skills.test.mjs:386-417` 的顺序断言与 `studio/server/core-skills.test.mjs` 的“前四”断言需要同步更新；这是**规格变更**，不是顺手改测试。
 - 技能正文（英文）只写规则与命令，不写数字阈值以外的事实。提纲：
 
@@ -506,7 +506,7 @@ or before you choose footage for a timeline.
 - `openfilm breakdown find --unused --limit=20 --json`
 - Shortlist 3–8; read `openfilm breakdown card <path> --json` for those.
 - Cards are cheap. Probes are not: `probe --shots` (M), `--vad` (M),
-  `--music` (M), `--color-tree` (XL). Probe only finalists.
+  `--music` (M). Probe only finalists.
 - Never run `index` unless the person asked to analyze the whole library.
 
 ## Reading a card
@@ -540,7 +540,7 @@ or before you choose footage for a timeline.
 
 - 卡片路径固定 `S`；`probe` 默认 `--budget M`；`--budget XL` 必须由人明确要求（技能规则；CLI 可用 `--budget XL`，但会打印成本提示到 stderr）。
 - 单次 `probe` 默认墙钟上限 120 s（`--max-seconds`）；超时按 `budget-exceeded` 退出，证据不写。
-- `index` 默认 `--max-minutes 2` 后停下并写部分索引；`--wait` 才阻塞。Agent 不得在用户没要求时调用。
+- `index` 默认 `--max-minutes 2` 后停下并写部分索引；`--wait` 才跑完全部。它是**前台命令**：在调用它的 Node 进程里同步跑完并返回，不 fork 后台进程，也没有“项目打开就自动跑”的 CLI 行为（面板触发是 A 期 UI 的事，复用同一个前台函数）。Agent 不得在用户没要求时调用。
 - 卡片命中缓存时 `cached:true, costMs` 接近 0；Agent 应把缓存命中当作正常，不重复跑。
 
 ### 6.8 Studio 聊天里的素材引用
@@ -567,14 +567,14 @@ D 期做最小增量：
 
 | 失败 | CLI 表现 | 恢复 |
 | --- | --- | --- |
-| 不是项目 / 无 `.film` | `error.code: no-project`，退出 1 | `openfilm open <folder>` |
+| 不是项目 / 无 `.film` | `error.code: no-project`，退出 2，`next: ["open <cwd>"]` | `openfilm open <folder>` |
 | 路径不是媒体 | `not-media` | `breakdown find` 确认路径 |
 | 缺 ffmpeg | 卡 `skipped: no-provider`；CLI 仍 `ok:true` 但 `coverage` 显示 | 提示安装；不阻塞剪辑 |
 | 缺 VAD 模型 | `speechPct:null` + `vad-model-missing` | 说明“未测” |
 | 哈希/分析失败 | `analysis-failed`，条目 `state:'failed'` | `card` 重试；不覆盖旧卡直到成功 |
 | 素材已变 | `state:'stale'` | `card --force` 重算 |
 | 两个进程同时分析 | 锁文件 `.film/analysis/.lock`（pid+时间）；等待或 10 分钟后接管 | 提示并发，不写半成品 |
-| `cards.json` 损坏 | 读失败按空索引处理并重建 | 原子写避免 |
+| `cards.json` 损坏 | 读失败按空索引处理（`ok:true`，全部 `none`） | 原子写避免；重跑 `index`/`card` 时证据仍在 store，只重算摘要，成本接近热跑 |
 
 ## 7. `.film/cards.json` 读模型
 
@@ -669,9 +669,9 @@ D 期做最小增量：
 ### 7.3 生成、失效与原子写
 
 - **生成**：索引器每完成一批（默认 8 个文件或 2 s）合并写一次；`probe` 完成不写 `cards.json`（卡不变），只写证据。
-- **失效**：读取时用 `media.json` 的 `fp` 比对条目 `fp`；不同 → `stale`，数值置 `null`，`sha256` 保留到重算完成（便于提示“内容变了”）。
+- **失效**（v0 实现）：用条目里的 `size` 与 `mtime` 和当前文件比对（`stateOf`，`src/cards-store.mjs`）；任一不同 → `state:'stale'`。CLI（`find`/`status`）仍返回条目里已存的事实并明确标 stale，由调用方决定不引用；UI A 期渲染时按“不显示旧数值”处理。`card --force` 重建。`fp`（`f1-…`）仍用于连接 `media-made.json`，不作为 stale 的依据。
 - **原子写**：`cards.json.tmp` → `rename`；跨盘失败则整份重写。
-- **重建**：`cards.json` 缺失/损坏 → 空索引，索引器在后台从 store 的 `<sha>/cards/*.json` 恢复条目（无需重算）。
+- **重建**（v0 实现）：`cards.json` 缺失/损坏 → 空索引（`ok:true`）。store 里只有证据集 `<sha>/<cap>/<paramsHash>.v<n>.json`，没有 sha→path 的反查表，v0 无法从 store 离线重建 `cards.json`；恢复靠重跑 `card`/`index`——证据命中缓存，只重算摘要，成本接近热跑，不重新解码。
 - **版本**：`cards-index/0` 结构变更才升 `version`；派生公式变更只升 `summaryVersion`，旧条目在读取时若 `summaryVersion` 落后则按需重算该条（不阻塞列表）。
 
 ### 7.4 身份与旧项目
@@ -763,3 +763,4 @@ A 与 B 可并行，但 B 的 `card` 依赖 A 的 `summarizeCard`；C 不得在 
 | 日期 | 变更 |
 | --- | --- |
 | 2026-11-25 | 初稿：素材卡用户层字段子集与三问标准；四层渐进披露的素材库 UI；`.film/cards.json` 读模型；`openfilm breakdown` 命令集与 JSON 信封；新增核心技能 `breakdown`；闭环阶段规则与 A–D 分期。 |
+| 2026-11-25 | 工具侧落地回写（B 期）：v0 `probe` 只有 `--shots/--vad/--music`，不做 `--color-tree`；`index` 是前台命令，跑到 `--max-minutes` 返回 `paused`，不 fork 后台；无项目退出码改为 2（`no-project`，`next: ["open <cwd>"]`）；stale 由条目 `size`+`mtime` 判定，CLI 带旧事实但明确标 stale；`cards.json` 损坏按空索引处理，store 无 sha→path 反查表，v0 不能离线重建，靠重跑 `card`/`index` 命中证据缓存恢复；技能注册写明 `CORE_SKILLS = ['film','media','breakdown','canvas']`、`edit.requires`、order 3/4 与 color（order 7）的位置。验收新增：`createFfmpegProviders` 从 `packages/breakdown` 入口导出（宿主默认 Provider 曾因入口缺导出失败，`breakdown-host.test.mjs` 已加契约断言）；Windows Git Bash 跑 `pnpm check:pack` 需 `TAR_OPTIONS=--force-local`（GNU tar 把 `C:` 当远端主机）。真实项目 project_wingman（28 个媒体、467 MB）实测：`index` 28/28 用 43.3 s；彩色卡冷 957 ms（3.25 s 视频）、音频卡冷 1355 ms；卡热路径 209–239 ms；热 `find` 0.51 s；`probe --shots` 360 ms 且卡数值与 `cached` 不变；`find --unused` 4 与 `look` 的 24 个不同 clip 路径一致。 |

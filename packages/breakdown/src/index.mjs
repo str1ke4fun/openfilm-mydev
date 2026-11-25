@@ -220,6 +220,7 @@ export { createBudget, COST_LEVELS } from './budget.mjs';
 export { createMemoryStore } from './store/memory.mjs';
 export { createDirectoryStore } from './store/directory.mjs';
 export { createReferenceEvaluator, referenceEvaluator } from './evaluator/reference.mjs';
+export { createFfmpegProviders, techFromFfprobe } from './providers/ffmpeg.mjs';
 export {
   createSyntheticFrameProvider,
   createSyntheticAudioProvider,

@@ -36,6 +36,7 @@ async function until(t, check, ms = 2000) {
 
 test('loadBreakdown returns the vendored package, once', async () => {
   assert.equal(typeof lib.createBreakdown, 'function');
+  assert.equal(typeof lib.createFfmpegProviders, 'function', 'the host makes its default providers from the same entry point');
   assert.equal(await loadBreakdown(), lib);
 });
 
