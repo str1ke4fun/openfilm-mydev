@@ -1,31 +1,30 @@
 // @ts-check
 /**
  * `openfilm breakdown`: what a project's footage is, from material cards. The facts live in `.film/analysis/`; the
- * cards index in `.film/cards.json` is a derived read model. `status` and `find` only read; `card`, `probe` and
- * `index` write, under the analysis lock.
+ * cards index in `.film/cards.json` is a derived read model. `status` and `find` only read; `open` writes the small
+ * workspace manifest; `card`, `probe` and `index` write evidence and the index, under the analysis lock.
  *
  * The command answers in human lines or, with `--json`, one `openfilm.breakdown/0` object. Exit status: 0 done (an
  * empty answer is done), 1 the work failed, 2 a wrong command or no project.
  */
-import { readFileSync } from 'node:fs';
-import { join, relative, resolve, sep } from 'node:path';
+import { relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { libraryCoverage, openCards, stateOf } from './cards-store.mjs';
 import { createBreakdownHost, HostError, originOf, withAnalysisLock } from './breakdown-host.mjs';
-import { readFilmFile } from './film-doc.mjs';
 import { inferRole } from './inspect.mjs';
 import { fingerprint } from './media-fingerprint.mjs';
 import { lookProject } from './plugin-look.mjs';
-import { fileOf } from './shared.mjs';
 import { summarizeAudio, summarizeColor } from './card-summary.mjs';
+import { openWorkspace, projectReport, projectUsage } from './workspace.mjs';
 
 export const ENVELOPE_SCHEMA = 'openfilm.breakdown/0';
 
-export const BREAKDOWN_HELP = `openfilm breakdown status|find|card|probe|index
+export const BREAKDOWN_HELP = `openfilm breakdown open|status|find|card|probe|index
 
   What the project's footage is, from material cards: facts stored under .film/analysis/ and summarized in
   .film/cards.json. Videos and sounds only; pictures are not broken down yet.
 
+  open                make or read the workspace manifest and report coverage (writes one small file)
   status              how much of the project has a card, and what the film uses without one (reads only)
   find                media with a card, filtered and sorted by its facts (reads only)
   card <path|sha>     build the card for one file; cached unless --force
@@ -35,43 +34,8 @@ export const BREAKDOWN_HELP = `openfilm breakdown status|find|card|probe|index
   --json              one JSON object instead of the human lines
   --help              this text`;
 
-/** The project path a film names, `/` separated. @param {string} path */
-const posix = (path) => String(path).split(sep).join('/');
-
 /** The help as the command that ran this names itself. @param {string} text @param {string} run */
 const named = (text, run) => text.replace(/^( {2})?openfilm(?= )/gm, `$1${run}`);
-
-/**
- * What the film uses: each clip with the project path its src names. Reads film.html; no ffprobe, no model.
- * @param {string} project
- * @returns {{ clips: { id?: string, src?: string, path: string | null }[], byPath: Map<string, number> }}
- */
-export function projectUsage(project) {
-  /** @type {{ id?: string, src?: string, path: string | null }[]} */
-  const clips = [];
-  let doc;
-  try {
-    doc = readFilmFile(readFileSync(join(resolve(project), 'film.html'), 'utf8')).doc;
-  } catch {
-    return { clips, byPath: new Map() };
-  }
-  for (const track of doc?.tracks ?? []) {
-    for (const clip of track.clips ?? []) {
-      let path = null;
-      const src = typeof clip.src === 'string' ? clip.src : '';
-      if (src && !/^[a-z][a-z0-9+.-]*:/i.test(src)) {
-        try {
-          path = posix(relative(resolve(project), fileOf(resolve(project), 'film.html', src)));
-        } catch { /* a src outside the film, or a link that leads nowhere: no path to count */ }
-      }
-      clips.push({ id: clip.id, src: clip.src, path });
-    }
-  }
-  /** @type {Map<string, number>} */
-  const byPath = new Map();
-  for (const clip of clips) if (clip.path) byPath.set(clip.path, (byPath.get(clip.path) ?? 0) + 1);
-  return { clips, byPath };
-}
 
 /**
  * @typedef {{ schema: string, ok: boolean, command: string, cached?: boolean, costMs?: number,
@@ -113,12 +77,12 @@ function noProject(ctx, command) {
 
 /**
  * A command that ran and failed: its own code on stderr, or the envelope on stdout.
- * @param {Context} ctx @param {string} command @param {unknown} error
+ * @param {Context} ctx @param {string} command @param {unknown} error @param {string} [code]
  */
-function failed(ctx, command, error) {
-  const code = error instanceof HostError ? error.code : 'analysis-failed';
+function failed(ctx, command, error, code) {
+  const errorCode = code ?? (error instanceof HostError ? error.code : 'analysis-failed');
   const message = error instanceof Error ? error.message : String(error);
-  if (ctx.json) return { code: /** @type {const} */ (1), lines: [JSON.stringify(failure(command, code, message), null, 2)] };
+  if (ctx.json) return { code: /** @type {const} */ (1), lines: [JSON.stringify(failure(command, errorCode, message), null, 2)] };
   return { code: /** @type {const} */ (1), lines: [], stderr: [`${ctx.run} breakdown ${command}: ${message}`] };
 }
 
@@ -243,6 +207,62 @@ function describe(entry) {
 }
 
 /** @param {Context} ctx @param {string[]} words */
+async function openCommand(ctx, words) {
+  const parsed = wordsOf(ctx, 'open', words, {});
+  if (parsed.error) return parsed.error;
+  if (parsed.done) return parsed.done;
+  ctx.json = Boolean(parsed.json);
+
+  const project = lookProject([], ctx.cwd);
+  if (!project) return noProject(ctx, 'open');
+
+  const host = await ctx.makeHost({ project });
+  let result;
+  try {
+    result = await openWorkspace(host);
+  } catch (error) {
+    return failed(ctx, 'open', error, 'workspace-failed');
+  }
+
+  const { coverage, counts, index, warnings } = result;
+  const unanalyzed = coverage.total - coverage.analyzed;
+  const next = [];
+  if (coverage.total === 0) next.push(`${ctx.run} breakdown find --json`);
+  else if (unanalyzed > 0) next.push(`${ctx.run} breakdown index --max-minutes=2`);
+  else next.push(`${ctx.run} breakdown find --used --json`);
+
+  if (ctx.json) {
+    /** @type {Envelope} */
+    const value = {
+      schema: ENVELOPE_SCHEMA,
+      ok: true,
+      command: 'open',
+      costMs: Date.now() - ctx.started,
+      project: host.project,
+      created: result.created,
+      workspace: result.workspace,
+      coverage,
+      counts,
+      index,
+      used: result.used,
+      warnings,
+      next,
+    };
+    return { code: /** @type {const} */ (0), lines: [JSON.stringify(value, null, 2)] };
+  }
+
+  const shown = relative(host.project, result.file).replace(/\\/g, '/');
+  const lines = [
+    `${'project'.padEnd(11)}${host.project}`,
+    `${'workspace'.padEnd(11)}${shown}  ${result.created ? 'opened' : 'already open'}`,
+    `${'cards'.padEnd(11)}${coverage.analyzed}/${coverage.total} analyzed · ${unanalyzed} unanalyzed · index ${index.state}`,
+  ];
+  for (const warning of warnings) lines.push(`! ${warning}`);
+  lines.push(`${'next'.padEnd(11)}${next[0]}`);
+  return { code: /** @type {const} */ (0), lines };
+}
+
+/** @param {Context} ctx @param {string[]} words */
 async function statusCommand(ctx, words) {
   const parsed = wordsOf(ctx, 'status', words, {});
   if (parsed.error) return parsed.error;
@@ -253,24 +273,8 @@ async function statusCommand(ctx, words) {
   if (!project) return noProject(ctx, 'status');
 
   const host = await ctx.makeHost({ project });
-  const cards = await openCards(host.project);
-  const media = await host.media();
-  const usage = projectUsage(host.project);
-  const usedPaths = [...usage.byPath.keys()];
-  const coverage = libraryCoverage(cards.raw, media, usedPaths);
-
-  /** @type {Record<string, number>} */
-  const counts = { none: 0, running: 0, partial: 0, done: 0, stale: 0, failed: 0 };
-  for (const file of media) counts[stateOf(cards.get(file.path), file)] += 1;
-  const current = new Map(media.map((file) => [file.path, file]));
-  const unanalyzedUsed = usedPaths.filter((path) => {
-    const state = stateOf(cards.get(path), current.get(path));
-    return state === 'none' || state === 'failed' || state === 'stale';
-  });
-
-  const warnings = [];
-  if (cards.corrupt) warnings.push('cards-index-corrupt');
-  const index = cards.raw.index ?? { state: 'idle', done: 0, total: 0, by: 'cli' };
+  const report = await projectReport(host);
+  const { coverage, counts, unanalyzedUsed, index, warnings, used } = report;
   const next = [];
   if (unanalyzedUsed.length) next.push(`${ctx.run} breakdown card ${unanalyzedUsed[0]} --json`);
   if (coverage.analyzed < coverage.total) next.push(`${ctx.run} breakdown index --max-minutes=2`);
@@ -288,7 +292,7 @@ async function statusCommand(ctx, words) {
       coverage,
       counts,
       index,
-      used: { clips: usage.clips.length },
+      used,
       unanalyzedUsed,
       warnings,
       next,
@@ -833,7 +837,7 @@ export async function breakdownCommand(argv, { run = 'openfilm', cwd = process.c
   if (!sub || sub === '--help' || sub === '-h') {
     return { code: sub ? 0 : 2, lines: [named(BREAKDOWN_HELP, run)] };
   }
-  if (!['status', 'find', 'card', 'probe', 'index'].includes(sub)) {
+  if (!['open', 'status', 'find', 'card', 'probe', 'index'].includes(sub)) {
     const json = argv.includes('--json');
     return json
       ? { code: 2, lines: [JSON.stringify(failure(sub, 'usage', `unknown command: ${run} breakdown ${sub}`), null, 2)] }
@@ -841,6 +845,7 @@ export async function breakdownCommand(argv, { run = 'openfilm', cwd = process.c
   }
   /** @type {Context} */
   const ctx = { run, cwd, json: argv.includes('--json'), started: Date.now(), makeHost };
+  if (sub === 'open') return openCommand(ctx, rest);
   if (sub === 'status') return statusCommand(ctx, rest);
   if (sub === 'find') return findCommand(ctx, rest);
   if (sub === 'card') return cardCommand(ctx, rest);

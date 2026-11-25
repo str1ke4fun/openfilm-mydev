@@ -14,7 +14,7 @@ ${[
   '  openfilm render  [a-b]               the MP4, saved beside film.html',
   '  openfilm get     [what] [--options]  media: the person\'s own, OpenFilm\'s free library (music, sound effects, stickers), else a connected service',
   '  openfilm inspect [file|dir]          what the footage is: streams, duration, role, duplicates (--json)',
-  '  openfilm breakdown status|find|card|probe|index   what the footage is, from stored material cards (--json)',
+  '  openfilm breakdown open|status|find|card|probe|index   what the footage is, from stored material cards (--json)',
   '  openfilm manifest [project]          the project\'s asset manifest: scan, --write, or --check (.film/assets.json)',
   '  openfilm models  list|explain …      media models, capabilities and why a route would use one (no model calls)',
   '  openfilm skills                      the skills installed for this film; `openfilm skill <name>` prints one',

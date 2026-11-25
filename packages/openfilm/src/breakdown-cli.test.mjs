@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { breakdownCommand, ENVELOPE_SCHEMA } from './breakdown-cli.mjs';
@@ -35,7 +35,7 @@ const twoMedia = [
 test('breakdown alone prints its help, and --help is a finished command', async () => {
   const none = await breakdownCommand([], { cwd: process.cwd() });
   assert.equal(none.code, 2);
-  assert.match(none.lines.join('\n'), /openfilm breakdown status\|find\|card\|probe\|index/);
+  assert.match(none.lines.join('\n'), /openfilm breakdown open\|status\|find\|card\|probe\|index/);
   assert.match(none.lines.join('\n'), /status\s+how much/);
 
   const help = await breakdownCommand(['status', '--help'], { cwd: process.cwd() });
@@ -137,6 +137,72 @@ test('status takes no positional words', async (t) => {
   const result = await breakdownCommand(['status', 'extra'], { cwd: root });
   assert.equal(result.code, 2);
   assert.match((result.stderr ?? []).join('\n'), /does not take positional arguments/);
+});
+
+test('open makes the workspace and reports coverage without analyzing anything', async (t) => {
+  const root = await project(t, { tracks: usedTracks, files: ['assets/a.mp4', 'assets/b.wav'] });
+  await cards(root, {
+    schema: 'cards-index/0',
+    version: 1,
+    index: { state: 'idle', done: 0, total: 0 },
+    media: { 'assets/a.mp4': { state: 'done', size: 10, mtime: 100 } },
+  });
+  const before = await readFile(join(root, '.film', 'cards.json'), 'utf8');
+  const makeHost = async ({ project }) => ({
+    project,
+    media: async () => twoMedia,
+    cardsOf: async () => { throw new Error('open must never analyze'); },
+  });
+
+  const result = await breakdownCommand(['open', '--json'], { cwd: root, makeHost });
+  assert.equal(result.code, 0, (result.stderr ?? []).join('\n'));
+  const value = JSON.parse(result.lines.join('\n'));
+  assert.equal(value.schema, ENVELOPE_SCHEMA);
+  assert.equal(value.ok, true);
+  assert.equal(value.command, 'open');
+  assert.equal(value.created, true);
+  assert.equal(value.workspace.schema, 'breakdown-workspace/0');
+  assert.equal(value.workspace.version, 1);
+  assert.equal(value.workspace.promptedAt, undefined, 'a CLI open is not a dialog');
+  assert.deepEqual(value.coverage, { analyzed: 1, total: 2, unanalyzedUsed: 1 });
+  assert.deepEqual(value.counts, { none: 1, running: 0, partial: 0, done: 1, stale: 0, failed: 0 });
+  assert.equal(value.index.state, 'idle');
+  assert.equal(value.next[0], 'openfilm breakdown index --max-minutes=2');
+  assert.equal(await readFile(join(root, '.film', 'cards.json'), 'utf8'), before, 'open reads the index, never rewrites it');
+  assert.deepEqual(await readdir(join(root, '.film', 'analysis')), ['workspace.json'], 'no lock, no evidence');
+});
+
+test('open says already open the second time, and keeps the first date', async (t) => {
+  const root = await project(t, { files: ['assets/a.mp4', 'assets/b.wav'] });
+  const first = await breakdownCommand(['open', '--json'], { cwd: root, makeHost: hostOf(twoMedia) });
+  const firstValue = JSON.parse(first.lines.join('\n'));
+
+  const second = await breakdownCommand(['open'], { cwd: root, makeHost: hostOf(twoMedia) });
+  assert.equal(second.code, 0);
+  const text = second.lines.join('\n');
+  assert.match(text, /^project {2}/m);
+  assert.match(text, /^workspace {2}\.film\/analysis\/workspace\.json {2}already open$/m);
+  assert.match(text, /^cards {6}0\/2 analyzed · 2 unanalyzed · index idle$/m);
+  assert.match(text, /^next {7}openfilm breakdown index --max-minutes=2$/m);
+
+  const again = JSON.parse((await breakdownCommand(['open', '--json'], { cwd: root, makeHost: hostOf(twoMedia) })).lines.join('\n'));
+  assert.equal(again.created, false);
+  assert.equal(again.workspace.createdAt, firstValue.workspace.createdAt);
+});
+
+test('open takes no positional words, and needs a project', async (t) => {
+  const root = await project(t, {});
+  const extra = await breakdownCommand(['open', 'extra'], { cwd: root });
+  assert.equal(extra.code, 2);
+  assert.match((extra.stderr ?? []).join('\n'), /does not take positional arguments/);
+
+  const nowhere = await mkdtemp(join(tmpdir(), 'of-not-a-project-'));
+  t.after(() => rm(nowhere, { recursive: true, force: true }));
+  const missing = await breakdownCommand(['open', '--json'], { cwd: nowhere, makeHost: async () => { throw new Error('no host'); } });
+  assert.equal(missing.code, 2);
+  const value = JSON.parse(missing.lines.join('\n'));
+  assert.equal(value.error.code, 'no-project');
+  assert.equal(value.next[0], `openfilm open ${nowhere}`);
 });
 
 // The facts find filters on: one film, three files it may use, one card per interesting state.
