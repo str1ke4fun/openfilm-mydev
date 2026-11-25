@@ -137,3 +137,132 @@ test('status takes no positional words', async (t) => {
   assert.equal(result.code, 2);
   assert.match((result.stderr ?? []).join('\n'), /does not take positional arguments/);
 });
+
+// The facts find filters on: one film, three files it may use, one card per interesting state.
+const findMedia = [
+  { path: 'assets/a.mp4', kind: 'video', size: 10, mtime: 100 },
+  { path: 'assets/b.wav', kind: 'audio', size: 20, mtime: 200 },
+  { path: 'assets/c.mp4', kind: 'video', size: 30, mtime: 300 },
+  { path: 'assets/d.mp4', kind: 'video', size: 40, mtime: 400 },
+];
+const findCards = {
+  schema: 'cards-index/0',
+  version: 1,
+  index: { state: 'idle', done: 0, total: 0 },
+  media: {
+    'assets/a.mp4': {
+      state: 'done', size: 10, mtime: 100, duration: 12.5, origin: 'imported',
+      color: { brightness: 46, warmth: -18, shots: 7 },
+      audio: { speechPct: null, musicPct: 3, loudnessLufs: -17.3 },
+      warnings: ['audio-silent'],
+    },
+    'assets/b.wav': {
+      state: 'done', size: 20, mtime: 200, duration: 3, origin: 'generated',
+      color: null, audio: { speechPct: 62, musicPct: 1 },
+    },
+    'assets/d.mp4': { state: 'done', size: 41, mtime: 400, duration: 8, origin: 'found', color: { brightness: 80 } },
+  },
+};
+
+test('find reports carded media with its facts and how much the film uses it', async (t) => {
+  const root = await project(t, { tracks: [{ clips: [{ src: 'assets/a.mp4' }, { src: 'assets/a.mp4' }, { src: 'assets/b.wav' }] }], files: findMedia.map((file) => file.path) });
+  await cards(root, findCards);
+  const before = await readFile(join(root, '.film', 'cards.json'), 'utf8');
+
+  const result = await breakdownCommand(['find', '--json'], { cwd: root, makeHost: hostOf(findMedia) });
+  assert.equal(result.code, 0);
+  const value = JSON.parse(result.lines.join('\n'));
+  assert.equal(value.schema, ENVELOPE_SCHEMA);
+  assert.equal(value.ok, true);
+  assert.equal(value.command, 'find');
+  assert.equal(value.cached, true);
+  assert.deepEqual(value.coverage, { analyzed: 2, total: 4, unanalyzedUsed: 0 });
+  assert.deepEqual(value.media.map((entry) => entry.path), ['assets/a.mp4', 'assets/b.wav', 'assets/c.mp4', 'assets/d.mp4']);
+  assert.deepEqual(value.media[0], {
+    path: 'assets/a.mp4', fp: null, sha256: null, size: 10, mtime: 100, kind: 'video', duration: 12.5,
+    origin: 'imported', state: 'done', at: null, costMs: null, warnings: ['audio-silent'],
+    coverage: null, color: { brightness: 46, warmth: -18, shots: 7 },
+    audio: { speechPct: null, musicPct: 3, loudnessLufs: -17.3 }, used: { clips: 2 },
+  });
+  assert.equal(value.media[1].used.clips, 1);
+  assert.equal(value.media[2].state, 'none', 'a file with no card is still reported');
+  assert.equal(value.media[3].state, 'stale', 'a file changed since its card was written');
+  assert.deepEqual(value.warnings, []);
+  assert.equal(await readFile(join(root, '.film', 'cards.json'), 'utf8'), before, 'find reads, and writes nothing');
+});
+
+test('find filters on facts: a range never matches a missing value, and stale is not analyzed', async (t) => {
+  const root = await project(t, { tracks: [{ clips: [{ src: 'assets/a.mp4' }, { src: 'assets/b.wav' }] }], files: findMedia.map((file) => file.path) });
+  await cards(root, findCards);
+  const find = async (...words) => {
+    const result = await breakdownCommand(['find', ...words, '--json'], { cwd: root, makeHost: hostOf(findMedia) });
+    assert.equal(result.code, 0, (result.stderr ?? []).join('\n'));
+    return JSON.parse(result.lines.join('\n'));
+  };
+
+  assert.deepEqual((await find('--used')).media.map((entry) => entry.path), ['assets/a.mp4', 'assets/b.wav']);
+  assert.deepEqual((await find('--unused')).media.map((entry) => entry.path), ['assets/c.mp4', 'assets/d.mp4']);
+  assert.deepEqual((await find('--speech=0:100')).media.map((entry) => entry.path), ['assets/b.wav'], 'speechPct null never matches');
+  assert.deepEqual((await find('--music=0:5')).media.map((entry) => entry.path), ['assets/a.mp4', 'assets/b.wav']);
+  assert.deepEqual((await find('--luma=40:50')).media.map((entry) => entry.path), ['assets/a.mp4']);
+  assert.deepEqual((await find('--luma=0:100', '--kind=audio')).media.map((entry) => entry.path), []);
+  assert.deepEqual((await find('--origin=generated,found')).media.map((entry) => entry.path), ['assets/b.wav', 'assets/d.mp4']);
+  assert.deepEqual((await find('--analyzed')).media.map((entry) => entry.path), ['assets/a.mp4', 'assets/b.wav'], 'stale is not analyzed');
+  assert.deepEqual((await find('--unanalyzed')).media.map((entry) => entry.path), ['assets/c.mp4', 'assets/d.mp4']);
+  assert.deepEqual((await find('--warnings')).media.map((entry) => entry.path), ['assets/a.mp4']);
+  assert.deepEqual((await find('--no-warnings')).media.map((entry) => entry.path), ['assets/b.wav', 'assets/c.mp4', 'assets/d.mp4']);
+  assert.deepEqual((await find('--min-duration=3', '--max-duration=10')).media.map((entry) => entry.path), ['assets/b.wav', 'assets/d.mp4']);
+  assert.deepEqual((await find('--q=assets/B')).media.map((entry) => entry.path), ['assets/b.wav']);
+});
+
+test('find sorts by a fact with missing values last, and limits unless --all', async (t) => {
+  const root = await project(t, { tracks: [{ clips: [{ src: 'assets/a.mp4' }, { src: 'assets/a.mp4' }, { src: 'assets/b.wav' }] }], files: findMedia.map((file) => file.path) });
+  await cards(root, findCards);
+  const find = async (...words) => {
+    const result = await breakdownCommand(['find', ...words, '--json'], { cwd: root, makeHost: hostOf(findMedia) });
+    return JSON.parse(result.lines.join('\n'));
+  };
+
+  assert.deepEqual((await find('--sort=used')).media.map((entry) => entry.path), ['assets/a.mp4', 'assets/b.wav', 'assets/c.mp4', 'assets/d.mp4'], 'used reads the other way');
+  assert.deepEqual((await find('--sort=duration')).media.map((entry) => entry.path), ['assets/b.wav', 'assets/d.mp4', 'assets/a.mp4', 'assets/c.mp4'], 'no duration last');
+  assert.deepEqual((await find('--sort=luma')).media.map((entry) => entry.path), ['assets/a.mp4', 'assets/d.mp4', 'assets/b.wav', 'assets/c.mp4']);
+  const limited = await find('--limit=2');
+  assert.deepEqual(limited.media.map((entry) => entry.path), ['assets/a.mp4', 'assets/b.wav']);
+  assert.equal(limited.matched, 4);
+  assert.equal((await find('--all')).media.length, 4);
+
+  const human = await breakdownCommand(['find'], { cwd: root, makeHost: hostOf(findMedia) });
+  const text = human.lines.join('\n');
+  assert.match(text, /^find {2}4 of 4 matched · 2\/4 analyzed/);
+  assert.match(text, /assets\/a\.mp4\s+video\s+done\s+12\.5s\s+luma 46 · warmth -18 · 7 shots · music 3% · -17\.3 LUFS\s+used 2/);
+  assert.match(text, /assets\/b\.wav\s+audio\s+done\s+3\.0s\s+speech 62% · music 1%\s+used 1/);
+  const humanLimited = await breakdownCommand(['find', '--limit=1'], { cwd: root, makeHost: hostOf(findMedia) });
+  assert.match(humanLimited.lines.join('\n'), /— 3 more \(--all\)/);
+});
+
+test('find answers an empty match as done, with the way to fill the library', async (t) => {
+  const root = await project(t, { files: findMedia.map((file) => file.path) });
+  await cards(root, { ...findCards, media: {} });
+  const result = await breakdownCommand(['find', '--q=zzz', '--json'], { cwd: root, makeHost: hostOf(findMedia) });
+  assert.equal(result.code, 0);
+  const value = JSON.parse(result.lines.join('\n'));
+  assert.equal(value.ok, true);
+  assert.deepEqual(value.media, []);
+  assert.equal(value.matched, 0);
+  assert.equal(value.next[0], 'openfilm breakdown index --max-minutes=2');
+});
+
+test('find refuses contradictory or malformed filters', async (t) => {
+  const root = await project(t, {});
+  const fails = async (words) => {
+    const result = await breakdownCommand(['find', ...words], { cwd: root, makeHost: hostOf([]) });
+    assert.equal(result.code, 2, words.join(' '));
+    return (result.stderr ?? []).join('\n');
+  };
+  assert.match(await fails(['--used', '--unused']), /say opposite things/);
+  assert.match(await fails(['--speech=abc']), /range MIN:MAX/);
+  assert.match(await fails(['--luma=100:0']), /starts after it ends/);
+  assert.match(await fails(['--sort=nope']), /--sort is one of/);
+  assert.match(await fails(['--limit=0']), /whole number from 1/);
+  assert.match(await fails(['--origin=made-up']), /--origin takes/);
+});
