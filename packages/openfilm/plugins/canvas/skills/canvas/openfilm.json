@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/openfilm/openfilm/tree/main/packages/openfilm/plugins/canvas/skills/canvas",
-  "order": 3,
+  "order": 4,
   "icon": "layers",
   "requires": [
     "media"

@@ -14,6 +14,7 @@ ${[
   '  openfilm render  [a-b]               the MP4, saved beside film.html',
   '  openfilm get     [what] [--options]  media: the person\'s own, OpenFilm\'s free library (music, sound effects, stickers), else a connected service',
   '  openfilm inspect [file|dir]          what the footage is: streams, duration, role, duplicates (--json)',
+  '  openfilm breakdown open|status|find|card|probe|index   what the footage is, from stored material cards (--json)',
   '  openfilm manifest [project]          the project\'s asset manifest: scan, --write, or --check (.film/assets.json)',
   '  openfilm models  list|explain …      media models, capabilities and why a route would use one (no model calls)',
   '  openfilm skills                      the skills installed for this film; `openfilm skill <name>` prints one',
@@ -186,7 +187,7 @@ const keptNotice = async (/** @type {string} */ from = '.') => {
 };
 /* a command a plugin brings (src/plugin-commands.mjs): every word after its name is its own, as typed. OpenFilm's own
    commands are never a plugin's */
-const OWN = ['open', 'look', 'render', 'get', 'inspect', 'manifest', 'models', 'skills', 'skill', 'update', 'doctor'];
+const OWN = ['open', 'look', 'render', 'get', 'inspect', 'breakdown', 'manifest', 'models', 'skills', 'skill', 'update', 'doctor'];
 const ofPlugin = RAW[0] && !RAW[0].startsWith('-') && !OWN.includes(RAW[0])
   ? await (await import('../src/plugin-commands.mjs')).runPluginCommand(RAW, RUN) : null;
 if (ofPlugin != null) {
@@ -199,6 +200,13 @@ if (ofPlugin != null) {
   for (const line of result.lines) console.log(line);
   /* the process ends by itself, as after the other commands: process.exit() here, after the answer is printed,
      aborts Node 24.17 on Windows (`Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)`, exit status 127) */
+  process.exitCode = result.code;
+} else if (RAW[0] === 'breakdown') {
+  /* its own options per subcommand (`--music` is a probed fact and a `get` option alike): parsed there, not below */
+  const { breakdownCommand } = await import('../src/breakdown-cli.mjs');
+  const result = await breakdownCommand(RAW.slice(1), { run: RUN });
+  for (const line of result.lines) console.log(line);
+  for (const line of result.stderr ?? []) console.error(line);
   process.exitCode = result.code;
 } else {
   /* the help speaks the name this was run as: `openfilm` or `npx openfilm` */

@@ -1,0 +1,41 @@
+{
+  "name": "@openfilm/breakdown",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Portable evidence capabilities for reference-clip breakdown: color and audio. Part of the workspace; not published.",
+  "homepage": "https://openfilm.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/openfilm/openfilm.git",
+    "directory": "packages/breakdown"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./schema": "./src/schema/index.mjs",
+    "./providers/ffmpeg": "./src/providers/ffmpeg.mjs",
+    "./providers/synthetic": "./src/providers/synthetic.mjs",
+    "./evaluator/reference": "./src/evaluator/reference.mjs",
+    "./store/directory": "./src/store/directory.mjs",
+    "./store/memory": "./src/store/memory.mjs",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.mjs\"",
+    "typecheck": "tsc --noEmit",
+    "bench": "node bench/wingman.mjs",
+    "bench:library": "node bench/library.mjs"
+  },
+  "dependencies": {
+    "zod": "^4.6.6"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.7.0"
+  }
+}

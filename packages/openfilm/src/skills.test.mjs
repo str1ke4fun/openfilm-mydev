@@ -386,7 +386,7 @@ test("a cover's format is what its bytes are, and a cover chosen before goes whe
 test("OpenFilm's own skills: in order, each listed after the system prompt, printed with the command as run here, never in the library", async () => {
   const manual = promptSkills(mkdtempSync(join(tmpdir(), 'of-prompt-skills-')));
   const core = coreSkills();
-  assert.deepEqual(core.map((s) => s.uid), ['openfilm/film', 'openfilm/media', 'openfilm/canvas', 'openfilm/color'], 'in the order they are listed');
+  assert.deepEqual(core.map((s) => s.uid), ['openfilm/film', 'openfilm/media', 'openfilm/breakdown', 'openfilm/canvas', 'openfilm/color'], 'in the order they are listed');
   for (const s of core) {
     assert.ok(s.shown?.title['zh-CN'] && s.shown.summary.en, `${s.name} has a title and a summary for people`);
     /* the skills of plugins off at first are not listed until they are on */
@@ -397,6 +397,9 @@ test("OpenFilm's own skills: in order, each listed after the system prompt, prin
   const text = (name) => readFileSync(core.find((s) => s.name === name).file, 'utf8');
   assert.match(text('film'), /The one rule: the picture depends only on t/);
   assert.match(text('media'), /--take <id>/);
+  assert.match(text('breakdown'), /openfilm breakdown find/);
+  assert.match(text('breakdown'), /openfilm breakdown open --json/, 'it opens the workspace before anything else');
+  assert.match(text('breakdown'), /Never run `index` to answer/, 'index is for the person asking, not for reading footage');
   assert.match(text('canvas'), /canvas apply/);
   assert.match(text('color'), /openfilm color look/);
   /* read from their files, they say the command on the PATH (the app's own, or the one installed) */
@@ -413,6 +416,10 @@ test("OpenFilm's own skills: in order, each listed after the system prompt, prin
   /* printed, it says what it builds on: read those first */
   const color = await skillCommand(['color'], 'openfilm', { cwd: tmpdir() });
   assert.match(color.lines[0], /^<skill name="openfilm-color" [^>]* requires="film">/);
+  const breakdown = await skillCommand(['openfilm/breakdown'], 'openfilm', { cwd: tmpdir() });
+  assert.ok(breakdown.ok);
+  assert.ok(breakdown.lines[0].includes('openfilm breakdown find'), 'printed, it teaches the command by name');
+  assert.ok(breakdown.lines[0].includes('openfilm breakdown open'), 'printed, it says where the flow starts');
   assert.ok(!listSkills().some((s) => core.some((c) => c.name === s.name)), 'in no library');
 });
 

@@ -1,0 +1,26 @@
+{
+  "repository": "https://github.com/openfilm/openfilm/tree/main/packages/openfilm/manual/breakdown",
+  "order": 3,
+  "icon": "gauge",
+  "title": {
+    "en": "Breakdown",
+    "zh-CN": "素材拆解",
+    "ja": "素材分析",
+    "ko": "소재 분석",
+    "es": "Análisis"
+  },
+  "summary": {
+    "en": "What the footage is: colour, loudness, speech and music facts for each clip, with coverage and confidence.",
+    "zh-CN": "素材是什么样：每个片段的色彩、响度、人声和音乐事实，带覆盖范围与置信度。",
+    "ja": "素材の中身：クリップごとの色、ラウドネス、話し声、音楽の事実を、範囲と信頼度つきで。",
+    "ko": "소재의 상태: 클립마다 색, 음량, 말소리, 음악 사실을 범위와 신뢰도와 함께.",
+    "es": "Qué es el material: color, sonoridad, habla y música de cada clip, con cobertura y confianza."
+  },
+  "details": {
+    "zh-CN": "什么时候用：在时间线上挑片段之前，或者有人问素材里有什么的时候。\n它教什么：先读已存好的卡片再挑；引用事实时带上覆盖范围与置信度；缺测的数值不补 0；只对候选素材跑探针。\n谁会用到：剪辑开着时智能体就会拿到它，剪之前先知道素材是什么样。",
+    "en": "When it is used: before choosing clips for a timeline, or when the person asks what is in their footage.\nWhat it teaches: to read stored cards before choosing; to quote facts with their coverage and confidence; never to fill a missing measure with 0; and to probe only finalists.\nWho needs it: the agent gets it with the edit, so it knows what the material is before cutting.",
+    "ja": "使うとき：タイムライン用にクリップを選ぶ前に、または素材の中身を尋ねられたとき。\n教えること：選ぶ前に保存済みのカードを読むこと、事実を範囲と信頼度つきで引用すること、測れなかった値を 0 で埋めないこと、探針は候補だけに使うこと。\n使われるとき：編集がオンのときエージェントが受け取り、切る前に素材の中身を知ります。",
+    "ko": "언제 쓰나요: 타임라인에 쓸 클립을 고르기 전에, 또는 소재에 무엇이 있는지 물었을 때.\n무엇을 알려 주나요: 고르기 전에 저장된 카드를 읽고, 사실을 범위와 신뢰도와 함께 인용하고, 측정하지 못한 값을 0으로 채우지 않고, 후보에만 프로브를 쓰는 것.\n누가 쓰나요: 편집이 켜져 있으면 에이전트가 받아, 자르기 전에 소재가 어떤지 알 수 있습니다.",
+    "es": "Cuándo se usa: antes de elegir clips para una línea de tiempo, o cuando se pregunta qué hay en el material.\nQué enseña: a leer las tarjetas guardadas antes de elegir; a citar cada hecho con su cobertura y confianza; a no rellenar con 0 lo que no se midió; y a sondear solo los finalistas.\nQuién lo necesita: el agente lo recibe con la edición, para saber qué es el material antes de cortar."
+  }
+}

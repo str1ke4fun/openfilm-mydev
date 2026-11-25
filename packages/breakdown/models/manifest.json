@@ -1,0 +1,5 @@
+{
+  "schema": "breakdown-models/0",
+  "note": "Optional model downloads. Nothing is listed until its sha256, license and size are verified. Capabilities that need a model report `unsupported` while this list is empty.",
+  "models": []
+}

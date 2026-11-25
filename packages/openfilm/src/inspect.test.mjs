@@ -99,3 +99,14 @@ test('inspectPath names a target that is not there instead of throwing', async (
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('inspectFile trusts the sha256 a caller already knows, and reads the bytes otherwise', { skip, timeout: 60_000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-inspect-sha-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = video(dir);
+  const known = 'f'.repeat(64);
+  assert.equal((await inspectFile(file, { sha256: known })).sha256, known);
+  const computed = await inspectFile(file, { sha256: 'not a digest' });
+  assert.match(computed.sha256, /^[0-9a-f]{64}$/);
+  assert.notEqual(computed.sha256, known);
+});

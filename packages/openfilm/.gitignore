@@ -1,5 +1,7 @@
 node_modules/
 .film/
+# vendored from packages/breakdown by scripts/sync-breakdown.mjs at install and pack time
+vendor/
 *.mp4
 .DS_Store
 studio/ui/dist/
