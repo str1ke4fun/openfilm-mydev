@@ -99,9 +99,9 @@ test('coverage counts video and sound, not pictures', () => {
     { path: 'assets/old.mp4', kind: 'video', size: 2, mtime: 1 },
     { path: 'assets/new.mp4', kind: 'video' },
   ];
-  assert.deepEqual(libraryCoverage(index, media, ['assets/b.wav', 'assets/new.mp4', 'assets/a.mp4']), {
+  assert.deepEqual(libraryCoverage(index, media, ['assets/b.wav', 'assets/new.mp4', 'assets/a.mp4', 'assets/old.mp4']), {
     analyzed: 1,
     total: 4,
-    unanalyzedUsed: 1,
-  });
+    unanalyzedUsed: 2,
+  }, 'a used file whose card is stale is not analyzed now');
 });

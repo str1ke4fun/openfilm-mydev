@@ -142,6 +142,7 @@ export function stateOf(entry, { size, mtime } = {}) {
  */
 export function libraryCoverage(index, media, usedPaths = []) {
   const entries = index?.media ?? {};
+  const current = new Map(media.map((file) => [file.path, file]));
   let total = 0;
   let analyzed = 0;
   for (const file of media) {
@@ -151,7 +152,7 @@ export function libraryCoverage(index, media, usedPaths = []) {
   }
   let unanalyzedUsed = 0;
   for (const path of usedPaths) {
-    const state = stateOf(entries[path]);
+    const state = stateOf(entries[path], current.get(path));
     if (state === 'none' || state === 'failed' || state === 'stale') unanalyzedUsed++;
   }
   return { analyzed, total, unanalyzedUsed };
