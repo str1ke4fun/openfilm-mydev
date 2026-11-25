@@ -471,6 +471,53 @@ function audioFacts(summary) {
   return facts.join(' · ') || '-';
 }
 
+/**
+ * The `cards.json` entry for a file whose cards were just built or read back.
+ * @param {any} host @param {any} file @param {any} source @param {any} result @param {any} stored
+ */
+async function entryOfBuild(host, file, source, result, stored) {
+  /** @type {Record<string, any>} */
+  const raw = {};
+  for (const card of result.cards) if (card?.kind) raw[card.kind] = card;
+  const ranCaps = new Set(Object.values(raw).flatMap((card) => card.coverage?.ran ?? []));
+  const records = (await host.recordsOf(source.sha256)).filter((record) => ranCaps.has(record.cap));
+  const expectedKinds = (Number(source.tech?.width) > 0 && Number(source.tech?.height) > 0 ? 1 : 0)
+    + (source.tech?.audio ? 1 : 0);
+
+  /** @type {Record<string, any>} */
+  const coverage = {};
+  for (const [kind, card] of Object.entries(raw)) coverage[kind] = card.coverage ?? null;
+  const warnings = [...new Set(Object.values(raw).flatMap((card) => /** @type {string[]} */ (card.warnings ?? [])))].sort();
+
+  const cut = file.path.lastIndexOf('/');
+  const role = inferRole({ path: file.path, dir: cut > 0 ? file.path.slice(0, cut) : undefined });
+  const same = stored != null && stored.size === file.size && stored.mtime === file.mtime;
+  const fp = same && typeof stored.fp === 'string' ? stored.fp : await fingerprint(file.abs);
+  const origin = same && typeof stored.origin === 'string'
+    ? stored.origin
+    : originOf({ made: fp ? host.madeOf(fp) : undefined, role });
+
+  return {
+    raw,
+    entry: {
+      fp,
+      sha256: String(source.sha256).toLowerCase(),
+      size: file.size,
+      mtime: file.mtime,
+      kind: file.kind,
+      duration: source.duration,
+      origin,
+      state: Object.keys(raw).length && Object.keys(raw).length >= expectedKinds ? 'done' : 'partial',
+      at: new Date().toISOString(),
+      costMs: result.costMs,
+      warnings,
+      coverage,
+      color: raw.color ? summarizeColor(raw.color, records) : null,
+      audio: raw.audio ? summarizeAudio(raw.audio, records) : null,
+    },
+  };
+}
+
 /** @param {Context} ctx @param {string[]} words */
 async function cardCommand(ctx, words) {
   const parsed = wordsOf(ctx, 'card', words, { force: { type: 'boolean' } }, { positionals: true });
@@ -513,47 +560,7 @@ async function cardCommand(ctx, words) {
     outcome = await withAnalysisLock(host.project, async () => {
       const result = await host.cardsOf(source, { force });
       const cards = await openCards(host.project);
-      const stored = cards.get(file.path);
-      const same = stored != null && stored.size === file.size && stored.mtime === file.mtime;
-
-      /** @type {Record<string, any>} */
-      const raw = {};
-      for (const card of result.cards) if (card?.kind) raw[card.kind] = card;
-      const ranCaps = new Set(Object.values(raw).flatMap((card) => card.coverage?.ran ?? []));
-      const allRecords = await host.recordsOf(source.sha256);
-      const records = allRecords.filter((record) => ranCaps.has(record.cap));
-      const expectedKinds = (Number(source.tech?.width) > 0 && Number(source.tech?.height) > 0 ? 1 : 0)
-        + (source.tech?.audio ? 1 : 0);
-
-      /** @type {Record<string, any>} */
-      const coverage = {};
-      for (const [kind, card] of Object.entries(raw)) coverage[kind] = card.coverage ?? null;
-      const warnings = [...new Set(Object.values(raw).flatMap((card) => /** @type {string[]} */ (card.warnings ?? [])))].sort();
-
-      const cut = file.path.lastIndexOf('/');
-      const role = inferRole({ path: file.path, dir: cut > 0 ? file.path.slice(0, cut) : undefined });
-      const fp = same && typeof stored.fp === 'string' ? stored.fp : await fingerprint(file.abs);
-      const origin = same && typeof stored.origin === 'string'
-        ? stored.origin
-        : originOf({ made: fp ? host.madeOf(fp) : undefined, role });
-
-      /** @type {any} */
-      const entry = {
-        fp,
-        sha256: String(source.sha256).toLowerCase(),
-        size: file.size,
-        mtime: file.mtime,
-        kind: file.kind,
-        duration: source.duration,
-        origin,
-        state: Object.keys(raw).length && Object.keys(raw).length >= expectedKinds ? 'done' : 'partial',
-        at: new Date().toISOString(),
-        costMs: result.costMs,
-        warnings,
-        coverage,
-        color: raw.color ? summarizeColor(raw.color, records) : null,
-        audio: raw.audio ? summarizeAudio(raw.audio, records) : null,
-      };
+      const { entry, raw } = await entryOfBuild(host, file, source, result, cards.get(file.path));
       cards.set(file.path, entry);
       await cards.flush();
       return { result, entry, raw, cards };
@@ -686,6 +693,135 @@ async function probeCommand(ctx, words) {
   return { code: /** @type {const} */ (0), lines, ...(stderr.length ? { stderr } : {}) };
 }
 
+/** @param {Context} ctx @param {string[]} words */
+async function indexCommand(ctx, words) {
+  const parsed = wordsOf(ctx, 'index', words, {
+    wait: { type: 'boolean' },
+    'max-minutes': { type: 'string' },
+    force: { type: 'boolean' },
+  });
+  if (parsed.error) return parsed.error;
+  if (parsed.done) return parsed.done;
+  ctx.json = Boolean(parsed.json);
+  const o = parsed.values ?? {};
+  const wait = Boolean(o.wait);
+  const force = Boolean(o.force);
+  const maxMinutes = o['max-minutes'] == null ? 2 : Number(o['max-minutes']);
+  if (!Number.isFinite(maxMinutes) || maxMinutes < 0) return usage(ctx, 'index', `--max-minutes is a number from 0, not ${o['max-minutes']}`);
+
+  const project = lookProject([], ctx.cwd);
+  if (!project) return noProject(ctx, 'index');
+
+  const host = await ctx.makeHost({ project });
+  const filmUsage = projectUsage(host.project);
+  const media = [...(await host.media())].sort((a, b) => {
+    const ua = filmUsage.byPath.get(a.path) ?? 0;
+    const ub = filmUsage.byPath.get(b.path) ?? 0;
+    if (ua !== ub) return ub - ua;
+    return a.path.localeCompare(b.path);
+  });
+  const total = media.length;
+  const maxMs = wait ? Number.POSITIVE_INFINITY : maxMinutes * 60_000;
+  const started = Date.now();
+
+  /** @type {{ cards: any, processed: number, cachedAll: boolean, state: string }} */
+  let outcome;
+  try {
+    outcome = await withAnalysisLock(host.project, async () => {
+      const cards = await openCards(host.project);
+      let processed = 0;
+      let cachedAll = true;
+      let lastFlush = Date.now();
+      cards.patch({ index: { state: 'running', done: 0, total, by: 'cli' } });
+      await cards.flush();
+
+      for (const file of media) {
+        const known = cards.get(file.path);
+        const same = known != null && known.size === file.size && known.mtime === file.mtime;
+        try {
+          const source = await host.sourceOf(file, { sha256: same && typeof known.sha256 === 'string' ? known.sha256 : undefined });
+          const result = await host.cardsOf(source, { force });
+          const { entry } = await entryOfBuild(host, file, source, result, known);
+          cards.set(file.path, entry);
+          cachedAll = cachedAll && Boolean(result.cached);
+        } catch (error) {
+          cards.set(file.path, {
+            size: file.size,
+            mtime: file.mtime,
+            kind: file.kind,
+            state: 'failed',
+            at: new Date().toISOString(),
+            warnings: [error instanceof HostError ? error.code : 'analysis-failed'],
+          });
+        }
+        processed++;
+        const now = Date.now();
+        if (processed % 8 === 0 || now - lastFlush >= 2000) {
+          cards.patch({ index: { state: 'running', done: processed, total, by: 'cli' } });
+          await cards.flush();
+          lastFlush = now;
+        }
+        if (now - started >= maxMs) break;
+      }
+
+      const state = processed < total ? 'paused' : 'done';
+      cards.patch({ index: { state, done: processed, total, by: 'cli' } });
+      await cards.flush();
+      return { cards, processed, cachedAll, state };
+    });
+  } catch (error) {
+    return failed(ctx, 'index', error);
+  }
+
+  const { cards, processed, cachedAll, state } = outcome;
+  const coverage = libraryCoverage(cards.raw, media, [...filmUsage.byPath.keys()]);
+  /** @type {Record<string, number>} */
+  const counts = { none: 0, running: 0, partial: 0, done: 0, stale: 0, failed: 0 };
+  for (const file of media) counts[stateOf(cards.get(file.path), file)] += 1;
+  const warnings = [];
+  if (cards.corrupt) warnings.push('cards-index-corrupt');
+  const next = [];
+  if (state === 'paused') next.push(`${ctx.run} breakdown index --max-minutes=2 --json`);
+  else {
+    const current = new Map(media.map((file) => [file.path, file]));
+    const failed = media.find((file) => stateOf(cards.get(file.path), file) === 'failed');
+    if (failed) next.push(`${ctx.run} breakdown card ${failed.path} --json`);
+    else {
+      const missing = [...filmUsage.byPath.keys()].find((path) => {
+        const status = stateOf(cards.get(path), current.get(path));
+        return status === 'none' || status === 'stale';
+      });
+      if (missing) next.push(`${ctx.run} breakdown card ${missing} --json`);
+    }
+  }
+
+  if (ctx.json) {
+    /** @type {Envelope} */
+    const value = {
+      schema: ENVELOPE_SCHEMA,
+      ok: true,
+      command: 'index',
+      cached: cachedAll,
+      costMs: Date.now() - ctx.started,
+      project: host.project,
+      coverage,
+      counts,
+      index: cards.raw.index,
+      used: { clips: filmUsage.clips.length },
+      warnings,
+      next,
+    };
+    return { code: /** @type {const} */ (0), lines: [JSON.stringify(value, null, 2)] };
+  }
+
+  const lines = [
+    `index  ${state}  ${processed}/${total}  ·  analyzed ${coverage.analyzed}/${coverage.total}  ·  ${cachedAll ? 'cached' : `${Date.now() - ctx.started} ms`}`,
+  ];
+  for (const warning of warnings) lines.push(`! ${warning}`);
+  if (next.length) lines.push(`next  ${next[0]}`);
+  return { code: /** @type {const} */ (0), lines };
+}
+
 /**
  * @param {string[]} argv what was typed after `breakdown`
  * @param {{ run?: string, cwd?: string, makeHost?: typeof createBreakdownHost }} [options]
@@ -697,7 +833,7 @@ export async function breakdownCommand(argv, { run = 'openfilm', cwd = process.c
   if (!sub || sub === '--help' || sub === '-h') {
     return { code: sub ? 0 : 2, lines: [named(BREAKDOWN_HELP, run)] };
   }
-  if (sub !== 'status' && sub !== 'find' && sub !== 'card' && sub !== 'probe') {
+  if (!['status', 'find', 'card', 'probe', 'index'].includes(sub)) {
     const json = argv.includes('--json');
     return json
       ? { code: 2, lines: [JSON.stringify(failure(sub, 'usage', `unknown command: ${run} breakdown ${sub}`), null, 2)] }
@@ -707,5 +843,6 @@ export async function breakdownCommand(argv, { run = 'openfilm', cwd = process.c
   const ctx = { run, cwd, json: argv.includes('--json'), started: Date.now(), makeHost };
   if (sub === 'status') return statusCommand(ctx, rest);
   if (sub === 'find') return findCommand(ctx, rest);
-  return sub === 'card' ? cardCommand(ctx, rest) : probeCommand(ctx, rest);
+  if (sub === 'card') return cardCommand(ctx, rest);
+  return sub === 'probe' ? probeCommand(ctx, rest) : indexCommand(ctx, rest);
 }

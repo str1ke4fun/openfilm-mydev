@@ -321,8 +321,8 @@ function cardHostOf(media, { records = () => cardRecords, cards, onSource, probe
         onSource?.(options);
         return source(file);
       },
-      cardsOf: async (_source, options) => {
-        calls.push(options);
+      cardsOf: async (from, options) => {
+        calls.push({ ...options, id: from.id });
         return cards ? cards() : { cards: [rawColorCard, rawAudioCard], skipped: [], costMs: 12, cached: true };
       },
       recordsOf: async () => records(),
@@ -520,4 +520,74 @@ test('probe needs exactly one switch, a known budget and a media file', async (t
   const refused = await breakdownCommand(['probe', 'assets/a.png', '--shots', '--json'], { cwd: root, makeHost: image.makeHost });
   assert.equal(refused.code, 1);
   assert.equal(JSON.parse(refused.lines.join('\n')).error.code, 'not-supported');
+});
+
+const threeMedia = [
+  { path: 'assets/a.mp4', kind: 'video', size: 10, mtime: 100 },
+  { path: 'assets/b.wav', kind: 'audio', size: 20, mtime: 200 },
+  { path: 'assets/c.mp4', kind: 'video', size: 30, mtime: 300 },
+];
+const withAbs = (root) => threeMedia.map((file) => ({ ...file, abs: join(root, file.path) }));
+
+test('index cards the library, used files first, and writes the index state', async (t) => {
+  const root = await project(t, { tracks: [{ clips: [{ src: 'assets/c.mp4' }] }], files: threeMedia.map((file) => file.path) });
+  const host = cardHostOf(withAbs(root));
+
+  const result = await breakdownCommand(['index', '--json'], { cwd: root, makeHost: host.makeHost });
+  assert.equal(result.code, 0, (result.stderr ?? []).join('\n'));
+  const value = JSON.parse(result.lines.join('\n'));
+  assert.equal(value.ok, true);
+  assert.equal(value.command, 'index');
+  assert.equal(value.cached, true);
+  assert.deepEqual(value.index, { state: 'done', done: 3, total: 3, by: 'cli' });
+  assert.deepEqual(value.coverage, { analyzed: 3, total: 3, unanalyzedUsed: 0 });
+  assert.deepEqual(value.counts, { none: 0, running: 0, partial: 0, done: 3, stale: 0, failed: 0 });
+  assert.deepEqual(value.used, { clips: 1 });
+  assert.deepEqual(host.calls.map((call) => call.id), ['assets/c.mp4', 'assets/a.mp4', 'assets/b.wav'], 'the film comes first');
+
+  const index = JSON.parse(await readFile(join(root, '.film', 'cards.json'), 'utf8'));
+  assert.equal(index.index.state, 'done');
+  assert.equal(index.media['assets/c.mp4'].state, 'done');
+  assert.equal(index.media['assets/b.wav'].audio.speechPct, 62);
+
+  const human = await breakdownCommand(['index'], { cwd: root, makeHost: host.makeHost });
+  assert.match(human.lines.join('\n'), /^index {2}done {2}3\/3 {2}· {2}analyzed 3\/3 {2}· {2}cached/);
+});
+
+test('index stops at --max-minutes and keeps the entries it wrote', async (t) => {
+  const root = await project(t, { files: threeMedia.map((file) => file.path) });
+  const host = cardHostOf(withAbs(root));
+
+  const result = await breakdownCommand(['index', '--max-minutes=0', '--json'], { cwd: root, makeHost: host.makeHost });
+  assert.equal(result.code, 0);
+  const value = JSON.parse(result.lines.join('\n'));
+  assert.equal(value.index.state, 'paused');
+  assert.equal(value.index.done, 1);
+  assert.equal(value.index.total, 3);
+  assert.equal(host.calls.length, 1, 'it stops after the file it was on');
+
+  const index = JSON.parse(await readFile(join(root, '.film', 'cards.json'), 'utf8'));
+  assert.equal(index.index.state, 'paused');
+  assert.equal(index.media['assets/a.mp4'].state, 'done', 'the entry written before the stop stays');
+
+  const human = await breakdownCommand(['index', '--max-minutes=0'], { cwd: root, makeHost: host.makeHost });
+  assert.match(human.lines.join('\n'), /^index {2}paused {2}1\/3/);
+  assert.match(human.lines.join('\n'), /next {2}openfilm breakdown index --max-minutes=2 --json/);
+});
+
+test('index --wait ignores the cap, and --force rebuilds every card', async (t) => {
+  const root = await project(t, { files: threeMedia.map((file) => file.path) });
+  const host = cardHostOf(withAbs(root));
+
+  const result = await breakdownCommand(['index', '--wait', '--max-minutes=0', '--force', '--json'], { cwd: root, makeHost: host.makeHost });
+  assert.equal(result.code, 0);
+  const value = JSON.parse(result.lines.join('\n'));
+  assert.equal(value.index.state, 'done');
+  assert.equal(value.index.done, 3);
+  assert.equal(host.calls.length, 3);
+  assert.ok(host.calls.every((call) => call.force === true));
+
+  const bad = await breakdownCommand(['index', '--max-minutes=-1'], { cwd: root, makeHost: host.makeHost });
+  assert.equal(bad.code, 2);
+  assert.match((bad.stderr ?? []).join('\n'), /--max-minutes is a number from 0/);
 });
