@@ -568,6 +568,7 @@ openfilm audio text <file|clip>       # 确定性文本投影
 ### 9.5 UI（后续）
 
 - Studio 只读 `cards.json` 与树，展示“哪段值得细看”；编辑树属于后续，不阻塞能力包。
+- 素材卡的字段子集、`.film/cards.json` 读模型、素材库 UI 与 Agent 门面（`openfilm breakdown`）在 [SPEC-014](2026-11-25-material-cards-ui-and-agent-loop-design.zh-CN.md) 展开；本文 §9.2 的按模态命令视为被 SPEC-014 的统一门面取代，能力目录与预算规则不变。
 
 ## 10. 可移植性与扩展性验收
 
@@ -628,3 +629,4 @@ openfilm audio text <file|clip>       # 确定性文本投影
 | 2026-11-24 | M0–M2 在 `feat/R-513-portable-evidence-package` 落地：契约、注册表、色彩/音频能力、`materialize`、memory/directory Store、ffmpeg/synthetic Provider、可移植性测试；M3（模型）与 M4（openfilm adapter）未开始。 |
 | 2026-11-24 | 用 project_wingman 成片（109.433 s、1080p30）实测 M0–M2：两张卡冷/热、缓存幂等、成本、响度/切点/tempo 对照；发现并修复 `audioOf` 采样率与 `stereo` 单声道两个缺陷。音频卡 2.42 s/分钟达标；tempo 与 fade 切点未达标，见 [RES-009](../research/2026-11-24-breakdown-on-project-wingman.zh-CN.md)。 |
 | 2026-11-24 | 库级 init 实测（`bench/library.mjs`，234 文件 → 113 唯一源 → 195 卡）：冷跑 399 s / 6.66 min、热跑 1.27 s、0 失败；全套 color 5.04 / audio 2.60 / 合计 5.52 s/分钟；Store 2.2 MB、RSS 236 MB。库级数据修复三个缺陷：静音 `tempo=220.588` 且 `ambiguous=false`、长文件 hop 抬高导致 BPM 越界、热跑缓存命中覆盖冷跑 `costMs`；`tempo` 版本升至 2，卡片只在冷跑或部分命中时写回。§9.4 的 Store 布局按实现修正。见 [RES-010](../research/2026-11-24-breakdown-library-init-on-project-wingman.zh-CN.md)。 |
+| 2026-11-25 | 用户层与 Agent 门的边界移交 [SPEC-014](2026-11-25-material-cards-ui-and-agent-loop-design.zh-CN.md)：§9.2 的按模态命令由 `openfilm breakdown` 统一门面取代；§9.5 的 `cards.json` 读模型、素材库 UI 与技能接入由 SPEC-014 定义。M4 的 adapter 范围不变。 |
