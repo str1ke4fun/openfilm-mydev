@@ -197,13 +197,13 @@ related: [SPEC-005, SPEC-010, SPEC-011, SPEC-012, SPEC-013, R-503, R-511, R-512,
 素材库是 `LibraryDrawer` 的 `media` 类目（`CATEGORIES` 第一项），项目分支渲染 `MediaPool`（`shell/library.tsx:237-270`）。本设计只动这一支：
 
 - **数据**：`ProjectFrame` 在拿到 `made` 的同时拿 `cards`（新增 `api.cards(projectId)`），把 `cards` 单独传给 `MediaPool` 与 `ResourceInspector`。
-- **视图**：`MediaPool` 工具条增加“洞察”筛选芯片与索引状态；`FileTile` 增加色板条、状态点、一句摘要；`ResourceInspector` 增加分段标签。
+- **视图**：`MediaPool` 工具条增加“洞察”筛选芯片与「分析」按钮；`FileTile` 增加色板条、状态点、一句摘要；`ResourceInspector` 增加分段标签。
 - **不改**：`WorkspaceResource`、`FilesListing`、`mediaListingOf`、保存库（Saved）分支。Saved 里的素材没有项目路径，v0 不显示卡；等 D 期用 `fp` 连接。
 
 ### 5.2 布局
 
 ```
-┌ 媒体 ─────────────────────────────────────────────── [● 分析中 42/113 ▾] ┐
+┌ 媒体 ─────────────────────────────────────────────── [分析 42/113] ┐
 │ [搜索…]            [+ 上传]  [全部▾] [名称▾] [网格▾]                     │
 │ 快捷筛选  [未用过 37] [偏暗 12] [偏冷 8] [有人声 21] [有音乐 6] [有提醒 5] [未分析 71] │
 ├──────────────────────────────────────────────────────────────────────────┤
@@ -217,6 +217,7 @@ related: [SPEC-005, SPEC-010, SPEC-011, SPEC-012, SPEC-013, R-503, R-511, R-512,
 ```
 
 - 默认网格布局不变（`RESOURCE_TILE_SIZE` / `tileMin` 104 px）。
+- 右上角是「分析 `analyzed/total`」**按钮**，不是自动启动器：点击分析未分析素材；运行中变成 `分析中 42/113`。面板打开、项目打开都不会开始分析（触发规则见 §5.6）。
 - 洞察条只在**有卡或索引运行时**出现，避免空项目多一排噪音；用户可折叠，状态存进现有 `ViewState`（存储键仍为 `openfilm.media.v2.<projectId>`，新增可选字段，旧值读成默认）。
 - 列表视图（`rows`）增加两列：亮度、人声；其余列不变。
 
@@ -302,19 +303,23 @@ insight?: {
 
 ### 5.6 索引状态与恢复
 
-媒体面板右上角一个状态芯片，点击展开：
+媒体面板右上角一个「分析」按钮，按钮文字带 `analyzed/total`，点击展开：
 
-| 状态 | 芯片 | 展开面板 |
+| 状态 | 按钮 | 展开面板 |
 | --- | --- | --- |
-| 空闲 | 未分析 | “开始分析素材库”+ 预计时间（按 RES-010 的 5.5 s/媒体分钟） |
-| 运行 | `分析中 42/113`（呼吸点） | 进度、当前文件、暂停、打开日志 |
-| 暂停 | `已暂停 42/113` | 继续、停止 |
-| 完成 | `已分析 113` | 覆盖统计、失败列表、重新分析全部 |
-| 部分失败 | `已分析 110 · 3 个失败` | 失败原因与逐个重试 |
+| 空闲 | `分析 12/28` | “分析未分析的 16 个素材”+ 预计时间（按 RES-010 的 5.5 s/媒体分钟）；也可以只分析当前素材（详情抽屉） |
+| 运行 | `分析中 15/28`（呼吸点） | 进度、当前文件、暂停、打开日志 |
+| 暂停 | `已暂停 15/28` | 继续、停止 |
+| 完成 | `已分析 28` | 覆盖统计、失败列表、重新分析全部 |
+| 部分失败 | `已分析 25 · 3 个失败` | 失败原因与逐个重试 |
 
+- 触发只有两处，**都不自动**：
+  1. **首次打开项目弹窗**：`GET /workspace/open` 返回 `shouldPrompt`（清单缺 `promptedAt`、`coverage.total > 0` 且尚有未分析素材）时弹一次，选择“现在分析”（`POST /files/analyze {scope:'unanalyzed'}`）或“稍后”；弹窗实际显示即 `POST /workspace/prompted` 写 `promptedAt`，之后不再弹（换机器也记住）。
+  2. **面板按钮**：用户点击后分析未分析素材；`ResourceInspector` 里可只分析当前这一段（`scope:'path'`）。运行中按钮显示进度并带暂停。
+- 打开素材面板、打开项目、切换视图都不会启动分析；项目关闭才停。
 - 队列顺序：**时间线已用的优先** → 可见文件夹 → 其余；同一时刻只跑 1 个（`--jobs 1`）。
-- 索引只在项目打开时启动，项目关闭即停；默认在素材面板打开且窗口可见时开始，避免后台吃 CPU。
-- 任何失败都写进 `cards.json`，不弹模态框；状态芯片是唯一入口。
+- 已有分析在跑时再触发（按钮、弹窗、Agent 同时发生）：`/files/analyze` 返回 `409 busy`，按钮显示“另一个分析正在进行”，不弹错误，也不起第二个。
+- 任何失败都写进 `cards.json`，不弹模态框；按钮是唯一入口。
 
 ### 5.7 文案、国际化与可达性
 
@@ -328,7 +333,10 @@ insight?: {
 
 ```
 Studio 服务器
-  createAnalysisIndexer (SPEC-013 §9.3)
+  openWorkspace() (src/workspace.mjs)
+      → .film/analysis/workspace.json  { schema:'breakdown-workspace/0', version, createdAt, openfilm, promptedAt? }
+      → 覆盖统计（读 cards.json + media + film.html），不拿锁、不分析
+  createAnalysisIndexer (SPEC-013 §9.3)   ← 只有 /files/analyze 启动
       → packages/breakdown (ffmpeg providers)
       → .film/analysis/<sha>/<cap>/<paramsHash>.v<n>.json
       → summarizeCard(card, records)  ← 新增纯函数
@@ -336,10 +344,18 @@ Studio 服务器
       → watch: {type:'cards'}
 
 UI
+  ProjectFrame → POST /api/projects/:id/workspace/open → openWorkspace
+      → workspace/created/coverage/counts/index；shouldPrompt 为真才弹首次打开弹窗
+  ProjectFrame → POST /api/projects/:id/workspace/prompted → 写 promptedAt（幂等）
+  MediaPool 分析按钮 / 详情抽屉 → POST /api/projects/:id/files/analyze { scope, path? }
+      → 200 起分析；409 busy 表示已有分析在跑
   api.cards(projectId)            GET /api/projects/:id/files/cards
   ProjectFrame → cards map → MediaPool / ResourceInspector
   api.mediaMade(projectId)        GET /api/projects/:id/files/made（已有）
 ```
+
+- `workspace/open` 是显式 POST，不挂在 `GET /api/projects/:id` 上：GET 不写盘。
+- 首次打开弹窗、面板按钮、Agent 的 `openfilm breakdown index` 走同一把 `withAnalysisLock`，谁先拿到谁跑，其余得到 `busy`；没有任何路径会在打开项目时自动分析。
 
 - 端点与 `files/made` 对称，返回 `{ cards: CardsIndex }`；无文件时返回空索引，不是 404。
 - `cards.json` 原子写（临时文件 + rename），写前合并：只覆盖本次跑完的条目，保留其他人的探针结果与失败记录。
@@ -366,11 +382,14 @@ UI
 
 | 命令 | 问题 | 成本 | 写盘 | 说明 |
 | --- | --- | --- | --- | --- |
+| `openfilm breakdown open [--json]` | 工作区建好了吗？库里分析到哪了？ | S | 是（只写 `workspace.json`） | 建/读 `.film/analysis/workspace.json`，返回 `created` 与覆盖统计；不分析、不拿分析锁，分析进行中也能立即返回 |
 | `openfilm breakdown status [--json]` | 库的卡覆盖到哪了？哪些已用但没卡？ | S | 否 | 读 `cards.json` + `media.json` + `look` 的用量 |
 | `openfilm breakdown find [filters] [--json]` | 哪些素材符合条件？ | S | 否 | 只读索引；支持用量/来源/类型/时长/亮度/冷暖/人声/音乐/告警/未分析 |
 | `openfilm breakdown card <path 或 sha> [--json]` | 这一段到底是什么数值？ | S（缺卡时建卡） | 是 | 缺卡则按需建两张卡，写证据 store 与 `cards.json` |
 | `openfilm breakdown probe <path> --shots\|--vad\|--music [--json]` | 候选片段细看 | M | 是（证据新版本） | 默认 `--budget M`；XL 需显式 `--budget XL`；v0 不做 `--color-tree`，色树只在色彩插件的 `look`/详情页 |
 | `openfilm breakdown index [--wait] [--max-minutes=N] [--json]` | 把整个库跑一遍 | S×N | 是 | 前台运行到 `--max-minutes` 为止（默认 2）后返回 `paused`；`--wait` 才跑完全部；不 fork 后台进程；Agent 只有用户明确要求时才可调用 |
+
+`open` 是进入素材流程的第一步：先确认工作区与卡覆盖，再决定用 `find`/`card` 读素材，或请用户触发分析。它不代替 `status`：`open` 只写一次清单并给总览，`status` 仍用于随时复查已用而未分析的素材。
 
 `find` 过滤参数（v0）：
 
@@ -502,12 +521,23 @@ Read `openfilm skill breakdown` when the person asks what is in their footage,
 or before you choose footage for a timeline.
 
 ## Before you choose
+- `openfilm breakdown open --json` once when you enter the material flow. It
+  creates `.film/analysis/workspace.json` and reports `analyzed/total`; it
+  never analyzes anything and is safe to run during a running analysis.
 - If the library has more than about six clips, read cards before writing clips.
 - `openfilm breakdown find --unused --limit=20 --json`
 - Shortlist 3–8; read `openfilm breakdown card <path> --json` for those.
 - Cards are cheap. Probes are not: `probe --shots` (M), `--vad` (M),
   `--music` (M). Probe only finalists.
 - Never run `index` unless the person asked to analyze the whole library.
+
+## When the person asks to analyze
+- `openfilm breakdown index --max-minutes=2 --json` (or `--wait` only when
+  they asked for the whole library now). It stops with `index.state:"paused"`
+  and can be run again.
+- Never run `index` to answer "what is in my footage"; use `find` + `card`.
+- A UI button or first-open dialog may start the same analysis. Do not start a
+  second one; `busy` means one is already running.
 
 ## Reading a card
 - Prefer `summary`; check `coverage`, `warnings`, and `confidence`.
@@ -540,7 +570,7 @@ or before you choose footage for a timeline.
 
 - 卡片路径固定 `S`；`probe` 默认 `--budget M`；`--budget XL` 必须由人明确要求（技能规则；CLI 可用 `--budget XL`，但会打印成本提示到 stderr）。
 - 单次 `probe` 默认墙钟上限 120 s（`--max-seconds`）；超时按 `budget-exceeded` 退出，证据不写。
-- `index` 默认 `--max-minutes 2` 后停下并写部分索引；`--wait` 才跑完全部。它是**前台命令**：在调用它的 Node 进程里同步跑完并返回，不 fork 后台进程，也没有“项目打开就自动跑”的 CLI 行为（面板触发是 A 期 UI 的事，复用同一个前台函数）。Agent 不得在用户没要求时调用。
+- `index` 默认 `--max-minutes 2` 后停下并写部分索引；`--wait` 才跑完全部。它是**前台命令**：在调用它的 Node 进程里同步跑完并返回，不 fork 后台进程，也没有“项目打开就自动跑”的行为。分析只在三种**显式触发**下发生：用户点面板「分析」按钮、首次打开项目的弹窗选择“现在分析”、Agent 在用户明确要求时调用 `index`。三条路径共用同一个前台分析函数与同一把 `withAnalysisLock`；先到的运行，其余得到 `busy`，不排第二个。Agent 不得在用户没要求时调用。
 - 卡片命中缓存时 `cached:true, costMs` 接近 0；Agent 应把缓存命中当作正常，不重复跑。
 
 ### 6.8 Studio 聊天里的素材引用
@@ -568,6 +598,9 @@ D 期做最小增量：
 | 失败 | CLI 表现 | 恢复 |
 | --- | --- | --- |
 | 不是项目 / 无 `.film` | `error.code: no-project`，退出 2，`next: ["open <cwd>"]` | `openfilm open <folder>` |
+| 工作区清单不可写（只读盘/权限） | `open`：`error.code: workspace-failed`，退出 1；`status`/`find` 不受影响 | 检查项目目录写权限 |
+| 工作区清单损坏（非 JSON / schema 不符） | `open` 重写并带 `warnings: ["workspace-corrupt"]`，`created: true` | 无数据丢失；统计照常返回 |
+| 工作区清单 `version` 更高 | 不覆盖旧版本，`created: false`，`warnings: ["workspace-newer"]` | 用更新的 OpenFilm 打开；旧版本只读清单 |
 | 路径不是媒体 | `not-media` | `breakdown find` 确认路径 |
 | 缺 ffmpeg | 卡 `skipped: no-provider`；CLI 仍 `ok:true` 但 `coverage` 显示 | 提示安装；不阻塞剪辑 |
 | 缺 VAD 模型 | `speechPct:null` + `vad-model-missing` | 说明“未测” |
@@ -677,9 +710,29 @@ D 期做最小增量：
 ### 7.4 身份与旧项目
 
 - 卡的真实身份是 `sha256`；`fp`（`f1-…`，size + 三段 64 KiB）只用于快速失效判断与连接 `media-made.json`。
-- 旧项目没有 `cards.json`：全部 `state:'none'`，不报错；首次打开素材面板时给“开始分析”。
+- 旧项目没有 `cards.json`：全部 `state:'none'`，不报错；首次打开项目时由弹窗和面板按钮提供“分析”（§5.6）。
 - 项目移动/文件改名：`media.json` 的路径会更新，`cards.json` 的条目按旧路径失配；索引器按 fp 迁移条目，而不是重算。
 - 保存库（Saved）v0 无项目路径，不显示卡；D 期用 fp 从 `.film/cards.json` 反查。
+
+### 7.5 `workspace.json`
+
+```json
+{
+  "schema": "breakdown-workspace/0",
+  "version": 1,
+  "createdAt": "2026-11-25T12:00:00.000Z",
+  "openfilm": "0.4.0",
+  "promptedAt": "2026-11-25T12:00:05.000Z"
+}
+```
+
+- 位置 `.film/analysis/workspace.json`，由 `openWorkspace()`（`src/workspace.mjs`）原子写；这是“项目工作区已初始化”的唯一锚点。
+- 字段：`schema`/`version` 标识清单自身；`createdAt` 是首次打开时间，重开不改；`openfilm` 是首次写入它的版本；`promptedAt` 只在首次打开弹窗**实际显示**后由 `POST /workspace/prompted` 写入，CLI `open` 与重复打开都不写。
+- 创建条件：文件缺失或损坏。**不看 `.film` 是否存在**——`openfilm open` 早已写 `.film/opened`，那不是分析工作区，旧项目第一次进入素材流程仍算首次打开。
+- 损坏（非 JSON / schema 不符）→ 重写并带 `warnings:["workspace-corrupt"]`，`created:true`；`version` 更高 → 不覆盖，`created:false`，`warnings:["workspace-newer"]`。
+- 并发首次打开：原子写保证文件完整，后写者覆盖，`createdAt` 以最终文件为准；`promptedAt` 由 A 期端点二次读后写，保留其它字段。
+- 与 `cards.json` 的关系：清单只记“工作区何时、由谁建立、是否问过用户”，**不记分析进度**；覆盖与状态每次从 `cards.json` + 媒体 + `film.html` 现算，避免第二份真源。
+- `open` 不拿分析锁、不写证据、不写 `cards.json`；分析进行中调用它照常立即返回。
 
 ## 8. 共享语义模块 `card-summary.mjs`
 
@@ -705,8 +758,8 @@ export function summarizeCard(card, records = null) → {
 
 | 期 | 内容 | 退出指标 |
 | --- | --- | --- |
-| **A 只读 UI** | `card-summary.mjs`、`cards.json` 读写、`/files/cards`、`api.cards`、`MediaPool` 卡片面、`ResourceInspector` 概览页、索引状态芯片、i18n 五语 | 已有卡的真实项目（113 源）打开后 10 s 内显示卡片面与“未分析 N”（热恢复路径）；首次冷跑的进度与暂停可复现；卡片面与 `cards.json` 一致；无卡/失败/过期三态可复现；`pnpm typecheck`、UI 测试、`pnpm check:docs` 通过 |
-| **B Agent 读** | `openfilm breakdown status/find/card/index`、JSON 信封、`breakdown` 技能、安装/打包验证 | `find --unused` 与 `look` 用量一致；`card` 命中缓存 `cached:true`；空结果 `ok:true`；技能出现在 `openfilm skills` 且 `openfilm skill openfilm/breakdown` 可读；`pnpm check:pack` 与本地 `npx` 安装路径可用 |
+| **A 只读 UI** | `card-summary.mjs`、`cards.json` 读写、`/files/cards`、`api.cards`、`MediaPool` 卡片面、`ResourceInspector` 概览页、分析按钮、首次打开弹窗、`workspace/open`、`workspace/prompted`、`files/analyze`、`files/analyze/stop`、i18n 五语 | 已有卡的真实项目（113 源）打开后 10 s 内显示卡片面与“未分析 N”（热恢复路径）；首次打开弹窗只出现一次（`promptedAt` 生效，刷新与换机器都不再弹）；点「分析」后 ≤2 s 出现进度；单个素材可从详情抽屉分析且不改其它条目；打开项目/面板不会自行启动分析；按钮与弹窗重叠触发时得到 `busy` 而不是第二个进程；首次冷跑的进度与暂停可复现；卡片面与 `cards.json` 一致；无卡/失败/过期三态可复现；`pnpm typecheck`、UI 测试、`pnpm check:docs` 通过 |
+| **B Agent 读** | `openfilm breakdown open/status/find/card/index`、JSON 信封、`breakdown` 技能、安装/打包验证 | `open` 首次 `created:true`、再开 `created:false` 且保留 `createdAt`/`promptedAt`；`open` 在分析锁被占时 1 s 内返回且不写卡；`.film` 已存在但无清单仍算首次；`find --unused` 与 `look` 用量一致；`card` 命中缓存 `cached:true`；空结果 `ok:true`；技能出现在 `openfilm skills` 且 `openfilm skill openfilm/breakdown` 可读、含 `open` 与“用户要求才 `index`”；`pnpm check:pack` 与本地 `npx` 安装路径可用 |
 | **C 探针与详情** | `probe --shots/--vad/--music/--color-tree`、证据页、进度/取消、并发锁 | 探针 `shots` 与 `clip-tools.shotTimes` 在三段真实素材上一致；探针不改变卡数值；并发只跑一个；取消后无半写 |
 | **D 联动** | 聊天 `file` ref 带卡、`origin` 与生成记录联动、保存库 fp 连接、（可选）时间线徽标 | 拖入素材的提示含一行卡摘要；生成素材显示 `generated`；旧项目不崩 |
 
@@ -741,7 +794,7 @@ A 与 B 可并行，但 B 的 `card` 依赖 A 的 `summarizeCard`；C 不得在 
 ## 11. 风险与开放问题
 
 1. **打包（最高风险）**：`@openfilm/breakdown` 目前 `private:true`、未发布；`openfilm` 是独立发布的 npm 包。B 期必须验证 `pnpm check:pack` 与 `npx openfilm` 能否解析该依赖。若不能，二选一：把 breakdown 一起发布并加 workspace 依赖，或在打包时用 esbuild 把用到的子集收进 `packages/openfilm/vendor/breakdown/`。在验证前不要把 B 期标为完成。
-2. **冷跑成本**：113 源 399 s。若不限制触发时机，打开项目就吃满 CPU。设计选择“面板打开且可见才跑、单并发、已用优先、可暂停”；需要在实际项目上复测“面板打开到首屏卡可见”的延迟（目标 <10 s，来自缓存恢复）。
+2. **冷跑成本**：113 源 399 s。分析只在显式触发时发生：首次打开项目的一次性弹窗（用户可选“稍后”）、面板「分析」按钮、或用户明确要求时 Agent 的 `index`。打开项目、打开素材面板都不会自动跑；单并发、已用优先、可暂停/停止。仍需在实际项目上复测“打开项目到首屏卡可见”的延迟（目标 <10 s，来自缓存恢复）。
 3. **阈值未校准**：`warmth` 的 `300·log2(wbB/wbR)` 与 `brightness/contrast` 分桶是按物理量推的，尚未在 ≥10 段真实素材上校准（RES-011 P0 的“全片色彩统计”会补）。发布前必须用样本校准，否则只显示数值、不显示“偏冷/偏暖”结论。`summaryVersion` 就是为这次校准准备的。
 4. **两套镜头切分**：`clip-tools.mjs` 与 breakdown `shots` 能力必须共用同一实现或做一致性测试，否则 Canvas 与卡片给不同切点。C 期把 `shotTimes` 抽成共享函数是首选。
 5. **sha256 与 fp 的错位**：fp 不是内容哈希，不能当缓存键；首次建卡必须完整哈希（大文件可能数秒）。`cards.json` 同时存两者，读取只比 fp，避免反复哈希。
@@ -753,7 +806,6 @@ A 与 B 可并行，但 B 的 `card` 依赖 A 的 `summarizeCard`；C 不得在 
 
 **开放问题**
 
-- 索引默认在“素材面板打开”时启动，是否还要增加设置项“后台分析”（默认关/开）？建议先不做设置，靠面板触发。
 - `openfilm breakdown` 是否需要 `openfilm cards` 别名？暂不需要，保持一个名字。
 - 详情页的探针结果是否要以“卡外增强”形式写回 `cards.json`（例如 `probes: {shots: {at, count}}`）以便卡片面显示镜头数？v0 不写，避免探针改变卡；若 UX 需要，C 期再评审。
 - 图片卡（RES-011 P0 的 image card）是否复用同一摘要结构？预计是，但需要先确定单帧 vs 多帧的采样规则。
@@ -764,3 +816,4 @@ A 与 B 可并行，但 B 的 `card` 依赖 A 的 `summarizeCard`；C 不得在 
 | --- | --- |
 | 2026-11-25 | 初稿：素材卡用户层字段子集与三问标准；四层渐进披露的素材库 UI；`.film/cards.json` 读模型；`openfilm breakdown` 命令集与 JSON 信封；新增核心技能 `breakdown`；闭环阶段规则与 A–D 分期。 |
 | 2026-11-25 | 工具侧落地回写（B 期）：v0 `probe` 只有 `--shots/--vad/--music`，不做 `--color-tree`；`index` 是前台命令，跑到 `--max-minutes` 返回 `paused`，不 fork 后台；无项目退出码改为 2（`no-project`，`next: ["open <cwd>"]`）；stale 由条目 `size`+`mtime` 判定，CLI 带旧事实但明确标 stale；`cards.json` 损坏按空索引处理，store 无 sha→path 反查表，v0 不能离线重建，靠重跑 `card`/`index` 命中证据缓存恢复；技能注册写明 `CORE_SKILLS = ['film','media','breakdown','canvas']`、`edit.requires`、order 3/4 与 color（order 7）的位置。验收新增：`createFfmpegProviders` 从 `packages/breakdown` 入口导出（宿主默认 Provider 曾因入口缺导出失败，`breakdown-host.test.mjs` 已加契约断言）；`scripts/check-pack.mjs` 改为在临时目录里用相对路径调 `tar`，Windows Git Bash 与 PowerShell 都能直接跑（此前 GNU tar 把 `C:` 当远端主机、bsdtar 输出 CRLF 导致文件名对不上）。真实项目 project_wingman（28 个媒体、467 MB）实测：`index` 28/28 用 43.3 s；彩色卡冷 957 ms（3.25 s 视频）、音频卡冷 1355 ms；卡热路径 209–239 ms；热 `find` 0.51 s；`probe --shots` 360 ms 且卡数值与 `cached` 不变；`find --unused` 4 与 `look` 的 24 个不同 clip 路径一致。 |
+| 2026-11-25 | 显式工作区入口（工具侧）：新增 `openfilm breakdown open` 与 `.film/analysis/workspace.json`（schema `breakdown-workspace/0`，字段 `createdAt/openfilm/promptedAt`）；首次进入素材流程只做轻量初始化（建目录 + 写清单 + 从 `cards.json`/媒体/`film.html` 现算覆盖），不分析、不拿分析锁，与 `status` 共用同一份报告。分析改为**只由显式触发**：首次打开项目的一次性弹窗（`shouldPrompt` 与 `promptedAt`，A 期端点 `workspace/open`、`workspace/prompted`）、面板「分析 `analyzed/total`」按钮（可单素材，`files/analyze`、`files/analyze/stop`）、或用户明确要求时 Agent 的 `index`；打开项目/面板不再自动分析，重叠触发返回 `busy`。失败模式新增 `workspace-failed`、`workspace-corrupt`、`workspace-newer`；§5.2/§5.6/§5.8/§6.2/§6.5/§6.7/§6.10/§7.4/§7.5/§9/§11.2 同步。实施与实测见 PLAN-2026-11-25-breakdown-workspace-open。 |
