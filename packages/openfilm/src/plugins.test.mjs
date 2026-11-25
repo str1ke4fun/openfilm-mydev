@@ -63,17 +63,18 @@ test('every plugin can be off at once: no workbench is shown then', () => {
 test('an agent is given the skills the plugins on bring and require, each after those it builds on', () => {
   const h = home();
   const names = () => offeredSkills(where(h)).given.map((s) => s.name);
-  /* as made: the edit, the canvas and Screening on; the film and the media are theirs to need, color is off */
-  assert.deepEqual(names(), ['film', 'media', 'canvas']);
+  /* as made: the edit, the canvas and Screening on; the film, the media and the breakdown are theirs to need, color is off */
+  assert.deepEqual(names(), ['film', 'media', 'breakdown', 'canvas']);
   assert.equal(pluginsOffLine(h).startsWith('Plugins the person has turned off (Community › Added, in the OpenFilm menu, turns one on): color ('), true);
   assert.match(promptSkills(h), /^- `canvas` \(after `media`\):/m);
+  assert.match(promptSkills(h), /^- `breakdown`: What the footage is\./m);
 
   setPluginOn('color', true, h);
-  assert.deepEqual(names(), ['film', 'media', 'canvas', 'color']);
+  assert.deepEqual(names(), ['film', 'media', 'breakdown', 'canvas', 'color']);
   assert.equal(pluginsOffLine(h), null, 'none left off');
   /* the skills each in a line, and no more */
   const [given] = promptSkills(h).split('\n\n');
-  assert.deepEqual(given.trim().split('\n').map((line) => /^- `([a-z]+)`( \(after [^)]+\))?: \S/.exec(line)?.[1]), ['film', 'media', 'canvas', 'color'], 'each in a line, and no more');
+  assert.deepEqual(given.trim().split('\n').map((line) => /^- `([a-z]+)`( \(after [^)]+\))?: \S/.exec(line)?.[1]), ['film', 'media', 'breakdown', 'canvas', 'color'], 'each in a line, and no more');
 
   /* the canvas alone: no film to write, so the agent is not told how one is */
   for (const id of ['edit', 'color', 'screening']) setPluginOn(id, false, h);
@@ -83,9 +84,9 @@ test('an agent is given the skills the plugins on bring and require, each after 
   setPluginOn('canvas', false, h);
   setPluginOn('screening', true, h);
   assert.deepEqual(names(), ['film', 'media']);
-  /* every plugin off: no workbench beside the conversation, so the agent makes the film alone: how one is written and its media */
+  /* every plugin off: no workbench beside the conversation, so the agent makes the film alone: how one is written, its media and what its footage is */
   setPluginOn('screening', false, h);
-  assert.deepEqual(names(), ['film', 'media']);
+  assert.deepEqual(names(), ['film', 'media', 'breakdown']);
 });
 
 test('a skill of OpenFilm\'s own has no switch of its own: the plugin it goes with turns it, and one that goes with none is there while needed', () => {
@@ -96,7 +97,7 @@ test('a skill of OpenFilm\'s own has no switch of its own: the plugin it goes wi
   setSkillOn('openfilm/media', false, h);
   setSkillOn('openfilm/canvas', false, h);
   assert.match(promptSkills(h), /^- `media`:/m);
-  assert.deepEqual(names(), ['film', 'media', 'canvas', 'color']);
+  assert.deepEqual(names(), ['film', 'media', 'breakdown', 'canvas', 'color']);
   /* the edit is a plugin like any other, and brings no skill: the film's is there while anything on needs it */
   setPluginOn('edit', false, h);
   assert.deepEqual(names(), ['film', 'media', 'canvas', 'color']);
@@ -111,10 +112,10 @@ test('every plugin made has a switch; what is not made yet is never on, and no a
   assert.deepEqual(PLUGINS.map((p) => [p.id, p.on]), [['screening', true], ['edit', true], ['canvas', true], ['color', false],
     ['dropbox', false], ['frameio', false], ['notion', false], ['adobe', false], ['canva', false], ['vimeo', false]]);
   const { CORE_SKILLS } = await import('./skills.mjs');
-  /* the film's and the media's go with none: each is there while a plugin on needs it */
-  assert.deepEqual(CORE_SKILLS.map((skill) => pluginOfSkill(skill)), [undefined, undefined, 'canvas']);
+  /* the film's, the media's and the breakdown's go with none: each is there while a plugin on needs it */
+  assert.deepEqual(CORE_SKILLS.map((skill) => pluginOfSkill(skill)), [undefined, undefined, undefined, 'canvas']);
   assert.deepEqual(PLUGINS.map((p) => [p.id, p.skills, p.requires]),
-    [['screening', [], ['film', 'media']], ['edit', [], ['film', 'media']], ['canvas', ['canvas'], ['media']], ['color', ['color'], ['film']],
+    [['screening', [], ['film', 'media']], ['edit', [], ['film', 'media', 'breakdown']], ['canvas', ['canvas'], ['media']], ['color', ['color'], ['film']],
       ...['dropbox', 'frameio', 'notion', 'adobe', 'canva', 'vimeo'].map((id) => [id, [], []])]);
   assert.throws(() => setPluginOn('sound', true, h), /no plugin/);
   /* a choice written by hand for one there is not is not followed */
@@ -164,9 +165,10 @@ test('an official plugin is one folder: each skill it names is in its skills/<na
     for (const skill of p.skills) assert.ok(existsSync(join(pluginSkillDir(p.id, skill), 'SKILL.md')), `${p.id}: ${skill}`);
   }
   /* what goes with no plugin, only required by them, is beside the system prompt */
-  assert.deepEqual(readdirSync(coreSkillsDir()).sort(), ['film', 'media']);
+  assert.deepEqual(readdirSync(coreSkillsDir()).sort(), ['breakdown', 'film', 'media']);
   assert.deepEqual(coreSkills().map((s) => [s.name, s.uid, s.folder]), [
     ['film', 'openfilm/film', join(coreSkillsDir(), 'film')], ['media', 'openfilm/media', join(coreSkillsDir(), 'media')],
+    ['breakdown', 'openfilm/breakdown', join(coreSkillsDir(), 'breakdown')],
     ['canvas', 'openfilm/canvas', pluginSkillDir('canvas', 'canvas')], ['color', 'openfilm/color', pluginSkillDir('color', 'color')],
   ]);
   /* a skill is no plugin of its own: the plugin's element and commands are the plugin's, not its skill's */

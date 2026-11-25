@@ -311,6 +311,7 @@
   "skills": [],
   "requires": [
     "film",
-    "media"
+    "media",
+    "breakdown"
   ]
 }

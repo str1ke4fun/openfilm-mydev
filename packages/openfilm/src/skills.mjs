@@ -21,7 +21,7 @@
  * removed. None is given to every agent: as a package names the packages it depends on, a plugin (src/plugins.mjs) and
  * a skill name the skills they build on (openfilm.json `requires`: `film`, how a film is written; `media`), and an
  * agent is given those the plugins on bring and require, each once, a skill after those it builds on (ownSkills); with
- * no plugin on, the film's and the media's (WITHOUT_PLUGINS). The
+ * no plugin on, the film's, the media's and the breakdown's (WITHOUT_PLUGINS). The
  * system prompt lists them (promptSkills), saying what each builds on.
  *
  * Nothing here deletes a skill outright: one replaced or removed goes to the system's trash.
@@ -677,8 +677,8 @@ export function usableSkills({ home, ...where } = {}) {
   return listSkills(where).filter((s) => !keeps(off, s) && projectSkillAllowed(s, where.project, home) && !revocationOf(s, revoked));
 }
 
-/** OpenFilm's own skills by name, in the order they are listed: how a film is written, its media, its canvas, its motion. */
-export const CORE_SKILLS = Object.freeze(['film', 'media', 'canvas']);
+/** OpenFilm's own skills by name, in the order they are listed: how a film is written, its media, what the footage is, its canvas, its motion. */
+export const CORE_SKILLS = Object.freeze(['film', 'media', 'breakdown', 'canvas']);
 
 /** Names OpenFilm's own skills had before, read as their names now (`edit`, which became `film`). */
 const RENAMED = Object.freeze(/** @type {Record<string, string>} */ ({ edit: 'film' }));
@@ -722,9 +722,9 @@ export function requiredSkills(roots, pool) {
 
 /**
  * What an agent is given with no plugin on (WITHOUT_PLUGINS): no workbench to work in beside the conversation, so the
- * agent makes the film alone, and needs how one is written and where its media comes from.
+ * agent makes the film alone, and needs how one is written, where its media comes from, and what its footage is.
  */
-export const WITHOUT_PLUGINS = Object.freeze(['film', 'media']);
+export const WITHOUT_PLUGINS = Object.freeze(['film', 'media', 'breakdown']);
 
 /**
  * The skills an agent is given of OpenFilm's own (requiredSkills): those the plugins on bring and require
