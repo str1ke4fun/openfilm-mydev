@@ -17,11 +17,12 @@ import { syntheticSource } from '../src/providers/synthetic.mjs';
 
 const sha = 'a'.repeat(64);
 
-test('the six v0 schemas plus annotation/intent are exported', () => {
+test('the v0 schemas, tag-card/1 and annotation/intent are exported', () => {
   assert.deepEqual(Object.keys(SCHEMAS), [
     'source-ref/0',
     'evidence/0',
     'material-card/0',
+    'tag-card/1',
     'openfilm.look/1',
     'audio-map/0',
     'annotation/0',

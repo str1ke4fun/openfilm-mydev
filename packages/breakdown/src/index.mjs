@@ -243,5 +243,10 @@ export {
 export { parseSourceRef } from './schema/source.mjs';
 export { parseEvidenceSet } from './schema/evidence.mjs';
 export { parseMaterialCard } from './schema/card.mjs';
+export { parseTagCard, TagCardSchema, FactSchema } from './schema/tag-card.mjs';
+export { projectTagCard } from './tag-card.mjs';
+export { WARNING_CODES, CONSUMER_ACTIONS, gate, stateOf, assertWarning, isWarning } from './validity.mjs';
+export { ENRICH_TOOLS, toolsForField, consentFor } from './enrich/catalog.mjs';
+export { buildPlan, planMatches } from './enrich/plan.mjs';
 export { SCHEMAS, JSON_SCHEMAS, jsonSchema } from './schema/index.mjs';
 export { paramsHash, cacheKey, inputFingerprint } from './hash.mjs';

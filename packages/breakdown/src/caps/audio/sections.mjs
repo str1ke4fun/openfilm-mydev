@@ -138,7 +138,7 @@ export const sectionsCapability = {
   inputs: ['pcm'],
   outputs: ['sections'],
   cost: /** @type {const} */ ('M'),
-  confidenceCap: /** @type {const} */ ('estimated'),
+  confidenceCap: /** @type {const} */ ('hypothesis'),
   failureModes: ['no-audio-provider', 'no-structure', 'too-short'],
   deps: [],
   /** @param {import('../../providers/types.mjs').CapabilityContext} ctx */
@@ -173,12 +173,14 @@ export const sectionsCapability = {
       .map((index) => round3(index * WINDOW))
       .filter((t) => t >= MIN_SEGMENT && t <= duration - MIN_SEGMENT);
     if (!boundaries.length) {
+      // No peak cleared the novelty floor. That is an abstention about
+      // structure, not a measurement that the file has no sections.
       return [
         makeRecord(ctx, {
           cap: sectionsCapability,
-          confidence: 'estimated',
+          confidence: 'hypothesis',
           m: { method: 'novelty', boundaries: [], segments: [{ t0: 0, t1: round3(duration) }] },
-          warnings: ['no-structure'],
+          warnings: ['insufficient-structure', 'unstable-structure'],
         }),
       ];
     }

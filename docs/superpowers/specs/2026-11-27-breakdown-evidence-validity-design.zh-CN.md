@@ -3,12 +3,24 @@ id: SPEC-017
 title: 拆解证据的有效性、弃权与消费门控
 type: spec
 status: 草案
+implementation: 部分实现
 date: 2026-11-27
 related: [SPEC-013, SPEC-016, SPEC-018, RES-019, RES-018, R-511, R-513, R-517, R-518]
 ---
 
 # 拆解证据的有效性、弃权与消费门控
 
+> **实现进展（2026-11-27 落地 M1）**：生产侧 M1 与消费门控骨架已落地；M2 跨语料标定、M3 结构模型选择、M4 语义 provider、M5 联合置信顺延。
+> 已落地：6 值置信度与 cap 上限（`packages/breakdown/src/schema/evidence.mjs:5`、`execute.mjs:8-22`）；`unsupported` 不落库、不进卡（`index.mjs:137`、`materialize.mjs:37,304-308`）；缺 provider 时各 cap 返回 `unsupported|unverified|hypothesis`；拍点置换显著性（`caps/audio/beat-grid.mjs:42-57`）；tempo 候选八度（`caps/audio/tempo.mjs:60-69`）。
+> 本次落地（[实施计划](../plans/2026-11-27-breakdown-evidence-validity.zh-CN.md)）：
+> - 有效性模型：`packages/breakdown/src/validity.mjs` 的 `stateOf`（`model` → `hypothesis`，未知置信度报错）、§4.2 的 `CONSUMER_ACTIONS` 与 `gate()`（`allowed / limited / blocked`；`requiresHuman` 独立于 `allowed`；`reframe` / `clean-reuse` 另需 `semanticVerified`）、§4.3 的 12 个告警码与 `assertWarning`。
+> - 区域竞争：触达左右两边且宽度 ≥ 0.9 的条带不再当 overlay；只剩条带的范围记 `rejectedBands` 并告警 `full-frame-band`（`caps/video/overlays.mjs`）。
+> - 边界/类别分离：窗口不足 4 帧或模型 margin / 直方图不可分时输出 `kind:'unknown'` + `state:'hypothesis'` + `model-margin-low`（`caps/video/transitions.mjs`）。
+> - 结构缺失：无稳定段落时返回 `hypothesis` + `insufficient-structure` / `unstable-structure`（`caps/audio/sections.mjs`）。
+> - CLI 三态：`openfilm breakdown card` 的 `--json` 新增 `tagCard`，人类行新增 `facts` 计数与 `gap` 行；`enrich status` 同源（见 [SPEC-018](2026-11-27-complete-card-enrichment-design.zh-CN.md)）。
+> 仍未落地：motion 按分辨率/帧率标定、`validatedOn/calibrationId`、`negative-unverified` 的生产者接入、区域竞争解释的完整假设集、跨语料留出评测。
+> 测试：`packages/breakdown/test/validity.test.mjs`（13 例）、`overlays` / `transitions` / `sections` 的弃权用例、`packages/openfilm/src/breakdown-cli.test.mjs` 的 `tagCard` 断言。
+> 风险：R-511 的 bench 仍硬编码 `project_wingman` 与真值（`bench/wingman.mjs:188,466-476`、`bench/beats-corpus.json:9-10`），违反 §5.4 的“不得按素材调参”。
 > 关联：[RES-019](../research/2026-11-27-wingman-library-capability-measurement.zh-CN.md) 的实测失效面、[SPEC-016](2026-11-27-rea-capability-transfer-design.zh-CN.md) 迁入的能力契约、[SPEC-013](2026-11-24-portable-evidence-package-design.zh-CN.md) 的证据包与置信度模型、[RES-018](../research/2026-11-26-rea-video-atomic-capabilities.zh-CN.md) 的能力分级。
 > 日期：2026-11-27
 > 范围：定义拆解能力的**通用有效性模型**：证据如何产生、如何竞争解释、何时弃权、消费者在什么置信级别下可以做什么；以及保证这些规则不靠单一批素材调参的评测与标定方法。

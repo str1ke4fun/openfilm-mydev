@@ -1,8 +1,9 @@
 // @ts-check
 /**
  * `openfilm breakdown`: what a project's footage is, from material cards. The facts live in `.film/analysis/`; the
- * cards index in `.film/cards.json` is a derived read model. `status` and `find` only read; `open` writes the small
- * workspace manifest; `card`, `probe` and `index` write evidence and the index, under the analysis lock.
+ * cards index in `.film/cards.json` is a derived read model. `status`, `find` and `enrich status` only read; `open`
+ * writes the small workspace manifest; `card`, `probe`, `index` and `enrich run` write evidence under the analysis
+ * lock; `enrich plan` files a plan and its consent in `.film/enrich-plans.json`.
  *
  * The command answers in human lines or, with `--json`, one `openfilm.breakdown/0` object. Exit status: 0 done (an
  * empty answer is done), 1 the work failed, 2 a wrong command or no project.
@@ -11,6 +12,7 @@ import { relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { libraryCoverage, openCards, stateOf } from './cards-store.mjs';
 import { createBreakdownHost, HostError, originOf, withAnalysisLock } from './breakdown-host.mjs';
+import { checkBudget, noteRun, openEnrich } from './enrich-store.mjs';
 import { inferRole } from './inspect.mjs';
 import { fingerprint } from './media-fingerprint.mjs';
 import { lookProject } from './plugin-look.mjs';
@@ -19,7 +21,7 @@ import { openWorkspace, projectReport, projectUsage } from './workspace.mjs';
 
 export const ENVELOPE_SCHEMA = 'openfilm.breakdown/0';
 
-export const BREAKDOWN_HELP = `openfilm breakdown open|status|find|card|probe|index
+export const BREAKDOWN_HELP = `openfilm breakdown open|status|find|card|probe|index|enrich
 
   What the project's footage is, from material cards: facts stored under .film/analysis/ and summarized in
   .film/cards.json. Videos and sounds only; pictures are not broken down yet.
@@ -30,6 +32,9 @@ export const BREAKDOWN_HELP = `openfilm breakdown open|status|find|card|probe|in
   card <path|sha>     build the card for one file; cached unless --force
   probe <path> …      run one deeper capability (--shots, --vad, --music, --cap <id>) without changing the card
   index               build cards for the project's footage, a few minutes at a time
+  enrich plan <path> --gap <field> [--tool <id>]   price and consent for filling one gap
+  enrich run <planId> [--confirm]                  run an approved plan and reproject the card
+  enrich status <path>                             what the card knows, its gaps, and its plans
 
   --json              one JSON object instead of the human lines
   --help              this text`;
@@ -522,6 +527,17 @@ async function entryOfBuild(host, file, source, result, stored) {
   };
 }
 
+/**
+ * How many of a card's facts stand in each state. The card decides; this only counts what it says.
+ * @param {any} tagCard
+ * @returns {{ total: number, known: number, partial: number, unknown: number, unsupported: number }}
+ */
+function factsSummary(tagCard) {
+  const states = Object.values(tagCard?.facts ?? {}).map((/** @type {any} */ fact) => fact.state);
+  const count = (/** @type {string} */ state) => states.filter((entry) => entry === state).length;
+  return { total: states.length, known: count('known'), partial: count('partial'), unknown: count('unknown'), unsupported: count('unsupported') };
+}
+
 /** @param {Context} ctx @param {string[]} words */
 async function cardCommand(ctx, words) {
   const parsed = wordsOf(ctx, 'card', words, { force: { type: 'boolean' } }, { positionals: true });
@@ -578,6 +594,14 @@ async function cardCommand(ctx, words) {
   const media = { path: file.path, ...entry, used: { clips: used.get(file.path) ?? 0 } };
   const next = [];
 
+  /** @type {any} */
+  let tagCard;
+  try {
+    tagCard = await host.tagCardOf(source);
+  } catch (error) {
+    return failed(ctx, 'card', error);
+  }
+
   if (ctx.json) {
     /** @type {Envelope} */
     const value = {
@@ -589,6 +613,7 @@ async function cardCommand(ctx, words) {
       media,
       coverage: entry.coverage,
       cards: raw,
+      tagCard,
       probes: [],
       warnings: entry.warnings,
       next,
@@ -596,6 +621,7 @@ async function cardCommand(ctx, words) {
     return { code: /** @type {const} */ (0), lines: [JSON.stringify(value, null, 2)] };
   }
 
+  const summary = factsSummary(tagCard);
   const lines = [
     `card  ${file.path}  ${entry.state}  ${result.cached ? 'cached' : `built in ${entry.costMs} ms`}`,
     `sha   ${entry.sha256.slice(0, 12)}…`,
@@ -603,6 +629,8 @@ async function cardCommand(ctx, words) {
   if (entry.color) lines.push(`color  ${colorFacts(entry.color)}  ${entry.color.confidence}`);
   if (entry.audio) lines.push(`audio  ${audioFacts(entry.audio)}  ${entry.audio.confidence}`);
   lines.push(`used  ${media.used.clips} clip${media.used.clips === 1 ? '' : 's'}`);
+  lines.push(`facts  known ${summary.known}/${summary.total} · partial ${summary.partial} · unknown ${summary.unknown} · unsupported ${summary.unsupported}  ·  revision ${tagCard.revision}`);
+  for (const gap of tagCard.unknowns) lines.push(`gap  ${gap.field}  ${gap.state}  ${gap.reason}`);
   for (const warning of entry.warnings) lines.push(`! ${warning}`);
   return { code: /** @type {const} */ (0), lines };
 }
@@ -831,6 +859,341 @@ async function indexCommand(ctx, words) {
 }
 
 /**
+ * One file with its source ref and its card, for the enrich commands. The card index says whether the bytes still
+ * match the sha it recorded, so unchanged files are not hashed again.
+ * @param {any} host @param {string} key
+ * @returns {Promise<{ file: any, source: any, tagCard: any }>}
+ */
+async function cardContext(host, key) {
+  const file = await host.lookup(key);
+  const cards = await openCards(host.project);
+  const known = cards.get(file.path);
+  const unchanged = known != null && known.size === file.size && known.mtime === file.mtime;
+  const sha256 = unchanged && typeof known.sha256 === 'string' ? known.sha256 : undefined;
+  const source = await host.sourceOf(file, { sha256 });
+  const tagCard = await host.tagCardOf(source);
+  return { file, source, tagCard };
+}
+
+/** Why this consent level is what it is, in one phrase. @param {string} consent */
+const consentWhy = (consent) => (consent === 'human' ? 'it uploads the source' : consent === 'confirm' ? 'it uses the network' : 'it reads local evidence');
+
+/** @param {any} plan */
+function planLines(plan) {
+  const p50 = (plan.cost.wallMs.p50 / 1000).toFixed(1);
+  const p95 = (plan.cost.wallMs.p95 / 1000).toFixed(1);
+  const effects = plan.cost.effects;
+  return [
+    `cost  ~${p50}–${p95} s  ·  money unknown`,
+    `touch network ${effects.network ? 'yes' : 'no'} · uploads source ${effects.uploadsSource ? 'yes' : 'no'} · writes evidence ${effects.writesEvidence ? 'yes' : 'no'}`,
+  ];
+}
+
+/** @param {Context} ctx @param {string[]} words */
+async function enrichPlanCommand(ctx, words) {
+  const parsed = wordsOf(ctx, 'enrich plan', words, {
+    gap: { type: 'string' },
+    tool: { type: 'string' },
+  }, { positionals: true });
+  if (parsed.error) return parsed.error;
+  if (parsed.done) return parsed.done;
+  ctx.json = Boolean(parsed.json);
+  const o = parsed.values ?? {};
+  const gap = typeof o.gap === 'string' ? o.gap : '';
+  if (!gap) return usage(ctx, 'enrich plan', '--gap <field> says which gap to fill');
+  const key = parsed.positionals?.[0];
+  if (!key) return usage(ctx, 'enrich plan', 'which file? give a project path or the start of a sha256');
+  if (parsed.positionals.length > 1) return usage(ctx, 'enrich plan', 'one file at a time');
+
+  const project = lookProject([], ctx.cwd);
+  if (!project) return noProject(ctx, 'enrich plan');
+  const host = await ctx.makeHost({ project });
+
+  /** @type {any} */
+  let file;
+  /** @type {any} */
+  let source;
+  /** @type {any} */
+  let tagCard;
+  try {
+    ({ file, source, tagCard } = await cardContext(host, key));
+  } catch (error) {
+    return failed(ctx, 'enrich plan', error);
+  }
+
+  if (!(gap in (tagCard.facts ?? {}))) {
+    return usage(ctx, 'enrich plan', `no field called ${gap}; fields: ${Object.keys(tagCard.facts).join(', ')}`);
+  }
+  const entry = tagCard.unknowns.find((/** @type {any} */ candidate) => candidate.field === gap);
+  if (!entry) return usage(ctx, 'enrich plan', `${gap} is ${tagCard.facts[gap].state}; there is no gap to fill`);
+  if (!entry.options.length) {
+    return failed(ctx, 'enrich plan', new HostError('tool-unavailable', `no tool in this environment can fill ${gap}`));
+  }
+
+  const toolId = typeof o.tool === 'string' ? o.tool : entry.options[0].tool;
+  if (!entry.options.some((/** @type {any} */ option) => option.tool === toolId)) {
+    return usage(ctx, 'enrich plan', `--tool ${toolId} cannot fill ${gap} here; options: ${entry.options.map((/** @type {any} */ option) => option.tool).join(', ')}`);
+  }
+
+  /** @type {any} */
+  let plan;
+  try {
+    plan = host.buildEnrichPlan({ tagCard, field: gap, toolId, source });
+  } catch (error) {
+    return failed(ctx, 'enrich plan', error);
+  }
+
+  const book = await openEnrich(host.project);
+  book.set(plan.planId, {
+    plan,
+    source: { sha256: String(source.sha256).toLowerCase(), id: file.path, duration: source.duration },
+    status: 'planned',
+    consent: plan.consent,
+    createdAt: plan.createdAt,
+  });
+  book.audit({ action: 'plan', planId: plan.planId, field: gap, tool: plan.tool.id });
+  await book.flush();
+  const budget = checkBudget(book.raw);
+  const warnings = book.corrupt ? ['enrich-plans-corrupt'] : [];
+  const run = `${ctx.run} breakdown enrich run ${plan.planId}${plan.consent === 'auto' ? '' : ' --confirm'}`;
+
+  if (ctx.json) {
+    /** @type {Envelope} */
+    const value = {
+      schema: ENVELOPE_SCHEMA,
+      ok: true,
+      command: 'enrich plan',
+      cached: false,
+      costMs: Date.now() - ctx.started,
+      media: { path: file.path, sha256: String(source.sha256).toLowerCase() },
+      field: gap,
+      plan,
+      budget,
+      warnings,
+      next: [run],
+    };
+    return { code: /** @type {const} */ (0), lines: [JSON.stringify(value, null, 2)] };
+  }
+
+  const lines = [
+    `plan  ${plan.planId}  ${gap} ← ${plan.tool.id} v${plan.tool.version}  ${plan.consent}`,
+    ...planLines(plan),
+    `card  revision ${tagCard.revision}  ·  ${gap} ${tagCard.facts[gap].state}  ${entry.reason}`,
+    `next  ${run}`,
+  ];
+  for (const warning of warnings) lines.push(`! ${warning}`);
+  return { code: /** @type {const} */ (0), lines };
+}
+
+/** @param {Context} ctx @param {string[]} words */
+async function enrichRunCommand(ctx, words) {
+  const parsed = wordsOf(ctx, 'enrich run', words, { confirm: { type: 'boolean' } }, { positionals: true });
+  if (parsed.error) return parsed.error;
+  if (parsed.done) return parsed.done;
+  ctx.json = Boolean(parsed.json);
+  const planId = parsed.positionals?.[0];
+  if (!planId) return usage(ctx, 'enrich run', 'which plan? give the planId `enrich plan` printed');
+  if (parsed.positionals.length > 1) return usage(ctx, 'enrich run', 'one plan at a time');
+  const confirm = Boolean(parsed.values?.confirm);
+
+  const project = lookProject([], ctx.cwd);
+  if (!project) return noProject(ctx, 'enrich run');
+  const host = await ctx.makeHost({ project });
+  const book = await openEnrich(host.project);
+  const record = book.get(planId);
+  if (!record) return failed(ctx, 'enrich run', new HostError('unknown-plan', `no plan ${planId} in ${book.file}`));
+  const plan = record.plan;
+
+  /** @type {any} */
+  let file;
+  /** @type {any} */
+  let source;
+  /** @type {any} */
+  let tagCard;
+  try {
+    file = await host.lookup(record.source?.id ?? plan.source?.id);
+    source = await host.sourceOf(file); // the bytes are hashed: a plan binds to them
+    tagCard = await host.tagCardOf(source);
+  } catch (error) {
+    return failed(ctx, 'enrich run', error);
+  }
+
+  const verdict = host.planStatus(plan, { tagCard, sourceSha: source.sha256 });
+  if (!verdict.ok) {
+    book.set(planId, { ...record, status: 'stale' });
+    await book.flush();
+    return failed(ctx, 'enrich run', new HostError('plan-stale', `${planId} no longer matches this card (${verdict.reason}); plan it again`));
+  }
+  if (plan.consent !== 'auto' && !confirm) {
+    book.audit({ action: 'refuse', planId, reason: 'needs-confirmation' });
+    await book.flush();
+    const message = `${planId} needs --confirm: ${consentWhy(plan.consent)}`;
+    if (ctx.json) {
+      return {
+        code: /** @type {const} */ (2),
+        lines: [JSON.stringify({ ...failure('enrich run', 'needs-confirmation', message), planId, consent: plan.consent }, null, 2)],
+      };
+    }
+    return { code: /** @type {const} */ (2), lines: [], stderr: [`${ctx.run} breakdown enrich run: ${message}`] };
+  }
+  const budget = checkBudget(book.raw);
+  if (!budget.ok) {
+    return failed(ctx, 'enrich run', new HostError('budget-exceeded', `${budget.used} runs on ${budget.day}; the limit is ${budget.limit}`));
+  }
+  if (!plan.tool.cap) {
+    return failed(ctx, 'enrich run', new HostError('tool-unavailable', `${plan.tool.id} has no runner in this build`));
+  }
+
+  /** @type {any} */
+  let result;
+  try {
+    result = await withAnalysisLock(host.project, () => host.probe(plan.tool.cap, { source }));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    book.set(planId, { ...record, status: 'failed', error: message });
+    book.audit({ action: 'run-failed', planId, error: message });
+    await book.flush();
+    return failed(ctx, 'enrich run', error);
+  }
+
+  const after = await host.tagCardOf(source).catch(() => tagCard);
+  noteRun(book.raw);
+  book.set(planId, { ...record, status: 'ran', runAt: new Date().toISOString(), actualCostMs: result.costMs });
+  book.audit({
+    action: 'run',
+    planId,
+    cap: plan.tool.cap,
+    costMs: result.costMs,
+    evidence: (result.records ?? []).map((/** @type {any} */ evidence) => evidence.evidenceId),
+  });
+  await book.flush();
+
+  const evidence = (result.records ?? []).map((/** @type {any} */ evidence) => ({
+    cap: evidence.cap,
+    version: evidence.method?.version ?? 1,
+    confidence: evidence.confidence,
+    ...(evidence.m !== undefined ? { m: evidence.m } : {}),
+    ...(evidence.md !== undefined ? { md: evidence.md } : {}),
+    ...(evidence.l !== undefined ? { l: evidence.l } : {}),
+  }));
+  const warnings = [...new Set((result.records ?? []).flatMap((/** @type {any} */ evidence) => evidence.warnings ?? []))].sort();
+  const published = { used: book.raw.budget.runs, limit: budget.limit, day: budget.day };
+
+  if (ctx.json) {
+    /** @type {Envelope} */
+    const value = {
+      schema: ENVELOPE_SCHEMA,
+      ok: true,
+      command: 'enrich run',
+      cached: false,
+      costMs: Date.now() - ctx.started,
+      planId,
+      field: plan.field,
+      tool: plan.tool,
+      consent: plan.consent,
+      media: { path: file.path, sha256: String(source.sha256).toLowerCase() },
+      evidence,
+      revision: { before: tagCard.revision, after: after.revision },
+      budget: published,
+      warnings,
+      next: [],
+    };
+    return { code: /** @type {const} */ (0), lines: [JSON.stringify(value, null, 2)] };
+  }
+
+  const lines = [
+    `run   ${planId}  ${plan.field} ← ${plan.tool.id}  ${Date.now() - ctx.started} ms`,
+    `card  revision ${tagCard.revision} → ${after.revision}  ·  ${plan.field} ${after.facts?.[plan.field]?.state ?? 'unknown'}`,
+  ];
+  for (const item of evidence) lines.push(`evidence  ${item.cap} v${item.version}  ${item.confidence}`);
+  for (const warning of warnings) lines.push(`! ${warning}`);
+  return { code: /** @type {const} */ (0), lines };
+}
+
+/** @param {Context} ctx @param {string[]} words */
+async function enrichStatusCommand(ctx, words) {
+  const parsed = wordsOf(ctx, 'enrich status', words, {}, { positionals: true });
+  if (parsed.error) return parsed.error;
+  if (parsed.done) return parsed.done;
+  ctx.json = Boolean(parsed.json);
+  const key = parsed.positionals?.[0];
+  if (!key) return usage(ctx, 'enrich status', 'which file? give a project path or the start of a sha256');
+  if (parsed.positionals.length > 1) return usage(ctx, 'enrich status', 'one file at a time');
+
+  const project = lookProject([], ctx.cwd);
+  if (!project) return noProject(ctx, 'enrich status');
+  const host = await ctx.makeHost({ project });
+
+  /** @type {any} */
+  let file;
+  /** @type {any} */
+  let source;
+  /** @type {any} */
+  let tagCard;
+  try {
+    ({ file, source, tagCard } = await cardContext(host, key));
+  } catch (error) {
+    return failed(ctx, 'enrich status', error);
+  }
+
+  const book = await openEnrich(host.project);
+  const sha = String(source.sha256).toLowerCase();
+  const plans = Object.entries(book.raw.plans)
+    .filter(([, record]) => String(record.plan?.binding?.sourceSha ?? '').toLowerCase() === sha)
+    .map(([planId, record]) => ({
+      planId,
+      field: record.plan.field,
+      tool: record.plan.tool.id,
+      status: record.status,
+      consent: record.consent,
+      createdAt: record.createdAt,
+      ...(record.runAt ? { runAt: record.runAt } : {}),
+    }))
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+  const summary = factsSummary(tagCard);
+  const warnings = book.corrupt ? ['enrich-plans-corrupt'] : [];
+
+  if (ctx.json) {
+    /** @type {Envelope} */
+    const value = {
+      schema: ENVELOPE_SCHEMA,
+      ok: true,
+      command: 'enrich status',
+      cached: true,
+      costMs: Date.now() - ctx.started,
+      media: { path: file.path, sha256: sha },
+      tagCard,
+      summary,
+      plans,
+      warnings,
+      next: [],
+    };
+    return { code: /** @type {const} */ (0), lines: [JSON.stringify(value, null, 2)] };
+  }
+
+  const lines = [
+    `card  ${file.path}  revision ${tagCard.revision}  ·  known ${summary.known}/${summary.total} · partial ${summary.partial} · unknown ${summary.unknown} · unsupported ${summary.unsupported}`,
+  ];
+  for (const gap of tagCard.unknowns) {
+    const options = gap.options.map((/** @type {any} */ option) => `${option.tool} (${option.consent})`).join(', ');
+    lines.push(`gap   ${gap.field}  ${gap.state}  ${gap.reason}${options ? `  → ${options}` : ''}`);
+  }
+  for (const plan of plans) lines.push(`plan  ${plan.planId}  ${plan.field} ← ${plan.tool}  ${plan.status}  ${plan.consent}`);
+  for (const warning of warnings) lines.push(`! ${warning}`);
+  return { code: /** @type {const} */ (0), lines };
+}
+
+/** @param {Context} ctx @param {string[]} words */
+async function enrichCommand(ctx, words) {
+  const sub = words[0];
+  if (!sub || sub === '--help' || sub === '-h') return { code: /** @type {const} */ (0), lines: [named(BREAKDOWN_HELP, ctx.run)] };
+  if (sub === 'plan') return enrichPlanCommand(ctx, words.slice(1));
+  if (sub === 'run') return enrichRunCommand(ctx, words.slice(1));
+  if (sub === 'status') return enrichStatusCommand(ctx, words.slice(1));
+  return usage(ctx, 'enrich', `unknown subcommand \`${sub}\`; use plan, run or status`);
+}
+
+/**
  * @param {string[]} argv what was typed after `breakdown`
  * @param {{ run?: string, cwd?: string, makeHost?: typeof createBreakdownHost }} [options]
  * @returns {Promise<{ code: 0 | 1 | 2, lines: string[], stderr?: string[] }>}
@@ -841,7 +1204,7 @@ export async function breakdownCommand(argv, { run = 'openfilm', cwd = process.c
   if (!sub || sub === '--help' || sub === '-h') {
     return { code: sub ? 0 : 2, lines: [named(BREAKDOWN_HELP, run)] };
   }
-  if (!['open', 'status', 'find', 'card', 'probe', 'index'].includes(sub)) {
+  if (!['open', 'status', 'find', 'card', 'probe', 'index', 'enrich'].includes(sub)) {
     const json = argv.includes('--json');
     return json
       ? { code: 2, lines: [JSON.stringify(failure(sub, 'usage', `unknown command: ${run} breakdown ${sub}`), null, 2)] }
@@ -853,5 +1216,7 @@ export async function breakdownCommand(argv, { run = 'openfilm', cwd = process.c
   if (sub === 'status') return statusCommand(ctx, rest);
   if (sub === 'find') return findCommand(ctx, rest);
   if (sub === 'card') return cardCommand(ctx, rest);
-  return sub === 'probe' ? probeCommand(ctx, rest) : indexCommand(ctx, rest);
+  if (sub === 'probe') return probeCommand(ctx, rest);
+  if (sub === 'index') return indexCommand(ctx, rest);
+  return enrichCommand(ctx, rest);
 }

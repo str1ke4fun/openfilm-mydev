@@ -98,6 +98,18 @@ test('a picture where everything moves has no overlay claim', async () => {
   assert.deepEqual(records[0].m, { tracks: [], count: 0 });
 });
 
+test('a full-width stable band is a layout bar, not an overlay', async () => {
+  const engine = createBreakdown({ providers: { frame: makeProvider({ block: { x: 0, y: 0, w: W, h: 12 } }) } });
+  const { records } = await engine.probe('overlays', { source, budget: budget() });
+  for (const record of records) {
+    if (record.m?.bbox) assert.ok(record.m.bbox[2] < 0.9, `band leaked as overlay: ${record.m.bbox}`);
+  }
+  assert.ok(
+    records.some((record) => record.warnings?.includes('full-frame-band')),
+    `warnings: ${JSON.stringify(records.map((record) => record.warnings))}`,
+  );
+});
+
 test('the tracks are shared for dependent capabilities', async () => {
   let seen = null;
   const spy = {

@@ -180,6 +180,56 @@ test('a spatial jump inside one scene is a jump', async () => {
   assert.equal(event.kind, 'jump');
 });
 
+/** A hard switch between black and a picture with `fraction` white pixels. */
+function faintProvider(fraction) {
+  return {
+    async *frames(_src, opts = {}) {
+      const start = opts.start ?? 0;
+      const end = opts.end ?? DURATION;
+      const rate = opts.fps ?? 12.5;
+      const n = Math.min(opts.max ?? 20, Math.max(0, Math.round((end - start) * rate)));
+      const white = Math.round(W * H * fraction);
+      for (let i = 0; i < n; i++) {
+        const t = start + i / rate;
+        const rgb = new Uint8Array(W * H * 3);
+        if (t >= AT) for (let p = 0; p < white; p++) rgb[p * 3] = rgb[p * 3 + 1] = rgb[p * 3 + 2] = 255;
+        yield { t: Math.round(t * 1000) / 1000, w: W, h: H, rgb };
+      }
+    },
+  };
+}
+
+test('a label the models cannot separate abstains with a margin warning', async () => {
+  const ctx = context({ kind: 'cut' });
+  const faint = faintProvider(0.12);
+  ctx.sampleFrames = async (opts = {}) => {
+    const out = [];
+    for await (const frame of faint.frames(ctx.source, opts)) {
+      out.push(frame);
+      if (out.length >= (opts.max ?? 48)) break;
+    }
+    return out;
+  };
+  const [record] = await transitionsCapability.run(ctx);
+  const event = /** @type {any} */ (record.m?.events[0]);
+  assert.equal(event.kind, 'unknown');
+  assert.equal(event.state, 'hypothesis');
+  assert.equal(record.confidence, 'hypothesis');
+  assert.deepEqual(record.warnings, ['model-margin-low']);
+});
+
+test('a window too short to compare abstains instead of calling a cut', async () => {
+  const ctx = context({ kind: 'cut' });
+  const frames = [];
+  for await (const frame of ctx.providers.frame.frames(ctx.source, { start: AT - 0.1, end: AT, fps: 12.5, max: 3 })) frames.push(frame);
+  ctx.sampleFrames = async () => frames.slice(0, 3);
+  const [record] = await transitionsCapability.run(ctx);
+  const event = /** @type {any} */ (record.m?.events[0]);
+  assert.equal(event.kind, 'unknown');
+  assert.equal(record.confidence, 'hypothesis');
+  assert.deepEqual(record.warnings, ['model-margin-low']);
+});
+
 test('cuts without frames are unsupported, not guessed', async () => {
   const [record] = await transitionsCapability.run(context({ frames: false }));
   assert.equal(record.confidence, 'unsupported');

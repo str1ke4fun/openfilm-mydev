@@ -17,6 +17,8 @@ const EDGE_MIN = 0.08;
 const CONTRAST_MIN = 0.004;
 const DISTINCT_MIN = 0.08;
 const MIN_TRACK_FRAMES = 2;
+const MIN_FRAME_BAND = 0.9;
+const EDGE_TOUCH = 0.02;
 const MIN_AREA = 0.001;
 const MAX_AREA = 0.6;
 const MIN_SHIFT = 0.01;
@@ -200,6 +202,15 @@ function boxesOf(frames) {
 }
 
 /**
+ * A band that touches both side edges and nearly spans the picture is layout
+ * (a bar or a black border), not a decoration laid over it.
+ * @param {{ x:number, y:number, w:number, h:number }} box
+ */
+function isFrameBand(box) {
+  return box.x <= EDGE_TOUCH && box.x + box.w >= 1 - EDGE_TOUCH && box.w >= MIN_FRAME_BAND;
+}
+
+/**
  * @param {{ x:number, y:number, w:number, h:number }} box
  */
 function kindOf(box) {
@@ -312,9 +323,24 @@ export const overlaysCapability = {
         emptyRanges.push(range);
         continue;
       }
-      const measured = clusterBoxes(boxes, { iou: 0.5, gap: 0.5 })
+      const candidates = clusterBoxes(boxes, { iou: 0.5, gap: 0.5 })
         .filter((track) => track.box.w * track.box.h >= MIN_AREA && track.box.w * track.box.h <= MAX_AREA)
         .filter((track) => track.frames >= MIN_TRACK_FRAMES || frames.length < 2);
+      const measured = candidates.filter((track) => !isFrameBand(track.box));
+      if (!measured.length && candidates.length) {
+        // Only layout-shaped candidates: say the band was seen and rejected.
+        records.push(
+          makeRecord(ctx, {
+            cap: overlaysCapability,
+            confidence: 'estimated',
+            target: { type: /** @type {const} */ ('shot'), shot: range.index, t0: range.start, t1: range.end },
+            key: `band${range.index}`,
+            m: { tracks: [], count: 0, rejectedBands: candidates.length },
+            warnings: ['full-frame-band'],
+          }),
+        );
+        continue;
+      }
       for (const track of measured) {
         const info = describe(track);
         const t0 = Math.max(0, R3(track.t0 - SAMPLE_INTERVAL / 2));

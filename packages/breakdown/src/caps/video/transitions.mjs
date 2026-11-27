@@ -19,7 +19,7 @@ const SAMPLE_FPS = 12.5;
 const SAMPLE_MAX = 20;
 const INTERMEDIATE = 0.005;
 
-/** @typedef {{t0:number,t1:number,kind:string,duration:number,confidence:number,params?:Record<string,unknown>,ambiguous?:boolean}} Event */
+/** @typedef {{t0:number,t1:number,kind:string,duration:number,confidence:number,params?:Record<string,unknown>,ambiguous?:boolean,state?:string}} Event */
 
 /**
  * Frames around one cut.
@@ -41,7 +41,8 @@ async function windowAt(ctx, t, duration) {
  */
 function classify(frames, t) {
   if (frames.length < 4) {
-    return { t0: t, t1: t, kind: 'cut', duration: 0, confidence: 0.5, ambiguous: true };
+    // Too few samples to compare models: abstain at the boundary layer.
+    return { t0: t, t1: t, kind: 'unknown', duration: 0, confidence: 0, ambiguous: true, state: 'hypothesis' };
   }
   const first = frames[0];
   const last = frames[frames.length - 1];
@@ -117,9 +118,14 @@ function classify(frames, t) {
     return { t0: t, t1: t, kind: 'jump', duration: 0, confidence: 0.7 };
   }
 
-  // 6. cut: everything else.
+  // 6. cut: everything else. When the cut and jump models are too close to
+  //    separate (their histogram margin is inside the calibration band), the
+  //    honest answer is an abstention, not a label.
   const ambiguous = between.length <= 1 && histDistance >= 0.1 && histDistance < 0.18;
-  return { t0: t, t1: t, kind: 'cut', duration: 0, confidence: 0.95, ...(ambiguous ? { ambiguous: true } : {}) };
+  if (ambiguous) {
+    return { t0: t, t1: t, kind: 'unknown', duration: 0, confidence: 0, ambiguous: true, state: 'hypothesis' };
+  }
+  return { t0: t, t1: t, kind: 'cut', duration: 0, confidence: 0.95 };
 }
 
 /**
@@ -152,7 +158,7 @@ export const transitionsCapability = {
   inputs: ['frame'],
   outputs: ['transitions'],
   cost: /** @type {const} */ ('M'),
-  confidenceCap: /** @type {const} */ ('estimated'),
+  confidenceCap: /** @type {const} */ ('hypothesis'),
   failureModes: ['no-frame-provider', 'ambiguous-transition', 'missing-shots'],
   deps: ['shots'],
   /** @param {import('../../providers/types.mjs').CapabilityContext} ctx */
@@ -196,13 +202,14 @@ export const transitionsCapability = {
       events.push(classify(frames, cut));
     }
     const ambiguous = events.some((event) => event.ambiguous);
+    const allUnknown = events.length > 0 && events.every((event) => event.kind === 'unknown');
     ctx.derived.set('video.transitions', events);
     return [
       makeRecord(ctx, {
         cap: transitionsCapability,
-        confidence: 'estimated',
+        confidence: allUnknown ? 'hypothesis' : 'estimated',
         m: { events, count: events.length },
-        warnings: ambiguous ? ['ambiguous-transition'] : [],
+        warnings: ambiguous ? ['model-margin-low'] : [],
       }),
     ];
   },

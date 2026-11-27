@@ -3,12 +3,20 @@ id: SPEC-018
 title: 完整素材卡与分层增强协议
 type: spec
 status: 草案
+implementation: 部分实现
 date: 2026-11-27
 related: [SPEC-013, SPEC-014, SPEC-017, RES-019, R-514, R-515, R-517, R-518]
 ---
 
 # 完整素材卡与分层增强协议
 
+> **实现进展（2026-11-27 落地 M1–M2）**：`tag-card/1` 投影、工具目录、计划、宿主存储与 CLI 已落地；M3 计价、M4 真实 provider、M5 与 Studio UI 顺延。
+> - 卡与投影：`packages/breakdown/src/schema/tag-card.mjs`（六态 Fact、`unknowns`、`affordances`）与 `packages/breakdown/src/tag-card.mjs` 的 `projectTagCard`。字段顺序固定；`revision = 1 + records.length`；缺 provider → `unsupported(no-*-provider)`，有 provider 未跑 → `unknown(not-probed)`，`unsupported` 记录 → `unsupported`，`hypothesis` → `partial`；`affordances` 由 [SPEC-017](2026-11-27-breakdown-evidence-validity-design.zh-CN.md) 的 `validity.gate` 计算，不另行判断。
+> - 工具目录与计划：`packages/breakdown/src/enrich/catalog.mjs`（8 个工具；三维成本 `wallMs{p50,p95}` / `money:null` / `effects{network,uploadsSource,writesEvidence}`；`consentFor`：上传原片 → `human`、联网 → `confirm`、本地 → `auto`）与 `enrich/plan.mjs`（`enrich-plan/0` 绑定 source sha + card revision + tool version + paramsHash，24 小时过期；`planMatches` 返回 `source-changed` / `card-changed` / `plan-expired`）。
+> - 宿主：`packages/openfilm/src/breakdown-host.mjs` 新增 `tagCardOf`、`buildEnrichPlan`、`planStatus`；`packages/openfilm/src/enrich-store.mjs` 写 `.film/enrich-plans.json`（`enrich-plans/0`，`plans` / `audit` / `budget{day,runs}`，按 UTC 日默认 50 次，原子写，未知字段保留，损坏读空并报告）。
+> - CLI：`openfilm breakdown card` 的 `--json` 新增 `tagCard`，人类行新增 `facts` 计数与 `gap` 行；`enrich plan <path> --gap <field> [--tool <id>]`；`enrich run <planId> [--confirm]`（`auto` 直跑；`confirm|human` 无 `--confirm` 退出 2 `needs-confirmation`；绑定不符 `plan-stale`；超预算 `budget-exceeded`；每次运行写审计并重投影）；`enrich status <path>` 列出三态、缺口与计划。
+> - 测试：`packages/breakdown/test/tag-card.test.mjs`（8 例）、`test/enrich.test.mjs`（5 例）、`packages/openfilm/src/enrich-store.test.mjs`（4 例）、`packages/openfilm/src/breakdown-cli.test.mjs` 的 6 个 enrich 用例。
+> 未落地：真实 OCR / 人脸 / ASR / VAD provider 与计费（`money` 恒为 `null`）、Studio 的 `/files/cards` 缺口 UI、`enrich status` 之外的计划续跑与取消。
 > 关联：[SPEC-017](2026-11-27-breakdown-evidence-validity-design.zh-CN.md) 的证据有效性、弃权与消费门控、[SPEC-013](2026-11-24-portable-evidence-package-design.zh-CN.md) 的证据包契约、[SPEC-014](2026-11-25-material-cards-ui-and-agent-loop-design.zh-CN.md) 的素材卡 UI 与 Agent 闭环、[RES-019](../research/2026-11-27-wingman-library-capability-measurement.zh-CN.md) 的实测边界。
 > 日期：2026-11-27
 > 范围：定义“完整素材卡”的组成、模型消费契约、按成本选择增强的流程，以及宿主如何强制预算与授权。

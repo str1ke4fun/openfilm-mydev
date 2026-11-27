@@ -197,6 +197,9 @@ async function removeLock(file) {
  *   lookup(key: string, options?: { sha256?: string }): Promise<MediaFile>,
  *   sourceOf(file: string | MediaFile, options?: { sha256?: string }): Promise<any>,
  *   recordsOf(sha256: string): Promise<any[]>,
+ *   tagCardOf(source: any): Promise<any>,
+ *   buildEnrichPlan(parts: { tagCard: any, field: string, toolId: string, source: any }): any,
+ *   planStatus(plan: any, parts: { tagCard: any, sourceSha: string, now?: Date }): { ok: boolean, reason: string },
  *   madeOf(fp: string): any,
  *   cardsOf(source: any, options?: { force?: boolean, budget?: any }): Promise<{ cards: any[], skipped: string[], costMs: number, cached: boolean }>,
  *   probe(id: string, options?: { source: any, level?: 'S' | 'M' | 'L' | 'XL', wallMs?: number }): Promise<{ id: string, records: any[], caps: string[], costMs: number }>,
@@ -333,6 +336,36 @@ export async function createBreakdownHost({
     async recordsOf(sha256) {
       const sets = await store.list({ source: String(sha256).toLowerCase() });
       return sets.flatMap((set) => set.records);
+    },
+
+    /**
+     * The complete card for one source: every evidence record it has, projected
+     * into named facts. Reading never writes; a probe is how evidence grows.
+     * @param {any} source
+     */
+    async tagCardOf(source) {
+      const records = await this.recordsOf(source.sha256);
+      return lib.projectTagCard({ source, records, providers: all });
+    },
+
+    /**
+     * Turn one gap into a plan. Only a tool this environment can actually run
+     * may be planned; the price and consent come from the tool declaration.
+     * @param {{ tagCard: any, field: string, toolId: string, source: any }} parts
+     */
+    buildEnrichPlan({ tagCard, field, toolId, source }) {
+      const tool = lib.toolsForField(field, { providers: all }).find((entry) => entry.id === toolId);
+      if (!tool) throw new HostError('tool-unavailable', `${toolId} cannot fill ${field} in this environment`);
+      return lib.buildPlan({ tagCard, field, tool, source });
+    },
+
+    /**
+     * Whether a plan still describes the card in front of us.
+     * @param {any} plan
+     * @param {{ tagCard: any, sourceSha: string, now?: Date }} current
+     */
+    planStatus(plan, { tagCard, sourceSha, now = new Date() }) {
+      return lib.planMatches(plan, { tagCard, sourceSha, now });
     },
 
     /** What the project recorded of how one file was made, by fingerprint. @param {string} fp */

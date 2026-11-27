@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { breakdownCommand, ENVELOPE_SCHEMA } from './breakdown-cli.mjs';
 import { HostError } from './breakdown-host.mjs';
 import { filmHtml } from './film-doc.mjs';
+import { buildPlan, planMatches, projectTagCard, toolsForField } from '../vendor/breakdown/src/index.mjs';
 
 async function project(t, { tracks = [], files = [] } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'of-breakdown-'));
@@ -365,11 +366,11 @@ const cardRecords = [
 ];
 
 /** A host that builds the two synthetic cards, so the command can be tested without ffmpeg. */
-function cardHostOf(media, { records = () => cardRecords, cards, onSource, probe } = {}) {
+function cardHostOf(media, { records = () => cardRecords, cards, onSource, probe, providers = { frame: {} }, sha = () => 'a'.repeat(64) } = {}) {
   const calls = [];
   const probeCalls = [];
   const source = (file) => ({
-    schema: 'source-ref/0', id: file.path, sha256: 'a'.repeat(64), duration: 12.5,
+    schema: 'source-ref/0', id: file.path, sha256: sha(), duration: 12.5,
     tech: { width: 1280, height: 720, audio: { sr: 48000, ch: 2 } }, bytes: file.size,
   });
   const out = {
@@ -392,6 +393,13 @@ function cardHostOf(media, { records = () => cardRecords, cards, onSource, probe
         return cards ? cards() : { cards: [rawColorCard, rawAudioCard], skipped: [], costMs: 12, cached: true };
       },
       recordsOf: async () => records(),
+      tagCardOf: async (from) => projectTagCard({ source: from, records: records(), providers }),
+      buildEnrichPlan: ({ tagCard, field, toolId, source: from }) => {
+        const tool = toolsForField(field, { providers }).find((entry) => entry.id === toolId);
+        if (!tool) throw new HostError('tool-unavailable', `${toolId} cannot fill ${field} in this environment`);
+        return buildPlan({ tagCard, field, tool, source: from });
+      },
+      planStatus: (plan, { tagCard, sourceSha, now = new Date() }) => planMatches(plan, { tagCard, sourceSha, now }),
       madeOf: () => undefined,
       probe: async (id, options) => {
         probeCalls.push({ id, ...options });
@@ -431,6 +439,10 @@ test('card builds the card for one file, writes it to the index, and reports the
   assert.deepEqual(value.coverage.color, rawColorCard.coverage);
   assert.deepEqual(value.coverage.audio, rawAudioCard.coverage);
   assert.deepEqual(value.cards, { color: rawColorCard, audio: rawAudioCard }, 'the cards verbatim');
+  assert.equal(value.tagCard.schema, 'tag-card/1');
+  assert.equal(value.tagCard.facts.structure.state, 'known');
+  assert.equal(value.tagCard.facts.text.state, 'unsupported');
+  assert.equal(value.tagCard.facts.text.reason, 'no-ocr-provider');
   assert.deepEqual(value.probes, []);
   assert.equal(host.calls[0].force, false);
 
@@ -448,6 +460,8 @@ test('card builds the card for one file, writes it to the index, and reports the
   assert.match(text, /color {2}luma 46 · warmth 0 · sat 21 · contrast 12\.4 · 7 shots · 1 colours {2}estimated/);
   assert.match(text, /audio {2}speech 62% · music 3% · silence 12% · -17\.3 LUFS {2}estimated/);
   assert.match(text, /used {2}1 clip/);
+  assert.match(text, /^facts {2}known \d+\/10 · partial \d+ · unknown \d+ · unsupported \d+ {2}· {2}revision \d+$/m);
+  assert.match(text, /^gap {2}text {2}unsupported {2}no-ocr-provider$/m);
   assert.match(text, /! vad-model-missing/);
 });
 
@@ -699,4 +713,169 @@ test('index --wait ignores the cap, and --force rebuilds every card', async (t) 
   const bad = await breakdownCommand(['index', '--max-minutes=-1'], { cwd: root, makeHost: host.makeHost });
   assert.equal(bad.code, 2);
   assert.match((bad.stderr ?? []).join('\n'), /--max-minutes is a number from 0/);
+});
+
+// A frame and audio provider that can answer more than the base cards: OCR and VAD tools become planable.
+const enrichProviders = { frame: { frames() {}, ocr() {} }, audio: { pcm() {}, vad() {} } };
+
+test('enrich plan prices a gap and asks for the consent it needs', async (t) => {
+  const root = await project(t, { files: ['assets/a.mp4'] });
+  const host = cardHostOf([{ ...oneVideo[0], abs: join(root, 'assets/a.mp4') }], {
+    records: () => [],
+    providers: enrichProviders,
+  });
+  const plan = async (...words) => {
+    const result = await breakdownCommand(['enrich', 'plan', 'assets/a.mp4', ...words, '--json'], { cwd: root, makeHost: host.makeHost });
+    assert.equal(result.code, 0, (result.stderr ?? []).join('\n'));
+    return JSON.parse(result.lines.join('\n'));
+  };
+
+  const text = await plan('--gap', 'text');
+  assert.equal(text.schema, ENVELOPE_SCHEMA);
+  assert.equal(text.command, 'enrich plan');
+  assert.equal(text.field, 'text');
+  assert.equal(text.plan.consent, 'confirm');
+  assert.equal(text.plan.tool.id, 'ocr');
+  assert.equal(text.plan.cost.money, null, 'an unknown price is not free');
+  assert.equal(text.plan.binding.revision, 1);
+  assert.match(text.plan.planId, /^ep_[0-9a-f]{16}$/);
+  assert.equal(text.next[0], `openfilm breakdown enrich run ${text.plan.planId} --confirm`);
+
+  const audio = await plan('--gap', 'audio', '--tool', 'vad');
+  assert.equal(audio.plan.consent, 'auto', 'a local tool needs no confirmation');
+  assert.equal(audio.plan.tool.id, 'vad');
+  assert.equal(audio.next[0], `openfilm breakdown enrich run ${audio.plan.planId}`);
+
+  const saved = JSON.parse(await readFile(join(root, '.film', 'enrich-plans.json'), 'utf8'));
+  assert.equal(saved.schema, 'enrich-plans/0');
+  assert.equal(saved.plans[text.plan.planId].status, 'planned');
+  assert.equal(saved.plans[text.plan.planId].source.id, 'assets/a.mp4');
+  assert.deepEqual(saved.audit.map((entry) => entry.action), ['plan', 'plan']);
+  assert.equal(saved.budget.runs, 0);
+});
+
+test('enrich run waits for --confirm, then probes and reprojects the card', async (t) => {
+  const root = await project(t, { files: ['assets/a.mp4'] });
+  let records = [];
+  const host = cardHostOf([{ ...oneVideo[0], abs: join(root, 'assets/a.mp4') }], {
+    records: () => records,
+    providers: enrichProviders,
+    probe: (id) => {
+      const evidence = { evidenceId: 'assets/a.mp4:ocr:ph', cap: id, method: { id, version: 1 }, confidence: 'estimated', m: { text: ['HELLO'] } };
+      records = [evidence];
+      return { id, caps: [id], costMs: 4, records: [evidence] };
+    },
+  });
+
+  const planned = await breakdownCommand(['enrich', 'plan', 'assets/a.mp4', '--gap', 'text', '--json'], { cwd: root, makeHost: host.makeHost });
+  const planId = JSON.parse(planned.lines.join('\n')).plan.planId;
+
+  const refused = await breakdownCommand(['enrich', 'run', planId, '--json'], { cwd: root, makeHost: host.makeHost });
+  assert.equal(refused.code, 2);
+  assert.equal(JSON.parse(refused.lines.join('\n')).error.code, 'needs-confirmation');
+  assert.equal(host.probeCalls.length, 0, 'nothing runs before a person says yes');
+
+  const ran = await breakdownCommand(['enrich', 'run', planId, '--confirm', '--json'], { cwd: root, makeHost: host.makeHost });
+  assert.equal(ran.code, 0, (ran.stderr ?? []).join('\n'));
+  const value = JSON.parse(ran.lines.join('\n'));
+  assert.equal(value.command, 'enrich run');
+  assert.equal(host.probeCalls[0].id, 'ocr');
+  assert.deepEqual(value.revision, { before: 1, after: 2 });
+  assert.equal(value.evidence[0].cap, 'ocr');
+  assert.equal(value.evidence[0].confidence, 'estimated');
+  assert.equal(value.budget.used, 1);
+  assert.equal(value.budget.limit, 50);
+
+  const saved = JSON.parse(await readFile(join(root, '.film', 'enrich-plans.json'), 'utf8'));
+  assert.equal(saved.plans[planId].status, 'ran');
+  assert.equal(saved.plans[planId].actualCostMs, 4);
+  assert.deepEqual(saved.audit.map((entry) => entry.action), ['plan', 'refuse', 'run']);
+
+  const human = await breakdownCommand(['enrich', 'run', planId, '--confirm'], { cwd: root, makeHost: host.makeHost });
+  assert.equal(human.code, 1, 'the same plan no longer matches the card it was made for');
+  assert.match((human.stderr ?? []).join('\n'), /no longer matches this card \(card-changed\)/);
+});
+
+test('enrich run refuses a plan whose source changed', async (t) => {
+  const root = await project(t, { files: ['assets/a.mp4'] });
+  let sha = 'a'.repeat(64);
+  const host = cardHostOf([{ ...oneVideo[0], abs: join(root, 'assets/a.mp4') }], {
+    records: () => [],
+    providers: enrichProviders,
+    sha: () => sha,
+  });
+  const planned = await breakdownCommand(['enrich', 'plan', 'assets/a.mp4', '--gap', 'audio', '--tool', 'vad', '--json'], { cwd: root, makeHost: host.makeHost });
+  const planId = JSON.parse(planned.lines.join('\n')).plan.planId;
+
+  sha = 'b'.repeat(64);
+  const stale = await breakdownCommand(['enrich', 'run', planId, '--json'], { cwd: root, makeHost: host.makeHost });
+  assert.equal(stale.code, 1);
+  assert.equal(JSON.parse(stale.lines.join('\n')).error.code, 'plan-stale');
+  assert.equal(host.probeCalls.length, 0);
+
+  const saved = JSON.parse(await readFile(join(root, '.film', 'enrich-plans.json'), 'utf8'));
+  assert.equal(saved.plans[planId].status, 'stale');
+});
+
+test('enrich run reports a spent budget instead of downgrading consent', async (t) => {
+  const root = await project(t, { files: ['assets/a.mp4'] });
+  const host = cardHostOf([{ ...oneVideo[0], abs: join(root, 'assets/a.mp4') }], { records: () => [], providers: enrichProviders });
+  const planned = await breakdownCommand(['enrich', 'plan', 'assets/a.mp4', '--gap', 'audio', '--tool', 'vad', '--json'], { cwd: root, makeHost: host.makeHost });
+  const planId = JSON.parse(planned.lines.join('\n')).plan.planId;
+
+  const file = join(root, '.film', 'enrich-plans.json');
+  const book = JSON.parse(await readFile(file, 'utf8'));
+  book.budget = { day: new Date().toISOString().slice(0, 10), runs: 50 };
+  await writeFile(file, JSON.stringify(book));
+
+  const spent = await breakdownCommand(['enrich', 'run', planId, '--json'], { cwd: root, makeHost: host.makeHost });
+  assert.equal(spent.code, 1);
+  assert.equal(JSON.parse(spent.lines.join('\n')).error.code, 'budget-exceeded');
+  assert.equal(host.probeCalls.length, 0);
+});
+
+test('enrich status lists the card state, its gaps and its plans', async (t) => {
+  const root = await project(t, { files: ['assets/a.mp4'] });
+  const host = cardHostOf([{ ...oneVideo[0], abs: join(root, 'assets/a.mp4') }], { records: () => [], providers: enrichProviders });
+  const planned = await breakdownCommand(['enrich', 'plan', 'assets/a.mp4', '--gap', 'text', '--json'], { cwd: root, makeHost: host.makeHost });
+  const planId = JSON.parse(planned.lines.join('\n')).plan.planId;
+
+  const result = await breakdownCommand(['enrich', 'status', 'assets/a.mp4', '--json'], { cwd: root, makeHost: host.makeHost });
+  assert.equal(result.code, 0, (result.stderr ?? []).join('\n'));
+  const value = JSON.parse(result.lines.join('\n'));
+  assert.equal(value.command, 'enrich status');
+  assert.equal(value.cached, true);
+  assert.equal(value.summary.total, 10);
+  assert.equal(value.tagCard.facts.text.state, 'unknown');
+  assert.equal(value.plans[0].planId, planId);
+  assert.equal(value.plans[0].status, 'planned');
+  assert.deepEqual(value.warnings, []);
+
+  const human = await breakdownCommand(['enrich', 'status', 'assets/a.mp4'], { cwd: root, makeHost: host.makeHost });
+  const text = human.lines.join('\n');
+  assert.match(text, /^card {2}assets\/a\.mp4 {2}revision 1 {2}· {2}known 0\/10/m);
+  assert.match(text, /^gap {3}text {2}unknown {2}not-probed {2}→ ocr \(confirm\)$/m);
+  assert.match(text, new RegExp(`^plan {2}${planId} {2}text ← ocr {2}planned {2}confirm$`, 'm'));
+});
+
+test('enrich insists on a file, a gap, a tool that can fill it and a known plan', async (t) => {
+  const root = await project(t, { files: ['assets/a.mp4'] });
+  const host = cardHostOf([{ ...oneVideo[0], abs: join(root, 'assets/a.mp4') }], { providers: enrichProviders });
+  const fails = async (words) => {
+    const result = await breakdownCommand(['enrich', ...words], { cwd: root, makeHost: host.makeHost });
+    assert.equal(result.code, 2, words.join(' '));
+    return (result.stderr ?? []).join('\n');
+  };
+  assert.match(await fails(['nope']), /use plan, run or status/);
+  assert.match(await fails(['plan', 'assets/a.mp4']), /--gap/);
+  assert.match(await fails(['plan', '--gap', 'text']), /which file/);
+  assert.match(await fails(['plan', 'assets/a.mp4', '--gap', 'nope']), /no field called nope/);
+  assert.match(await fails(['plan', 'assets/a.mp4', '--gap', 'text', '--tool', 'asr']), /--tool asr cannot fill text/);
+  assert.match(await fails(['plan', 'assets/a.mp4', '--gap', 'structure']), /structure is known; there is no gap/);
+  assert.match(await fails(['run']), /which plan/);
+  assert.match(await fails(['status']), /which file/);
+
+  const missing = await breakdownCommand(['enrich', 'run', 'ep_deadbeefdeadbeef', '--json'], { cwd: root, makeHost: host.makeHost });
+  assert.equal(missing.code, 1);
+  assert.equal(JSON.parse(missing.lines.join('\n')).error.code, 'unknown-plan');
 });

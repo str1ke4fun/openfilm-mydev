@@ -70,15 +70,16 @@ test('a low-high-silence sequence gets boundaries at the changes', async () => {
   assert.ok(!record.warnings?.includes('no-structure'));
 });
 
-test('steady noise has no structure', async () => {
+test('steady noise has no structure, and says so without pretending', async () => {
   const seconds = 12;
   const src = syntheticSource({ id: 'sections-noise', duration: seconds });
   const b = engine(noise(seconds), 'sections-noise', seconds);
   const [record] = await b.run('sections', { source: src });
 
-  assert.equal(record.confidence, 'estimated');
+  assert.equal(record.confidence, 'hypothesis');
   assert.deepEqual(record.m.boundaries, []);
-  assert.ok(record.warnings.includes('no-structure'));
+  assert.ok(record.warnings.includes('insufficient-structure'));
+  assert.ok(record.warnings.includes('unstable-structure'));
   assert.deepEqual(record.m.segments, [{ t0: 0, t1: seconds }]);
 });
 

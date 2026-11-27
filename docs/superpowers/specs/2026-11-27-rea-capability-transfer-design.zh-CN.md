@@ -2,12 +2,18 @@
 id: SPEC-016
 type: spec
 status: 草案
+implementation: 部分实现
 date: 2026-11-27
 related: [SPEC-005, SPEC-010, SPEC-013, RES-017, RES-018, R-511, R-512, R-513]
 ---
 
 # REA 能力迁移：逐镜证据、运镜参数与包装层
 
+> **实现进展（2026-11-27 回填）**：部分实现；M1–M5 在 `feat/R-511-rea-capability-transfer`（d812ccc，相对 dev 32 个提交，未合并），`dev` 无这些能力。
+> 已落地（R-511）：13 个 cap 注册（`caps/video/index.mjs:14-24`、`caps/text/index.mjs:7`、`caps/audio/index.mjs:17-31`），通用 `probe --cap`（`packages/openfilm/src/breakdown-cli.mjs:613,620,667`），默认卡只加 `shots` v2（`caps/video/index.mjs:27`）。
+> 实测（RES-019）：可用 shots/rhythm、motion、kenburns、beatGrid；transitions 位置可用、类型/时长不可信；composition、embeddedAssets、ocr、packaging、sections 不可用。
+> 未落地：G10 真实语料评测门与 §10.3 的“失败能力不暴露”veto；`probe --cap` 目前可直接调用全部 cap，没有消费门（见 SPEC-017）。
+> 其他偏差：composition/kenburns 的 cost 在 spec 为 M、代码为 S（`composition.mjs:127`、`kenburns.mjs:129`）；bench 仍硬编码 `project_wingman` 真值（`bench/wingman.mjs:188,466-476`）。
 > 关联：[RES-018](../research/2026-11-26-rea-video-atomic-capabilities.zh-CN.md) 的意图对比与原子能力清单、[RES-017](../research/2026-11-26-rea-video-breakdown-pipeline.zh-CN.md) 的管线拆解、[SPEC-010](2026-11-23-reference-breakdown-design.zh-CN.md) 的拆解单、[SPEC-013](2026-11-24-portable-evidence-package-design.zh-CN.md) 的证据包契约、[SPEC-005](2026-11-20-clip-perception-design.zh-CN.md) 的剪片感知。
 > 日期：2026-11-27
 > 范围：把 rea-video 的**测量原子**迁进 `packages/breakdown`，补齐逐镜结构、运镜、构图、文字包装与拍点证据；先验证再暴露。
