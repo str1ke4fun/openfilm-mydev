@@ -83,7 +83,7 @@ function measureShot(frames, shot) {
     pairs.push({
       t: R3((a.t + b.t) / 2),
       dt: R3(dt),
-      scale: R3(model.scale),
+      scale: Math.round(model.scale * 10000) / 10000,
       rotation: R3(model.rotation),
       vx: R2((mx - cx) / dt),
       vy: R2((my - cy) / dt),
@@ -189,7 +189,15 @@ export const motionCapability = {
       const measured = frames.length >= 2 ? measureShot(frames, shot) : null;
       const target = { type: /** @type {const} */ ('shot'), shot: shot.index, t0: shot.start, t1: shot.end };
       if (!measured || measured.pairs.length === 0 || measured.inlierRatio < LOST_INLIER) {
-        series.push({ index: shot.index, t0: shot.start, t1: shot.end, analysisWidth: 0, pairs: [], tracked: false });
+        series.push({
+          index: shot.index,
+          t0: shot.start,
+          t1: shot.end,
+          frames: frames.length,
+          analysisWidth: 0,
+          pairs: [],
+          tracked: false,
+        });
         records.push(
           makeRecord(ctx, {
             cap: motionCapability,
@@ -207,6 +215,7 @@ export const motionCapability = {
         index: shot.index,
         t0: shot.start,
         t1: shot.end,
+        frames: frames.length,
         analysisWidth: measured.analysisWidth,
         pairs: measured.pairs,
         tracked: true,
