@@ -2,9 +2,10 @@
 // card's frame provider; they are registered beside color, not inside it.
 import { shotsCapability } from './shots.mjs';
 import { rhythmCapability } from './rhythm.mjs';
+import { transitionsCapability } from './transitions.mjs';
 
 /** @type {import('../../registry.mjs').Capability[]} */
-export const videoCapabilities = [shotsCapability, rhythmCapability];
+export const videoCapabilities = [shotsCapability, rhythmCapability, transitionsCapability];
 
 /** Caps the default color card runs; it still reads `shots` from this group. */
 export const videoCardCaps = ['shots'];
