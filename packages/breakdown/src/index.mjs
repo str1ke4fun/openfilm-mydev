@@ -201,6 +201,8 @@ const AUDIO_CAPS = new Set([
   'vad',
   'overlap',
   'energy_curve',
+  'beatGrid',
+  'sections',
 ]);
 
 /** @param {string} id */
