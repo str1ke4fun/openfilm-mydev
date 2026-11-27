@@ -272,6 +272,7 @@ async function materializeOne(engine, source, kind, opts) {
       try {
         const records = await cap.run(ctx);
         validateCapabilityRecords(cap, records);
+        state.derived.set(`records:${cap.id}`, records);
         recordsByCap.set(cap.id, records);
         const previous = await store.get(key);
         await store.put(key, {
@@ -377,7 +378,7 @@ export async function materialize(engine, sources, opts = {}) {
  * @param {Engine} engine
  * @param {string[]} ids
  * @param {import('./schema/source.mjs').SourceRef} source
- * @param {{ params?: Record<string, unknown>, target?: import('./schema/evidence.mjs').EvidenceRecord['target'], budget?: import('./budget.mjs').Budget }} [opts]
+ * @param {{ params?: Record<string, unknown>, target?: import('./schema/evidence.mjs').EvidenceRecord['target'], targetFor?: (capId: string) => import('./schema/evidence.mjs').EvidenceRecord['target'], budget?: import('./budget.mjs').Budget }} [opts]
  */
 export async function runCapabilities(engine, ids, source, opts = {}) {
   return executeCaps({
@@ -385,6 +386,7 @@ export async function runCapabilities(engine, ids, source, opts = {}) {
     ids,
     source,
     target: opts.target ?? { type: 'clip' },
+    targetFor: opts.targetFor,
     paramsFor: () => opts.params ?? {},
     providers: engine.providers,
     evaluator: engine.evaluator,

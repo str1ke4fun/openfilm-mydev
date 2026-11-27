@@ -27,6 +27,11 @@ test('the v0 schemas, tag-card/1 and annotation/intent are exported', () => {
     'audio-map/0',
     'annotation/0',
     'intent/0',
+    'range-ref/0',
+    'range-proposal/0',
+    'range-proposal-index/0',
+    'derived-asset/0',
+    'derived-index/0',
   ]);
   for (const [name, schema] of Object.entries(SCHEMAS)) {
     const json = jsonSchema(schema);

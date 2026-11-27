@@ -38,9 +38,12 @@
  *     sr?: number, ch?: number, start?: number, end?: number
  *   }): Promise<Float32Array[]>,
  *   probe(src: import('../schema/source.mjs').SourceRef): Promise<import('../schema/source.mjs').Tech>,
- *   loudness?(src: import('../schema/source.mjs').SourceRef): Promise<{
- *     integratedLufs: number, truePeakDbfs?: number, lra?: number
- *   }>,
+ *   loudness?(src: import('../schema/source.mjs').SourceRef, opts?: {
+ *     start?: number, end?: number
+ *   }): Promise<{ integratedLufs: number, truePeakDbfs?: number, lra?: number }>,
+ *   loudnessRange?(src: import('../schema/source.mjs').SourceRef, opts: {
+ *     start: number, end: number
+ *   }): Promise<{ integratedLufs: number, truePeakDbfs?: number, lra?: number }>,
  *   vad?(src: import('../schema/source.mjs').SourceRef, opts?: {
  *     sr?: number
  *   }): Promise<{ t0: number, t1: number, probability: number }[]>,

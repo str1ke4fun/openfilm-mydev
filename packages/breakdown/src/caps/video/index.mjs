@@ -9,6 +9,8 @@ import { kenburnsCapability } from './kenburns.mjs';
 import { compositionCapability } from './composition.mjs';
 import { overlaysCapability } from './overlays.mjs';
 import { embeddedAssetsCapability } from './embedded-assets.mjs';
+import { rangeBoundaryCapability } from './range-boundary.mjs';
+import { rangeShotsCapability } from './range-shots.mjs';
 
 /** @type {import('../../registry.mjs').Capability[]} */
 export const videoCapabilities = [
@@ -21,6 +23,8 @@ export const videoCapabilities = [
   compositionCapability,
   overlaysCapability,
   embeddedAssetsCapability,
+  rangeBoundaryCapability,
+  rangeShotsCapability,
 ];
 
 /** Caps the default color card runs; it still reads `shots` from this group. */
