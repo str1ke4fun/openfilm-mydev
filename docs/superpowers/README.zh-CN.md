@@ -59,8 +59,9 @@
 | RES-014 | [RES-014 色彩复刻调研](research/2026-11-23-color-replication.zh-CN.md) | research | 调研中 | [SPEC-015](specs/2026-11-23-color-replication-design.zh-CN.md)、R-516 |
 | RES-017 | [RES-017 rea-video 拆解管线调研](research/2026-11-26-rea-video-breakdown-pipeline.zh-CN.md) | research | 调研中 | [SPEC-005](specs/2026-11-20-clip-perception-design.zh-CN.md)、[SPEC-010](specs/2026-11-23-reference-breakdown-design.zh-CN.md)、R-503、R-511、R-512 |
 | RES-018 | [RES-018 rea-video 原子能力盘点](research/2026-11-26-rea-video-atomic-capabilities.zh-CN.md) | research | 调研中 | [RES-017](research/2026-11-26-rea-video-breakdown-pipeline.zh-CN.md)、[SPEC-005](specs/2026-11-20-clip-perception-design.zh-CN.md)、[SPEC-010](specs/2026-11-23-reference-breakdown-design.zh-CN.md)、R-503、R-511、R-512、R-513 |
+| RES-019 | [RES-019 project_wingman 素材库上的迁移能力实测](research/2026-11-27-wingman-library-capability-measurement.zh-CN.md) | research | 调研中 | [SPEC-016](specs/2026-11-27-rea-capability-transfer-design.zh-CN.md)、[RES-018](research/2026-11-26-rea-video-atomic-capabilities.zh-CN.md)、[RES-010](research/2026-11-24-breakdown-library-init-on-project-wingman.zh-CN.md)、[RES-003](research/2026-11-23-audio-breakdown-measurement.zh-CN.md)、R-511 |
 
-调研与复盘文档放在 `research/`（`RES-xxx`），使用同一套 frontmatter、ID 与索引规则；当前已导入 RES-001（音频选型）、RES-002（色彩）、RES-003（音频实测）、RES-004（分层视觉模板生态）、RES-005（产品 ASR 路径复核）、RES-006（音频逆向为可读树）、RES-007（色彩即代码）、RES-008（真实片段上的色彩树）、RES-009（project_wingman 实测拆解包）、RES-010（project_wingman 素材库 init 实测）、RES-011（机械信号差距）、RES-012（生成记录与语义能力差距）、RES-013（色彩拆解方法）、RES-014（色彩复刻闭环）、RES-017（rea-video 管线）、RES-018（rea-video 原子能力迁移）。
+调研与复盘文档放在 `research/`（`RES-xxx`），使用同一套 frontmatter、ID 与索引规则；当前已导入 RES-001（音频选型）、RES-002（色彩）、RES-003（音频实测）、RES-004（分层视觉模板生态）、RES-005（产品 ASR 路径复核）、RES-006（音频逆向为可读树）、RES-007（色彩即代码）、RES-008（真实片段上的色彩树）、RES-009（project_wingman 实测拆解包）、RES-010（project_wingman 素材库 init 实测）、RES-011（机械信号差距）、RES-012（生成记录与语义能力差距）、RES-013（色彩拆解方法）、RES-014（色彩复刻闭环）、RES-017（rea-video 管线）、RES-018（rea-video 原子能力迁移）、RES-019（project_wingman 素材库上的迁移能力实测）。
 
 ## 阅读顺序
 
