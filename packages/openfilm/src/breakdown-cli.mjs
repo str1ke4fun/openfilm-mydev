@@ -28,7 +28,7 @@ export const BREAKDOWN_HELP = `openfilm breakdown open|status|find|card|probe|in
   status              how much of the project has a card, and what the film uses without one (reads only)
   find                media with a card, filtered and sorted by its facts (reads only)
   card <path|sha>     build the card for one file; cached unless --force
-  probe <path> …      run one deeper capability (--shots, --vad, --music) without changing the card
+  probe <path> …      run one deeper capability (--shots, --vad, --music, --cap <id>) without changing the card
   index               build cards for the project's footage, a few minutes at a time
 
   --json              one JSON object instead of the human lines
@@ -609,13 +609,15 @@ async function cardCommand(ctx, words) {
 
 /** The probe switches and the capability each runs. */
 const PROBES = { shots: 'shots', vad: 'vad', music: 'music_activity' };
-
+/** @param {string} name @returns {string} */
+const capOf = (name) => PROBES[/** @type {keyof typeof PROBES} */ (name)] ?? name;
 /** @param {Context} ctx @param {string[]} words */
 async function probeCommand(ctx, words) {
   const parsed = wordsOf(ctx, 'probe', words, {
     shots: { type: 'boolean' },
     vad: { type: 'boolean' },
     music: { type: 'boolean' },
+    cap: { type: 'string' },
     budget: { type: 'string' },
     'max-seconds': { type: 'string' },
   }, { positionals: true });
@@ -624,9 +626,9 @@ async function probeCommand(ctx, words) {
   ctx.json = Boolean(parsed.json);
   const o = parsed.values ?? {};
   const chosen = /** @type {('shots' | 'vad' | 'music')[]} */ (['shots', 'vad', 'music'].filter((name) => Boolean(o[name])));
-  if (!chosen.length) return usage(ctx, 'probe', 'which probe? give one of --shots, --vad or --music');
-  if (chosen.length > 1) return usage(ctx, 'probe', 'one probe at a time');
-  const probe = chosen[0];
+  if (chosen.length > 1 || (o.cap != null && chosen.length)) return usage(ctx, 'probe', 'one probe at a time');
+  if (!chosen.length && o.cap == null) return usage(ctx, 'probe', 'which probe? give --shots, --vad, --music or --cap <id>');
+  const probe = o.cap == null ? chosen[0] : String(o.cap);
   const key = parsed.positionals?.[0];
   if (!key) return usage(ctx, 'probe', 'which file? give a project path or the start of a sha256');
   if (parsed.positionals.length > 1) return usage(ctx, 'probe', 'one file at a time');
@@ -662,7 +664,7 @@ async function probeCommand(ctx, words) {
   let result;
   try {
     source = await host.sourceOf(file, { sha256: knownSha });
-    result = await withAnalysisLock(host.project, () => host.probe(PROBES[probe], { source, level, wallMs: maxSeconds * 1000 }));
+    result = await withAnalysisLock(host.project, () => host.probe(capOf(probe), { source, level, wallMs: maxSeconds * 1000 }));
   } catch (error) {
     return failed(ctx, 'probe', error);
   }
@@ -672,6 +674,8 @@ async function probeCommand(ctx, words) {
     version: record.method?.version ?? 1,
     confidence: record.confidence,
     ...(record.m !== undefined ? { m: record.m } : {}),
+    ...(record.md !== undefined ? { md: record.md } : {}),
+    ...(record.l !== undefined ? { l: record.l } : {}),
   }));
   const warnings = [...new Set([
     ...(result.records ?? []).flatMap((/** @type {any} */ record) => record.warnings ?? []),

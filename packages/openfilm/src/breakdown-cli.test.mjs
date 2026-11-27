@@ -544,6 +544,48 @@ test('probe runs one capability and leaves the card index alone', async (t) => {
   assert.match(human.lines.join('\n'), /evidence {2}shots v1 {2}exact/);
 });
 
+test('probe --cap runs any registered capability and keeps md and l', async (t) => {
+  const root = await project(t, { files: ['assets/a.mp4'] });
+  const host = cardHostOf([{ ...oneVideo[0], abs: join(root, 'assets/a.mp4') }], {
+    probe: (id) => ({
+      id,
+      caps: [id],
+      costMs: 12,
+      records: [{
+        cap: id,
+        method: { id, version: 2 },
+        confidence: 'estimated',
+        m: { pan: 0.2 },
+        md: { polynomial: [1, -0.1], r2: 0.94 },
+        l: { direction: 'right' },
+      }],
+    }),
+  });
+
+  const result = await breakdownCommand(['probe', 'assets/a.mp4', '--cap', 'motion', '--json'], { cwd: root, makeHost: host.makeHost });
+  assert.equal(result.code, 0, (result.stderr ?? []).join('\n'));
+  const value = JSON.parse(result.lines.join('\n'));
+  assert.equal(value.probe, 'motion');
+  assert.deepEqual(value.evidence, [{
+    cap: 'motion',
+    version: 2,
+    confidence: 'estimated',
+    m: { pan: 0.2 },
+    md: { polynomial: [1, -0.1], r2: 0.94 },
+    l: { direction: 'right' },
+  }]);
+  assert.equal(host.probeCalls[0].id, 'motion');
+
+  const unknown = cardHostOf([{ ...oneVideo[0], abs: join(root, 'assets/a.mp4') }], {
+    probe: () => {
+      throw new Error('unknown capability: nope');
+    },
+  });
+  const failed = await breakdownCommand(['probe', 'assets/a.mp4', '--cap', 'nope', '--json'], { cwd: root, makeHost: unknown.makeHost });
+  assert.equal(failed.code, 1);
+  assert.equal(JSON.parse(failed.lines.join('\n')).error.code, 'analysis-failed');
+});
+
 test('a missing VAD model is an answer, not an error', async (t) => {
   const root = await project(t, { files: ['assets/a.mp4'] });
   const host = cardHostOf([{ ...oneVideo[0], abs: join(root, 'assets/a.mp4') }], {
@@ -571,8 +613,9 @@ test('probe needs exactly one switch, a known budget and a media file', async (t
     assert.equal(result.code, 2, words.join(' '));
     return (result.stderr ?? []).join('\n');
   };
-  assert.match(await fails(['assets/a.mp4']), /--shots, --vad or --music/);
+  assert.match(await fails(['assets/a.mp4']), /--shots, --vad, --music or --cap <id>/);
   assert.match(await fails(['assets/a.mp4', '--shots', '--vad']), /one probe at a time/);
+  assert.match(await fails(['assets/a.mp4', '--shots', '--cap', 'motion']), /one probe at a time/);
   assert.match(await fails(['assets/a.mp4', '--shots', '--budget=Z']), /--budget is one of/);
   assert.match(await fails(['assets/a.mp4', '--shots', '--max-seconds=0']), /positive number/);
 
