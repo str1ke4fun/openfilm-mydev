@@ -53,10 +53,17 @@ function classify(frames, t) {
   const maxAt = lumas.indexOf(maxLuma);
   const middle = (index) => index > 0 && index < lumas.length - 1;
 
+  // Frames that are neither the A anchor nor the B anchor.
+  const between = frames
+    .map((frame, index) => ({ frame, index }))
+    .filter(({ frame, index }) => index > 0 && index < frames.length - 1)
+    .filter(({ frame }) => blockDiff(first, frame) > INTERMEDIATE && blockDiff(last, frame) > INTERMEDIATE);
+  const indexes = between.map((entry) => entry.index);
+
   // 1. fade: the picture reaches black (or white) and comes back, without a
   //    hard scene change at the darkest point.
   if (minLuma < 0.08 && anchorLuma > 0.12 && middle(minAt)) {
-    return spanEvent(frames, [minAt], 'fade', 0.85, { to: 'black' });
+    return spanEvent(frames, indexes.length >= 2 ? indexes : [minAt], 'fade', 0.85, { to: 'black' });
   }
 
   // 2. flash: a short spike near white, not a sustained white shot.
@@ -65,13 +72,6 @@ function classify(frames, t) {
     const peakLuma = maxLuma;
     return spanEvent(frames, bright, 'flash', 0.9, { peakLuma: R2(peakLuma) });
   }
-
-  // Frames that are neither the A anchor nor the B anchor.
-  const between = frames
-    .map((frame, index) => ({ frame, index }))
-    .filter(({ frame, index }) => index > 0 && index < frames.length - 1)
-    .filter(({ frame }) => blockDiff(first, frame) > INTERMEDIATE && blockDiff(last, frame) > INTERMEDIATE);
-  const indexes = between.map((entry) => entry.index);
 
   // 3. dissolve: the intermediate frames sit on the A..B line.
   if (between.length >= 2) {
