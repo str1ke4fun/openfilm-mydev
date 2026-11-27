@@ -411,7 +411,20 @@ packages/breakdown/
 | `crossTransfer` | 目标锚 + 源树渲染；联合/调色板距离 | clip×clip | anchor×2+tree | M | 纯 JS |
 | `stability` | 偶/奇帧留出、参数最大差 | clip | fitTree | M | 纯 JS |
 | `coverage` | 17³ 填充率、样本数、>5ΔE 占比 | clip | fitTree | S | 纯 JS |
-| `diff` | 两棵树/两片参数与签名差 | 2 clips | trees | S | 纯 JS |
+| `diff` | 两棵树/两片参数与签名差 | 2 clips | — | S | 纯 JS |
+
+REA 迁移新增的逐镜能力（R-511，M1–M2）：
+
+| 能力 | 输出 | 粒度 | 依赖 | 成本 | Node 实现 |
+| --- | --- | --- | --- | --- | --- |
+| `rhythm` | cuts/min、镜头时长分位、最短/最长镜 | clip | shots | S | 纯 JS |
+| `transitions` | 转场类型、区间、`ambiguous` | boundary | shots+frames | M | 纯 JS（帧差 + 候选分类） |
+| `cadence` | 重复帧周期、`fpsHint` | clip | — | M | 纯 JS（帧指纹） |
+| `motion` | 每镜位移/缩放速率、方向类别、轨迹 | shot | shots+frames | M | 纯 JS（特征点 + RANSAC） |
+| `kenburns` | 推/拉/平移参数、R² | shot | motion | S | 纯 JS（刚性拟合） |
+| `composition` | 黑边、景别候选、人脸框 | shot | shots+frames | S | 纯 JS（人脸可选） |
+| `overlays` | 贴纸/PiP 候选 bbox 与轨道 | shot | frames | S | 纯 JS（块差 + 聚类） |
+| `embeddedAssets` | 截图/静图/录屏/PiP 与冻结比例 | shot | overlays | M | 纯 JS（+ OCR 可选） |
 
 移植来源：`.dev/color-research/real-tree.mjs`（`buildAnchor`/`fitMatrix`/`fitCurve`/`fitTree`/`treeSignature`/`pixelReport`/`styleCard`）与 `lib.mjs`（`rgbToLab`/`deltaE00`/`palette`/`buildLut`/`sceneTimes`）。移植时把“读固定路径”换成 Provider，把“写 `.dev/out`”交给 Store。
 
@@ -427,11 +440,13 @@ packages/breakdown/
 | `hpss` | 谐波/打击能量比 | frame | S | 纯 JS（幅度谱中值滤波） | M2 |
 | `onset` | 起音点、密度 | event | S | 纯 JS（谱通量 + 峰值） | M2 |
 | `tempo` | BPM、拍序列、八度歧义 | beat | S | 纯 JS（自相关 + DP） | M2 |
+| `beatGrid` | 拍点网格、相位、随机基线、p 值 | beat | M | 纯 JS（相位直方图 + 置换检验） | M4 |
 | `music_activity` | 音乐概率、音乐区间 | frame→segment | S | 规则（能量+谱特征） | M2 |
 | `vad` | 语音概率、语音区间 | frame→segment | S | ONNX（Silero VAD） | M3 |
 | `energy_curve` | 短期响度曲线、落点、平台 | frame→section | S | 纯 JS | M2 |
 | `stem_activity` | 每 stem 能量曲线与活跃区间 | segment | S | 需要 stems | M3+ |
 | `section` | 段落边界与类型 | section | M | 纯 JS（chroma 自相似） | M3 |
+| `sections` | 段落边界与区间（不命名类型） | section | M | 纯 JS（频带新颖度 + checkerboard） | M4 |
 | `chords` | 逐拍/小节根音 + 性质 | beat/bar | M | 纯 JS（chroma 模板） | M3+ |
 | `melody` | 音高轮廓、音级序列 | event | M | 纯 JS（YIN/pYIN） | M3+ |
 | `stems` | vocals/drums/bass/other | file | L | ONNX（Demucs，可选模型） | M3+ |
@@ -446,7 +461,16 @@ packages/breakdown/
 2. **模型走 ONNX 且可选**：`onnxruntime-node` 是可选 peer；模型清单在 `models/manifest.json`（id、sha256、license、大小、能力）。模型缺失时能力返回 `unsupported`，卡片里 `coverage.skipped` 记录，不报失败。
 3. **重模型延后**：`stems`/`events`/`chords`/`melody` 先占位（描述符 + 失败模式 + 基准缺口），M3 之后再逐个点亮；`asr` 不在包内实现模型，通过 `Transcriber` Provider 由宿主注入。
 
-### 7.3 置信度与失败模式
+### 7.3 文字与包装
+
+| 能力 | 输出 | 粒度 | 依赖 | 成本 | Node 实现 |
+| --- | --- | --- | --- | --- | --- |
+| `ocr` | 文本轨道、每帧文本与 bbox | track | — | L | OCR Provider（宿主注入；包内不打包模型） |
+| `packaging` | 字幕/标题样式、字号、位置、配色 | track | ocr | S | 纯 JS（帧采样 + OCR 文本） |
+
+没有 OCR provider 时两者都返回 `unsupported` + `no-ocr-provider`，不伪造空轨道。
+
+### 7.4 置信度与失败模式
 
 每个能力在描述符里写 `confidenceCap` 与 `failureModes`，运行结果必须落在上限内：
 
@@ -456,6 +480,14 @@ packages/breakdown/
 | `stats`/`palette`/`shots` | exact | 暗场高光带为空、单色无区分、闪白误切 |
 | `anchor`/`fitTree`/`evaluate` | model | 收敛差、覆盖低、训练/评估重叠 |
 | `vad`/`music_activity`/`tempo` | estimated | 边界 F1 低、八度歧义 |
+| `beatGrid` | hypothesis（显著时 estimated） | 无脉冲、网格不显著 |
+| `sections` | estimated | 无结构、过短 |
+| `rhythm`/`cadence`/`overlays` | exact / estimated | 镜头太少、VFR、无候选 |
+| `transitions`/`motion` | estimated | 转场模糊、跟踪丢失 |
+| `kenburns`/`packaging` | model | 非刚性运动、样式冲突 |
+| `composition` | hypothesis | 无人脸、无黑边 |
+| `ocr` | estimated | provider 缺失、低置信 |
+| `embeddedAssets` | estimated | 无 overlays、无 OCR |
 | `chords`/`melody`/`section`/`motif` | estimated | 无人工真值、调性歧义 |
 | `stems`/`events` | approximate / hypothesis | 模型缺失、域外素材 |
 | `hook`/`cut_sync` | estimated / not-significant | 无显著性证据 |

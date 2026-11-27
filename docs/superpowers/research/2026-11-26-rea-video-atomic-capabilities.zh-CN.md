@@ -229,6 +229,24 @@ related: [RES-017, SPEC-005, SPEC-010, R-503, R-511, R-512]
 12. **代码动效 spec / 运动事件**：如果我们要做代码类镜头复刻。
 13. **分层 VIDEO.md / 合成 benchmark / 能力表校验**：工程与评测基础设施。
 
+### 迁移状态（2026-11-27，R-511）
+
+| 项 | 状态 | 证据 |
+| --- | --- | --- |
+| P0-1 切点 + 转场 + 稳定镜头 ID | 已迁移 | `shots`/`rhythm`/`transitions` 及合成 bench |
+| P0-2 运动参数 | 已迁移（实拍类别待测） | `motion`/`kenburns`；合成推拉参数误差达标 |
+| P0-3 文字与包装 | 评测中 | `ocr`/`packaging`；合成字符准确率 0.967、bbox IoU 0.962；真实 OCR 需宿主 `--ocr` |
+| P0-4 嵌入素材检测 | 评测中 | `embeddedAssets` 合成通过；10 部成片 precision/recall 未测 |
+| P0-5 解码指纹 + finalize-only | 未迁移 | 本轮不改解码与 finalize |
+| P0-6 证据字段补强 | 未迁移 | `md/l` 已透出；`disputed`/`methods[]`/`gaps` 尚未落地 |
+| P1-7 拍点网格 + 卡拍评测 | 评测中 | `beatGrid` 合成显著（F1 0.774–0.970，p=0.005）；17 段无人工真值，卡拍不承诺 |
+| P1-8 分轨/说话人/ASR 试点 | 未迁移 | 只有 provider 接口与许可复核；无权重、不默认启用 |
+| P1-9 整片结构化 pass | 未迁移 | — |
+| P1-10 review/apply-review | 未迁移 | — |
+| P2-11 路线表参数化 | 未迁移 | — |
+| P2-12 代码动效 spec | 未迁移 | — |
+| P2-13 分层文档 / benchmark 基础设施 | 评测中 | `bench/metrics.mjs` 与三个 bench；合成语料已建，真实语料待补 |
+
 ---
 
 ## 5. 不要照搬的部分
