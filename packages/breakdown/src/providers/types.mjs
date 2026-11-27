@@ -24,7 +24,11 @@
  *   scenes?(src: import('../schema/source.mjs').SourceRef, opts?: { threshold?: number }): Promise<number[]>,
  *   faces?(src: import('../schema/source.mjs').SourceRef, opts?: {
  *     start?: number, end?: number, max?: number
- *   }): Promise<{ t?: number, box: [number, number, number, number] }[]>
+ *   }): Promise<{ t?: number, box: [number, number, number, number] }[]>,
+ *   ocr?(src: import('../schema/source.mjs').SourceRef, opts?: {
+ *     start?: number, end?: number, fps?: number, max?: number,
+ *     width?: number, height?: number
+ *   }): Promise<{ t: number, text: string, bbox: [number, number, number, number], confidence: number }[]>
  * }} FrameProvider
  */
 

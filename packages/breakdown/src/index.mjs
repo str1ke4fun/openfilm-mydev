@@ -3,6 +3,7 @@
 import { Registry } from './registry.mjs';
 import { registerColorCapabilities } from './caps/color/index.mjs';
 import { registerVideoCapabilities } from './caps/video/index.mjs';
+import { registerTextCapabilities } from './caps/text/index.mjs';
 import { registerAudioCapabilities } from './caps/audio/index.mjs';
 import { referenceEvaluator } from './evaluator/reference.mjs';
 import { createMemoryStore } from './store/memory.mjs';
@@ -34,6 +35,7 @@ export function createBreakdown({
   if (registerBuiltins) {
     registerColorCapabilities(registry);
     registerVideoCapabilities(registry);
+    registerTextCapabilities(registry);
     registerAudioCapabilities(registry);
   }
   for (const cap of capabilities) registry.register(cap);
@@ -225,6 +227,7 @@ export { createReferenceEvaluator, referenceEvaluator } from './evaluator/refere
 export { createFfmpegProviders, techFromFfprobe } from './providers/ffmpeg.mjs';
 export {
   createSyntheticFrameProvider,
+  createSyntheticOcrProvider,
   createSyntheticAudioProvider,
   syntheticSource,
   clickChannels,
