@@ -4,9 +4,16 @@ import { shotsCapability } from './shots.mjs';
 import { rhythmCapability } from './rhythm.mjs';
 import { transitionsCapability } from './transitions.mjs';
 import { cadenceCapability } from './cadence.mjs';
+import { motionCapability } from './motion.mjs';
 
 /** @type {import('../../registry.mjs').Capability[]} */
-export const videoCapabilities = [shotsCapability, rhythmCapability, transitionsCapability, cadenceCapability];
+export const videoCapabilities = [
+  shotsCapability,
+  rhythmCapability,
+  transitionsCapability,
+  cadenceCapability,
+  motionCapability,
+];
 
 /** Caps the default color card runs; it still reads `shots` from this group. */
 export const videoCardCaps = ['shots'];

@@ -16,6 +16,25 @@ import { resizeBox, sampleBilinear } from './gray.mjs';
 const at = (gray, w, h, x, y) => sampleBilinear(gray, w, h, x, y);
 
 /**
+ * Central-difference gradients, clamped at the border, computed once per level.
+ * @param {ArrayLike<number>} gray
+ * @param {number} w
+ * @param {number} h
+ */
+function gradients(gray, w, h) {
+  const ix = new Float32Array(w * h);
+  const iy = new Float32Array(w * h);
+  const sample = (x, y) => gray[Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      ix[y * w + x] = (sample(x + 1, y) - sample(x - 1, y)) / 2;
+      iy[y * w + x] = (sample(x, y + 1) - sample(x, y - 1)) / 2;
+    }
+  }
+  return { ix, iy };
+}
+
+/**
  * Shi–Tomasi corners with non-maximum suppression.
  * @param {ArrayLike<number>} gray
  * @param {number} w
@@ -25,6 +44,7 @@ const at = (gray, w, h, x, y) => sampleBilinear(gray, w, h, x, y);
  */
 export function cornerPoints(gray, w, h, { maxCorners = 200, quality = 0.01, minDistance = 6 } = {}) {
   if (w < 5 || h < 5) return [];
+  const { ix, iy } = gradients(gray, w, h);
   const eigen = new Float32Array(w * h);
   let maxEigen = 0;
   for (let y = 2; y < h - 2; y++) {
@@ -33,14 +53,13 @@ export function cornerPoints(gray, w, h, { maxCorners = 200, quality = 0.01, min
       let b = 0;
       let c = 0;
       for (let dy = -2; dy <= 2; dy++) {
+        const row = (y + dy) * w;
         for (let dx = -2; dx <= 2; dx++) {
-          const px = x + dx;
-          const py = y + dy;
-          const ix = (at(gray, w, h, px + 1, py) - at(gray, w, h, px - 1, py)) / 2;
-          const iy = (at(gray, w, h, px, py + 1) - at(gray, w, h, px, py - 1)) / 2;
-          a += ix * ix;
-          b += ix * iy;
-          c += iy * iy;
+          const gx = ix[row + x + dx];
+          const gy = iy[row + x + dx];
+          a += gx * gx;
+          b += gx * gy;
+          c += gy * gy;
         }
       }
       const half = (a + c) / 2;
@@ -137,6 +156,7 @@ export function trackLK(prev, next, w, h, points, { levels = 3, window = 7, iter
     prevPyr.push(half(prevPyr[l - 1].gray, prevPyr[l - 1].w, prevPyr[l - 1].h));
     nextPyr.push(half(nextPyr[l - 1].gray, nextPyr[l - 1].w, nextPyr[l - 1].h));
   }
+  const grads = prevPyr.map((level) => gradients(level.gray, level.w, level.h));
   const top = levels - 1;
   /** @type {Track[]} */
   const out = [];
@@ -148,6 +168,7 @@ export function trackLK(prev, next, w, h, points, { levels = 3, window = 7, iter
     for (let l = top; l >= 0; l--) {
       const p = prevPyr[l];
       const q = nextPyr[l];
+      const { ix, iy } = grads[l];
       // The point itself lives at `x`,`y` in the previous image; only `u`,`v`
       // carry the displacement, so the coarse estimate is upsampled separately.
       const x = point.x / 2 ** l;
@@ -163,18 +184,19 @@ export function trackLK(prev, next, w, h, points, { levels = 3, window = 7, iter
         let hx = 0;
         let hy = 0;
         for (let dy = -window; dy <= window; dy++) {
+          const row = (Math.round(y) + dy) * p.w;
           for (let dx = -window; dx <= window; dx++) {
-            const px = x + dx;
-            const py = y + dy;
+            const px = Math.round(x) + dx;
+            const py = Math.round(y) + dy;
             if (px < 2 || py < 2 || px >= p.w - 2 || py >= p.h - 2) continue;
-            const ix = (at(p.gray, p.w, p.h, px + 1, py) - at(p.gray, p.w, p.h, px - 1, py)) / 2;
-            const iy = (at(p.gray, p.w, p.h, px, py + 1) - at(p.gray, p.w, p.h, px, py - 1)) / 2;
+            const gx = ix[row + px];
+            const gy = iy[row + px];
             const error = at(p.gray, p.w, p.h, px, py) - at(q.gray, q.w, q.h, px + u, py + v);
-            a += ix * ix;
-            b += ix * iy;
-            c += iy * iy;
-            hx += error * ix;
-            hy += error * iy;
+            a += gx * gx;
+            b += gx * gy;
+            c += gy * gy;
+            hx += error * gx;
+            hy += error * gy;
           }
         }
         const delta = solve2(a, b, b, c, hx, hy);
