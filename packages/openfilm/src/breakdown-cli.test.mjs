@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { breakdownCommand, ENVELOPE_SCHEMA } from './breakdown-cli.mjs';
 import { HostError } from './breakdown-host.mjs';
 import { filmHtml } from './film-doc.mjs';
+import { sha256OfFile } from './derive.mjs';
 import { buildPlan, planMatches, projectTagCard, toolsForField } from '../vendor/breakdown/src/index.mjs';
 
 async function project(t, { tracks = [], files = [] } = {}) {
@@ -878,4 +879,262 @@ test('enrich insists on a file, a gap, a tool that can fill it and a known plan'
   const missing = await breakdownCommand(['enrich', 'run', 'ep_deadbeefdeadbeef', '--json'], { cwd: root, makeHost: host.makeHost });
   assert.equal(missing.code, 1);
   assert.equal(JSON.parse(missing.lines.join('\n')).error.code, 'unknown-plan');
+});
+
+const rangeAt = (t0, t1, cap, { confidence = 'exact', evidenceId = `${cap}-${t0}-${t1}`, m = {}, warnings } = {}) => ({
+  evidenceId,
+  cap,
+  target: { type: 'range', t0, t1 },
+  paramsHash: `${cap}-${t0}-${t1}`,
+  method: { id: cap, version: 1 },
+  confidence,
+  m,
+  ...(warnings ? { warnings } : {}),
+});
+
+test('probe --range runs a range capability at that span and reports its target and cache state', async (t) => {
+  const root = await project(t, { tracks: [{ clips: [{ src: 'assets/a.mp4' }] }], files: ['assets/a.mp4'] });
+  const host = cardHostOf([{ ...oneVideo[0], abs: join(root, 'assets/a.mp4') }], {
+    probe: (id) => ({
+      id,
+      records: [rangeAt(3.2, 6.8, id, { m: { frames: { t0: 96, t1: 204 } } })],
+      caps: [id],
+      costMs: 4,
+      cached: true,
+    }),
+  });
+
+  const result = await breakdownCommand(['probe', 'assets/a.mp4', '--cap', 'range.boundary', '--range', '3.2:6.8', '--json'], { cwd: root, makeHost: host.makeHost });
+  assert.equal(result.code, 0, (result.stderr ?? []).join('\n'));
+  const value = JSON.parse(result.lines.join('\n'));
+  assert.equal(value.command, 'probe');
+  assert.deepEqual(value.target, { type: 'range', t0: 3.2, t1: 6.8 });
+  assert.equal(value.cached, true, 'a stored range probe says so');
+  assert.deepEqual(host.probeCalls[0].range, { t0: 3.2, t1: 6.8 });
+  assert.equal(host.probeCalls[0].id, 'range.boundary');
+
+  const noCap = await breakdownCommand(['probe', 'assets/a.mp4', '--shots', '--range', '1:2'], { cwd: root, makeHost: host.makeHost });
+  assert.equal(noCap.code, 2);
+  assert.match((noCap.stderr ?? []).join('\n'), /--range needs --cap/);
+
+  const backwards = await breakdownCommand(['probe', 'assets/a.mp4', '--cap', 'range.boundary', '--range', '6.8:3.2'], { cwd: root, makeHost: host.makeHost });
+  assert.equal(backwards.code, 2);
+  assert.match((backwards.stderr ?? []).join('\n'), /starts after it ends/);
+
+  const same = await breakdownCommand(['probe', 'assets/a.mp4', '--cap', 'range.boundary', '--range', '3.2:3.2'], { cwd: root, makeHost: host.makeHost });
+  assert.equal(same.code, 2);
+  assert.match((same.stderr ?? []).join('\n'), /end after its start/);
+});
+
+test('propose writes a proposal and its evidence; confirm and reject move only its status', async (t) => {
+  const root = await project(t, { tracks: [{ clips: [{ src: 'assets/a.mp4' }] }], files: ['assets/a.mp4'] });
+  const host = cardHostOf([{ ...oneVideo[0], abs: join(root, 'assets/a.mp4') }]);
+
+  const proposed = await breakdownCommand([
+    'propose', 'assets/a.mp4', '--from', '3.2', '--to', '6.8', '--claim', 'usable',
+    '--because', 'product visible throughout', '--evidence', 'boundary-1', '--json',
+  ], { cwd: root, makeHost: host.makeHost });
+  assert.equal(proposed.code, 0, (proposed.stderr ?? []).join('\n'));
+  const value = JSON.parse(proposed.lines.join('\n'));
+  assert.equal(value.command, 'propose');
+  assert.match(value.proposal.id, /^prop_[0-9a-z]+$/);
+  assert.equal(value.proposal.status, 'proposed');
+  assert.equal(value.proposal.claim, 'usable');
+  assert.equal(value.proposal.confidence, 'estimated', 'a usable claim is estimated without exact sub-evidence');
+  assert.deepEqual(value.proposal.range, { t0: 3.2, t1: 6.8 });
+  assert.deepEqual(value.proposal.evidenceIds, ['boundary-1']);
+  assert.equal(value.proposal.createdBy, 'llm');
+  assert.equal(host.probeCalls.length, 0, 'a proposal is not a probe');
+
+  const id = value.proposal.id;
+  const sha = 'a'.repeat(64);
+  const book = JSON.parse(await readFile(join(root, '.film', 'proposals.json'), 'utf8'));
+  assert.equal(book.schema, 'range-proposal-index/0');
+  assert.equal(book.proposals[id].status, 'proposed');
+  assert.deepEqual(await readdir(join(root, '.film', 'analysis', sha, 'range.proposal')), [`${id}.v1.json`]);
+  const stored = JSON.parse(await readFile(join(root, '.film', 'analysis', sha, 'range.proposal', `${id}.v1.json`), 'utf8'));
+  assert.equal(stored.schema, 'evidence/0');
+  assert.equal(stored.records[0].cap, 'range.proposal');
+  assert.equal(stored.records[0].l.id, id);
+  assert.equal(stored.records[0].l.because, 'product visible throughout');
+
+  const confirmed = await breakdownCommand(['confirm', id, '--json'], { cwd: root });
+  assert.equal(confirmed.code, 0, (confirmed.stderr ?? []).join('\n'));
+  const done = JSON.parse(confirmed.lines.join('\n'));
+  assert.equal(done.command, 'confirm');
+  assert.equal(done.proposal.status, 'confirmed');
+  const after = JSON.parse(await readFile(join(root, '.film', 'proposals.json'), 'utf8'));
+  assert.equal(after.proposals[id].status, 'confirmed');
+  assert.equal(after.proposals[id].decidedBy, 'human');
+
+  const again = await breakdownCommand(['reject', id, '--json'], { cwd: root });
+  assert.equal(again.code, 1);
+  assert.equal(JSON.parse(again.lines.join('\n')).error.code, 'invalid-transition');
+
+  const missing = await breakdownCommand(['confirm', 'prop_nope', '--json'], { cwd: root });
+  assert.equal(missing.code, 1);
+  assert.equal(JSON.parse(missing.lines.join('\n')).error.code, 'not-found');
+
+  const plain = await breakdownCommand(['propose', 'assets/a.mp4'], { cwd: root, makeHost: host.makeHost });
+  assert.equal(plain.code, 2);
+  assert.match((plain.stderr ?? []).join('\n'), /--from/);
+});
+
+test('ranges reads stored evidence, groups by span, and filters by claim and use', async (t) => {
+  const root = await project(t, {
+    tracks: [{ clips: [{ src: 'assets/a.mp4', time: [3.2, 6.8] }] }],
+    files: ['assets/a.mp4'],
+  });
+  await cards(root, {
+    schema: 'cards-index/0',
+    version: 1,
+    media: { 'assets/a.mp4': { duration: 12.5, state: 'done', size: 10, mtime: 100, sha256: 'a'.repeat(64), note: 'keep' } },
+  });
+  const records = [
+    rangeAt(3.2, 6.8, 'range.boundary', { evidenceId: 'b-1', m: { frames: { t0: 96, t1: 204 } } }),
+    rangeAt(3.2, 6.8, 'range.loudness', { evidenceId: 'l-1', confidence: 'estimated', m: { integratedLufs: -18 }, warnings: ['loudness-approximated'] }),
+    rangeAt(8, 9, 'range.boundary', { evidenceId: 'b-2', m: { frames: { t0: 240, t1: 270 } } }),
+  ];
+  const host = cardHostOf([{ ...oneVideo[0], abs: join(root, 'assets/a.mp4') }], { records: () => records });
+
+  const propose = async (from, to, confirm) => {
+    const result = await breakdownCommand(['propose', 'assets/a.mp4', '--from', from, '--to', to, '--claim', 'usable', '--because', 'why', '--json'], { cwd: root, makeHost: host.makeHost });
+    assert.equal(result.code, 0, (result.stderr ?? []).join('\n'));
+    const id = JSON.parse(result.lines.join('\n')).proposal.id;
+    if (confirm) {
+      const done = await breakdownCommand(['confirm', id, '--json'], { cwd: root });
+      assert.equal(done.code, 0, (done.stderr ?? []).join('\n'));
+    }
+    return id;
+  };
+  const used = await propose('3.2', '6.8', true);
+  await propose('8', '9', false);
+
+  const warm = await breakdownCommand(['ranges', 'assets/a.mp4', '--json'], { cwd: root, makeHost: host.makeHost });
+  assert.equal(warm.code, 0, (warm.stderr ?? []).join('\n'));
+  const value = JSON.parse(warm.lines.join('\n'));
+  assert.equal(value.command, 'ranges');
+  assert.deepEqual(value.media, { path: 'assets/a.mp4', sha256: 'a'.repeat(64), duration: 12.5 });
+  assert.equal(value.ranges.length, 2);
+  assert.deepEqual(value.ranges[0], {
+    t0: 3.2,
+    t1: 6.8,
+    claim: 'usable',
+    status: 'confirmed',
+    confidence: 'estimated',
+    boundary: 'frame',
+    evidenceIds: ['b-1', 'l-1'],
+    warnings: ['loudness-approximated'],
+    used: 1,
+  });
+  assert.equal(value.ranges[1].t0, 8);
+  assert.equal(value.ranges[1].claim, null, 'a proposed claim is not shown until it is confirmed');
+  assert.equal(value.ranges[1].status, null);
+  assert.equal(value.ranges[1].used, 0);
+  assert.equal(value.proposals.length, 2);
+  assert.equal(value.proposals.find((entry) => entry.id === used).status, 'confirmed');
+  assert.deepEqual(value.warnings, []);
+  assert.equal(host.probeCalls.length, 0, 'ranges reads stored evidence and probes nothing');
+
+  const claimed = JSON.parse((await breakdownCommand(['ranges', 'assets/a.mp4', '--claimed', 'usable', '--json'], { cwd: root, makeHost: host.makeHost })).lines.join('\n'));
+  assert.deepEqual(claimed.ranges.map((row) => row.t0), [3.2]);
+
+  const onlyUsed = JSON.parse((await breakdownCommand(['ranges', 'assets/a.mp4', '--used', '--json'], { cwd: root, makeHost: host.makeHost })).lines.join('\n'));
+  assert.deepEqual(onlyUsed.ranges.map((row) => row.t0), [3.2]);
+
+  const withProposed = JSON.parse((await breakdownCommand(['ranges', 'assets/a.mp4', '--include-proposed', '--json'], { cwd: root, makeHost: host.makeHost })).lines.join('\n'));
+  assert.equal(withProposed.ranges[1].claim, 'usable');
+
+  const limited = JSON.parse((await breakdownCommand(['ranges', 'assets/a.mp4', '--limit', '1', '--json'], { cwd: root, makeHost: host.makeHost })).lines.join('\n'));
+  assert.equal(limited.ranges.length, 1);
+  assert.match(limited.next.join('\n'), /--limit 2/);
+
+  const human = await breakdownCommand(['ranges', 'assets/a.mp4'], { cwd: root, makeHost: host.makeHost });
+  assert.equal(human.code, 0);
+  assert.match(human.lines.join('\n'), /3\.200–6\.800 {2}usable {2}estimated {2}frame {2}used 1/);
+
+  const card = JSON.parse(await readFile(join(root, '.film', 'cards.json'), 'utf8')).media['assets/a.mp4'];
+  assert.deepEqual(card.ranges, { confirmed: 1, used: 1, proposed: 1, derived: 0 });
+  assert.equal(card.note, 'keep', 'the summary leaves fields it does not own alone');
+});
+
+test('derive writes a span once, links a confirmed proposal, and collects only what nothing refers to', async (t) => {
+  const root = await project(t, {
+    tracks: [{ clips: [{ src: 'assets/a.mp4', time: [3.2, 6.8] }] }],
+    files: ['assets/a.mp4'],
+  });
+  const sha = await sha256OfFile(join(root, 'assets/a.mp4'));
+  await cards(root, {
+    schema: 'cards-index/0',
+    version: 1,
+    media: { 'assets/a.mp4': { sha256: sha, duration: 12.5, state: 'done', note: 'keep' } },
+  });
+  const host = cardHostOf([{ ...oneVideo[0], abs: join(root, 'assets/a.mp4'), size: 0 }], { sha: () => sha });
+  const jobs = [];
+  const deriveRun = async (job) => {
+    jobs.push(job);
+    await writeFile(job.output, `derived-${jobs.length}`);
+  };
+
+  const proposal = await breakdownCommand(
+    ['propose', 'assets/a.mp4', '--from', '3.2', '--to', '6.8', '--claim', 'usable', '--because', 'why', '--json'],
+    { cwd: root, makeHost: host.makeHost },
+  );
+  assert.equal(proposal.code, 0, (proposal.stderr ?? []).join('\n'));
+  const proposalId = JSON.parse(proposal.lines.join('\n')).proposal.id;
+  assert.equal((await breakdownCommand(['confirm', proposalId, '--json'], { cwd: root })).code, 0);
+
+  const bare = await breakdownCommand(
+    ['derive', 'assets/a.mp4', '--from', '3.2', '--to', '6.8', '--recipe', 'trim', '--json'],
+    { cwd: root, makeHost: host.makeHost, deriveRun },
+  );
+  assert.equal(bare.code, 2);
+  assert.equal(JSON.parse(bare.lines.join('\n')).error.code, 'needs-confirmation');
+  assert.equal(jobs.length, 0);
+
+  const made = await breakdownCommand(
+    ['derive', 'assets/a.mp4', '--from', '3.2', '--to', '6.8', '--recipe', 'trim', '--confirm', '--proposal', proposalId, '--json'],
+    { cwd: root, makeHost: host.makeHost, deriveRun },
+  );
+  assert.equal(made.code, 0, made.lines.join('\n'));
+  const value = JSON.parse(made.lines.join('\n'));
+  assert.equal(value.command, 'derive');
+  assert.equal(value.cached, false);
+  assert.equal(value.asset.generation, 0);
+  assert.deepEqual(value.range, { t0: 3.2, t1: 6.8 });
+  assert.equal(value.derived.length, 1);
+  assert.equal((await readFile(join(root, value.asset.path), 'utf8')), 'derived-1');
+
+  const book = JSON.parse(await readFile(join(root, '.film', 'proposals.json'), 'utf8'));
+  assert.equal(book.proposals[proposalId].status, 'materialized');
+  assert.deepEqual(book.proposals[proposalId].derivedIds, [value.asset.id]);
+
+  const card = JSON.parse(await readFile(join(root, '.film', 'cards.json'), 'utf8')).media['assets/a.mp4'];
+  assert.equal(card.ranges.derived, 1);
+  assert.equal(card.note, 'keep');
+
+  const again = await breakdownCommand(
+    ['derive', 'assets/a.mp4', '--from', '3.2', '--to', '6.8', '--recipe', 'trim', '--confirm', '--json'],
+    { cwd: root, makeHost: host.makeHost, deriveRun },
+  );
+  assert.equal(again.code, 0);
+  assert.equal(JSON.parse(again.lines.join('\n')).cached, true);
+  assert.equal(jobs.length, 1, 'the same derivation runs ffmpeg once');
+
+  const listed = JSON.parse((await breakdownCommand(['derive', '--list', '--json'], { cwd: root })).lines.join('\n'));
+  assert.deepEqual(listed.derived.map((asset) => asset.id), [value.asset.id]);
+  const shown = JSON.parse((await breakdownCommand(['derive', '--show', value.asset.id, '--json'], { cwd: root })).lines.join('\n'));
+  assert.equal(shown.asset.path, value.asset.path);
+
+  const gc = JSON.parse((await breakdownCommand(['derive', '--gc', '--dry-run', '--json'], { cwd: root })).lines.join('\n'));
+  assert.deepEqual(gc.derived.collect, [], 'the film and the proposal still refer to it');
+  assert.deepEqual(gc.derived.keep, [value.asset.id]);
+
+  const kept = await breakdownCommand(['derive', '--rm', value.asset.id, '--json'], { cwd: root });
+  assert.equal(kept.code, 1);
+  assert.equal(JSON.parse(kept.lines.join('\n')).error.code, 'in-use');
+
+  const ranges = JSON.parse((await breakdownCommand(['ranges', 'assets/a.mp4', '--json'], { cwd: root, makeHost: host.makeHost })).lines.join('\n'));
+  assert.deepEqual(ranges.derived.map((asset) => asset.id), [value.asset.id]);
+  assert.equal(ranges.proposals.find((entry) => entry.id === proposalId).status, 'materialized');
 });

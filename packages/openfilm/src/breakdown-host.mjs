@@ -402,14 +402,28 @@ export async function createBreakdownHost({
 
     /**
      * Run one capability afresh and store its records. A missing model or provider is an answer, not an error: the
-     * record says `unsupported` so a reader never turns "not measured" into 0%.
+     * record says `unsupported` so a reader never turns "not measured" into 0%. Range capabilities require an
+     * explicit `[t0, t1)`; a stored range probe is a pure function and may come back `cached: true`.
      * @param {string} id
-     * @param {{ source: any, level?: 'S' | 'M' | 'L' | 'XL', wallMs?: number }} [options]
+     * @param {{ source: any, range?: { t0: number, t1: number }, level?: 'S' | 'M' | 'L' | 'XL', wallMs?: number }} [options]
      */
-    async probe(id, { source, level = 'M', wallMs = 120_000 } = {}) {
+    async probe(id, { source, range, level = 'M', wallMs = 120_000 } = {}) {
       engine.registry.get(id); // an unknown id fails here, before any work
+      /** @type {import('../../breakdown/src/schema/evidence.mjs').EvidenceRecord['target'] | undefined} */
+      let target;
+      if (range) {
+        let normalized;
+        try {
+          normalized = lib.normalizeRange({ t0: range.t0, t1: range.t1, duration: source?.duration, fps: source?.tech?.fps });
+        } catch (error) {
+          throw new HostError('invalid-range', error instanceof Error ? error.message : String(error));
+        }
+        target = { type: 'range', t0: normalized.t0, t1: normalized.t1 };
+      } else if (String(id).startsWith('range.')) {
+        throw new HostError('invalid-range', `${id} needs an explicit range (--range t0:t1)`);
+      }
       try {
-        return await engine.probe(id, { source, budget: lib.createBudget({ level, wallMs }) });
+        return await engine.probe(id, { source, target, budget: lib.createBudget({ level, wallMs }) });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         if (/budget/i.test(message)) throw new HostError('budget-exceeded', message);

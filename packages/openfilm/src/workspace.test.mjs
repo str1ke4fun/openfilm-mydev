@@ -8,6 +8,7 @@ import { filmHtml } from './film-doc.mjs';
 import {
   openWorkspace,
   projectReport,
+  projectUsage,
   readWorkspace,
   WORKSPACE_SCHEMA,
   WORKSPACE_VERSION,
@@ -153,6 +154,34 @@ test('the report counts what status counts, from the same index and film', async
   assert.equal(report.index.state, 'paused');
   assert.equal(report.used.clips, 2);
   assert.deepEqual(report.warnings, []);
+});
+
+test('usage counts a clip at its #t= range, and a whole clip at the file length', async (t) => {
+  const root = await openedProject(t);
+  await writeFile(join(root, 'film.html'), filmHtml({
+    stage: { w: 320, h: 180 },
+    tracks: [{
+      clips: [
+        { src: 'assets/a.mp4', time: [3.2, 6.8] },
+        { src: 'assets/a.mp4' },
+        { src: 'assets/c.mp4' },
+      ],
+    }],
+  }));
+  await writeFile(join(root, '.film', 'cards.json'), JSON.stringify({
+    schema: 'cards-index/0',
+    version: 1,
+    media: { 'assets/a.mp4': { duration: 12.5, state: 'done' } },
+  }));
+
+  const usage = projectUsage(root);
+  assert.deepEqual(usage.clips.map((clip) => clip.t0 ?? null), [3.2, 0, 0]);
+  assert.deepEqual(usage.clips.map((clip) => clip.t1 ?? null), [6.8, 12.5, null]);
+  assert.equal(usage.byRange.get('assets/a.mp4#3200-6800'), 1);
+  assert.equal(usage.byRange.get('assets/a.mp4#0-12500'), 1);
+  assert.equal(usage.byRange.get('assets/c.mp4#full'), 1, 'a length the cards do not know is full');
+  assert.equal(usage.byPath.get('assets/a.mp4'), 2, 'byPath counts the file, wherever the parts were cut');
+  assert.equal(usage.byRange.get('assets/c.mp4#0-full'), undefined);
 });
 
 test('a running analysis does not hold the workspace open', async (t) => {
