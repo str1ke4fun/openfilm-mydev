@@ -12,7 +12,10 @@ export function onsetTimes(samples, sr, { frameSize = 1024, hop = 256 } = {}) {
   const { mag, hop: step } = stft(samples, { frameSize, hop });
   const env = spectralFlux(mag);
   const peaks = pickPeaks(env);
-  const times = peaks.map((i) => round3((i * step) / sr));
+  // A flux peak marks the frame whose window the transient entered; the
+  // transient itself sits near that window's centre. Reporting the window
+  // start biased every onset earlier by up to one frame (~128 ms at 8 kHz).
+  const times = peaks.map((i) => round3((i * step + frameSize / 2) / sr));
   const duration = samples.length / sr;
   return {
     times,
@@ -29,10 +32,20 @@ export const onsetCapability = {
   outputs: ['onsets'],
   cost: /** @type {const} */ ('S'),
   confidenceCap: /** @type {const} */ ('exact'),
-  failureModes: ['smeared-transients'],
+  failureModes: ['no-audio-provider', 'smeared-transients'],
   deps: [],
   /** @param {import('../../providers/types.mjs').CapabilityContext} ctx */
   async run(ctx) {
+    if (!ctx.providers.audio?.pcm) {
+      return [
+        makeRecord(ctx, {
+          cap: onsetCapability,
+          confidence: 'unsupported',
+          m: { times: [], count: 0, densityPerMin: 0 },
+          warnings: ['no-audio-provider'],
+        }),
+      ];
+    }
     const { mono, sr } = await audioOf(ctx);
     const m = onsetTimes(mono, sr, {
       frameSize: Number(ctx.params.frameSize ?? 1024),
