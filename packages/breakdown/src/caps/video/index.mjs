@@ -8,6 +8,7 @@ import { motionCapability } from './motion.mjs';
 import { kenburnsCapability } from './kenburns.mjs';
 import { compositionCapability } from './composition.mjs';
 import { overlaysCapability } from './overlays.mjs';
+import { embeddedAssetsCapability } from './embedded-assets.mjs';
 
 /** @type {import('../../registry.mjs').Capability[]} */
 export const videoCapabilities = [
@@ -19,6 +20,7 @@ export const videoCapabilities = [
   kenburnsCapability,
   compositionCapability,
   overlaysCapability,
+  embeddedAssetsCapability,
 ];
 
 /** Caps the default color card runs; it still reads `shots` from this group. */
