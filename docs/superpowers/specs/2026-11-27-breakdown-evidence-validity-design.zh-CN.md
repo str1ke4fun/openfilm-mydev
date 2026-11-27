@@ -4,7 +4,7 @@ title: 拆解证据的有效性、弃权与消费门控
 type: spec
 status: 草案
 date: 2026-11-27
-related: [SPEC-013, SPEC-016, RES-019, RES-018, R-511, R-513, R-517]
+related: [SPEC-013, SPEC-016, SPEC-018, RES-019, RES-018, R-511, R-513, R-517, R-518]
 ---
 
 # 拆解证据的有效性、弃权与消费门控
@@ -223,6 +223,7 @@ H = { letterbox, overlay_candidate, embedded_asset, scene_texture }
 - `openfilm breakdown card` 增加“已知 / 未知 / 未测”三态展示，缺测不补零；
 - Agent 技能按 4.2 消费矩阵取数：破坏性操作前检查状态与告警；
 - 素材评估卡 v0 只声明已验证维度：镜表、有效帧率、运动原始量、拍点；构图/干净度显示为“未验证”，直到 provider 到位。
+- 完整卡的投影结构、缺口表达与按成本增强的协议见 [SPEC-018](2026-11-27-complete-card-enrichment-design.zh-CN.md)；本文件提供其字段状态与消费门控的语义。
 
 ### 6.3 素材“可用性”而不是“标签”
 
