@@ -11,6 +11,7 @@ import { vadCapability } from './vad.mjs';
 import { overlapCapability } from './overlap.mjs';
 import { energyCurveCapability } from './energy-curve.mjs';
 import { beatGridCapability } from './beat-grid.mjs';
+import { sectionsCapability } from './sections.mjs';
 
 /** @type {import('../../registry.mjs').Capability[]} */
 export const audioCapabilities = [
@@ -26,6 +27,7 @@ export const audioCapabilities = [
   overlapCapability,
   energyCurveCapability,
   beatGridCapability,
+  sectionsCapability,
 ];
 
 /** Caps that belong to the cheap material card. */
