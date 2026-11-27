@@ -81,6 +81,9 @@ function fitShot(shot) {
   const zoom = fitLine(xs, scales);
   const panX = fitLine(xs, xsPos);
   const panY = fitLine(xs, ysPos);
+  // Distance from the start is linear for a pan in any direction; fitting each
+  // axis separately would call a horizontal pan "non-linear" on the still axis.
+  const panPath = fitLine(xs, xsPos.map((x, i) => Math.hypot(x, ysPos[i])));
   const panPxPerSec = Math.hypot(panX.slope, panY.slope);
   let panError = 0;
   for (let i = 0; i < pairs.length; i++) {
@@ -97,7 +100,7 @@ function fitShot(shot) {
   const staticShot =
     Math.abs(zoom.slope) < MIN_ZOOM && panPxPerSec < MIN_PAN && Math.abs(rotationDegPerSec) < MIN_ROTATION;
   // A pan fit through positions that barely move is noise, not a bad line.
-  const r2 = Math.min(zoom.r2, panPxPerSec >= MIN_PAN ? Math.min(panX.r2, panY.r2) : 1);
+  const r2 = Math.min(zoom.r2, panPxPerSec >= MIN_PAN ? panPath.r2 : 1);
   return {
     pairs,
     zoomPerSec: zoom.slope,

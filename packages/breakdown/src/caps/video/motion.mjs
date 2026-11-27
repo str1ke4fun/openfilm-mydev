@@ -130,12 +130,14 @@ function movementOf(measured) {
  * @param {{ index:number, start:number, end:number, duration:number }} shot
  */
 async function framesForShot(ctx, shot) {
-  const fps = Math.min(SAMPLE_FPS, Math.max(0.5, SAMPLE_MAX / Math.max(0.5, shot.duration)));
+  const sampleFps = Math.max(0.5, Number(ctx.params.sampleFps) || SAMPLE_FPS);
+  const sampleMax = Math.max(2, Math.floor(Number(ctx.params.sampleMax) || SAMPLE_MAX));
+  const fps = Math.min(sampleFps, Math.max(0.5, sampleMax / Math.max(0.5, shot.duration)));
   return ctx.sampleFrames({
     start: shot.start,
     end: shot.end,
     fps,
-    max: SAMPLE_MAX,
+    max: sampleMax,
     width: ANALYSIS_WIDTH,
   });
 }
