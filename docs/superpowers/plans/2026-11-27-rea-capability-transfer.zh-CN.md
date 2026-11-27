@@ -470,6 +470,8 @@ related: [RES-017, RES-018, SPEC-010, SPEC-013, SPEC-016, R-511, R-512, R-513]
 
 **M4 退出**：拍点 F1 ≥ 随机基线 + 0.15 且 `p<0.05`；否则不暴露拍点结论，只保留 `onset/tempo`。段落按实测决定是否默认开启。
 
+**实测（2026-11-27）**：`node bench/beats.mjs` 合成 click 90/120/140 BPM → F1 0.774/0.970/0.811，随机基线 0.337/0.364/0.392，均 `p=0.005`；BPM 误差 0.71/0.97/1.11；白噪声 `p=0.93` → `hypothesis`；静音 → `no-pulse`。段落 3 s/6 s 边界 F1 1.0，稳态噪声 → `no-structure`。17 段真实语料没有人工拍点真值，`bench/beats-corpus.json` 只报 BPM 差值与缺失跳过，不报 F1；媒体不进仓库。结论：`beatGrid` 可以暴露，但上限保持 `estimated`；`sections` 不进 cheap card，按需运行。
+
 ### M5 宿主接入与文档（P1）
 
 #### T5.1 注册与 kind

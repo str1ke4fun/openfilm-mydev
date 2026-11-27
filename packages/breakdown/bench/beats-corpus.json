@@ -1,0 +1,23 @@
+{
+  "schema": "beats-corpus/0",
+  "note": "The 17 clips of RES-003. Media is not committed: place the files under bench/media/ (or change path). referenceBpm is the librosa 22.05 kHz / hop 256 reading from RES-003 §5.1; it is a same-tool reference, not beat truth, so the bench reports BPM delta and never F1 unless a clip carries truth.beats.",
+  "clips": [
+    { "name": "zero_music", "path": "media/zero_music.mp4", "duration": 310.2, "referenceBpm": 123.05, "kind": "music" },
+    { "name": "daredevil_music", "path": "media/daredevil_music.mp4", "duration": 321.9, "referenceBpm": 123.05, "kind": "music" },
+    { "name": "awakening_music", "path": "media/awakening_music.mp4", "duration": 240.5, "referenceBpm": 114.84, "kind": "music" },
+    { "name": "dual_wielder_music", "path": "media/dual_wielder_music.mp4", "duration": 213.6, "referenceBpm": 114.84, "kind": "music" },
+    { "name": "project_wingman", "path": "media/project_wingman.mp4", "duration": 109.4, "referenceBpm": 123.05, "kind": "edit" },
+    { "name": "wingman_openmotion", "path": "media/wingman_openmotion.mp4", "duration": 109.4, "referenceBpm": 123.05, "kind": "edit" },
+    { "name": "film_zero", "path": "media/film_zero.mp4", "duration": 92.7, "referenceBpm": 99.38, "kind": "edit" },
+    { "name": "film_charge", "path": "media/film_charge.mp4", "duration": 78.6, "referenceBpm": 147.66, "kind": "edit" },
+    { "name": "bts", "path": "media/bts.mp4", "duration": 96.7, "referenceBpm": 129.2, "kind": "bts" },
+    { "name": "meme", "path": "media/meme.mp4", "duration": 53.8, "referenceBpm": 117.45, "kind": "meme" },
+    { "name": "douyin_2077", "path": "media/douyin_2077.mp4", "duration": 18.2, "referenceBpm": 126.05, "kind": "vertical" },
+    { "name": "silent_named", "path": "media/silent_named.mp4", "duration": 310.2, "kind": "speech" },
+    { "name": "digital_silence", "path": "media/digital_silence.mp4", "duration": 150.5, "kind": "silence" },
+    { "name": "quiet_screen", "path": "media/quiet_screen.mp4", "duration": 163.8, "kind": "screen" },
+    { "name": "quiet_game", "path": "media/quiet_game.mp4", "duration": 90.0, "kind": "screen" },
+    { "name": "english_731", "path": "media/english_731.mp4", "duration": 731.1, "kind": "speech" },
+    { "name": "short_clip", "path": "media/short_clip.mp4", "duration": 9.9, "kind": "short" }
+  ]
+}
