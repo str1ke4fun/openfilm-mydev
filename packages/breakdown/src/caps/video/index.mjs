@@ -6,6 +6,7 @@ import { transitionsCapability } from './transitions.mjs';
 import { cadenceCapability } from './cadence.mjs';
 import { motionCapability } from './motion.mjs';
 import { kenburnsCapability } from './kenburns.mjs';
+import { compositionCapability } from './composition.mjs';
 
 /** @type {import('../../registry.mjs').Capability[]} */
 export const videoCapabilities = [
@@ -15,6 +16,7 @@ export const videoCapabilities = [
   cadenceCapability,
   motionCapability,
   kenburnsCapability,
+  compositionCapability,
 ];
 
 /** Caps the default color card runs; it still reads `shots` from this group. */

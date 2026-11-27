@@ -21,7 +21,10 @@
  *     start?: number, end?: number, stride?: number, max?: number,
  *     width?: number, height?: number, fps?: number
  *   }): AsyncIterable<Frame>,
- *   scenes?(src: import('../schema/source.mjs').SourceRef, opts?: { threshold?: number }): Promise<number[]>
+ *   scenes?(src: import('../schema/source.mjs').SourceRef, opts?: { threshold?: number }): Promise<number[]>,
+ *   faces?(src: import('../schema/source.mjs').SourceRef, opts?: {
+ *     start?: number, end?: number, max?: number
+ *   }): Promise<{ t?: number, box: [number, number, number, number] }[]>
  * }} FrameProvider
  */
 
