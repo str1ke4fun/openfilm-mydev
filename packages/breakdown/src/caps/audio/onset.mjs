@@ -38,6 +38,7 @@ export const onsetCapability = {
       frameSize: Number(ctx.params.frameSize ?? 1024),
       hop: Number(ctx.params.hop ?? 256),
     });
+    ctx.derived.set('audio.onsets', m);
     return [makeRecord(ctx, { cap: onsetCapability, confidence: 'exact', m })];
   },
 };

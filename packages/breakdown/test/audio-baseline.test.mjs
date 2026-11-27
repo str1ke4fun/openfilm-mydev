@@ -13,6 +13,7 @@ import {
   silenceChannels,
 } from '../src/index.mjs';
 import { estimateTempo } from '../src/caps/audio/tempo.mjs';
+import { executeCaps } from '../src/execute.mjs';
 
 const SR = 8000;
 
@@ -188,4 +189,26 @@ test('vad without a model is unsupported, not a failure, and overlap degrades ho
   assert.equal(overlap.confidence, 'unverified');
   assert.deepEqual(overlap.m.overlaps, []);
   assert.ok(overlap.warnings.includes('no-vad'));
+});
+
+test('tempo and onset publish their measurements to derived for later caps', async () => {
+  const seconds = 8;
+  const [clicks] = clickChannels({ seconds, sr: SR, bpm: 120 });
+  const provider = createSyntheticAudioProvider({ sr: SR, seconds, build: () => [clicks] });
+  const b = createBreakdown({ providers: { audio: provider } });
+  const { state } = await executeCaps({
+    registry: b.registry,
+    ids: ['tempo', 'onset'],
+    source: syntheticSource({ id: 'audio-derived', duration: seconds }),
+    target: { type: 'clip' },
+    providers: b.providers,
+    evaluator: b.evaluator,
+    store: b.store,
+  });
+  const tempo = /** @type {any} */ (state.derived.get('audio.tempo'));
+  const onsets = /** @type {any} */ (state.derived.get('audio.onsets'));
+  assert.ok(tempo, 'audio.tempo');
+  assert.ok(Math.abs(tempo.bpm - 120) < 2, `bpm ${tempo.bpm}`);
+  assert.ok(onsets, 'audio.onsets');
+  assert.ok(onsets.times.length >= 15, `onsets ${onsets.times.length}`);
 });

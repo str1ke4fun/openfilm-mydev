@@ -84,6 +84,8 @@ export const tempoCapability = {
     const { mag, hop } = stft(mono, { frameSize: Number(ctx.params.frameSize ?? 1024), hop: Number(ctx.params.hop ?? 128) });
     const env = spectralFlux(mag);
     const m = estimateTempo(env, { sr, hop, minBpm: Number(ctx.params.minBpm ?? 40), maxBpm: Number(ctx.params.maxBpm ?? 220) });
+    // Same-pass consumers (beatGrid) read this; records stay unchanged.
+    ctx.derived.set('audio.tempo', m);
     return [
       makeRecord(ctx, {
         cap: tempoCapability,
