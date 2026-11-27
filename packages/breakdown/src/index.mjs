@@ -132,6 +132,9 @@ export function createBreakdown({
 
       const fingerprint = inputFingerprint({ target: t, tech: parsed.tech, duration: parsed.duration });
       for (const result of results) {
+        // `unsupported` answers "not measured"; it is not evidence, so a probe
+        // returns it without overwriting what the store holds.
+        if (result.records.length && result.records.every((record) => record.confidence === 'unsupported')) continue;
         const key = cacheKey({
           source: parsed.sha256,
           cap: result.cap.id,

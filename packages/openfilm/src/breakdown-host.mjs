@@ -368,30 +368,13 @@ export async function createBreakdownHost({
     },
 
     /**
-     * Run one capability afresh and store its records. A missing VAD model is an answer, not an error: the record
-     * says `unsupported` so a reader never turns "not measured" into 0%.
+     * Run one capability afresh and store its records. A missing model or provider is an answer, not an error: the
+     * record says `unsupported` so a reader never turns "not measured" into 0%.
      * @param {string} id
      * @param {{ source: any, level?: 'S' | 'M' | 'L' | 'XL', wallMs?: number }} [options]
      */
     async probe(id, { source, level = 'M', wallMs = 120_000 } = {}) {
-      const cap = engine.registry.get(id);
-      if (id === 'vad' && !all.audio?.vad) {
-        return {
-          id,
-          caps: [id],
-          costMs: 0,
-          records: [{
-            evidenceId: `vad-${String(source?.sha256 ?? '').slice(0, 12)}-unsupported`,
-            cap: 'vad',
-            target: { type: 'file' },
-            paramsHash: 'none',
-            method: { id, version: cap.version },
-            confidence: 'unsupported',
-            m: {},
-            warnings: ['vad-model-missing'],
-          }],
-        };
-      }
+      engine.registry.get(id); // an unknown id fails here, before any work
       try {
         return await engine.probe(id, { source, budget: lib.createBudget({ level, wallMs }) });
       } catch (error) {

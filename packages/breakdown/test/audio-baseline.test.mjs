@@ -212,3 +212,10 @@ test('tempo and onset publish their measurements to derived for later caps', asy
   assert.ok(onsets, 'audio.onsets');
   assert.ok(onsets.times.length >= 15, `onsets ${onsets.times.length}`);
 });
+
+test('an unsupported probe is answered but not stored as evidence', async () => {
+  const b = createBreakdown({ providers: {} });
+  const result = await b.probe('sections', { source: syntheticSource({ id: 'audio-probe-none', duration: 10 }) });
+  assert.equal(result.records[0].confidence, 'unsupported');
+  assert.deepEqual(await b.store.list(), []);
+});
