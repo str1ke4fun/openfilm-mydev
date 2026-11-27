@@ -2,6 +2,7 @@
 // store; capabilities stay host-independent and replaceable through providers.
 import { Registry } from './registry.mjs';
 import { registerColorCapabilities } from './caps/color/index.mjs';
+import { registerVideoCapabilities } from './caps/video/index.mjs';
 import { registerAudioCapabilities } from './caps/audio/index.mjs';
 import { referenceEvaluator } from './evaluator/reference.mjs';
 import { createMemoryStore } from './store/memory.mjs';
@@ -32,6 +33,7 @@ export function createBreakdown({
   const registry = new Registry();
   if (registerBuiltins) {
     registerColorCapabilities(registry);
+    registerVideoCapabilities(registry);
     registerAudioCapabilities(registry);
   }
   for (const cap of capabilities) registry.register(cap);

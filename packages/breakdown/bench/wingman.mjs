@@ -31,6 +31,7 @@ import { materialize, runCapabilities } from '../src/materialize.mjs';
 import { executeCaps } from '../src/execute.mjs';
 import { collectFrames } from '../src/frames.mjs';
 import { colorCapabilities } from '../src/caps/color/index.mjs';
+import { videoCapabilities } from '../src/caps/video/index.mjs';
 import { audioCapabilities } from '../src/caps/audio/index.mjs';
 import { buildAnchor, fitTree, evaluateFrames } from '../src/caps/color/common.mjs';
 import { crossTransfer } from '../src/caps/color/evaluate.mjs';
@@ -236,7 +237,7 @@ async function main() {
   if (!flag('keep')) await fs.rm(analysisDir, { recursive: true, force: true });
   const store = createDirectoryStore({ dir: analysisDir });
   const registry = new Registry();
-  const times = registerTimed(registry, [...colorCapabilities, ...audioCapabilities]);
+  const times = registerTimed(registry, [...colorCapabilities, ...videoCapabilities, ...audioCapabilities]);
   /** @type {import('../src/materialize.mjs').Engine} */
   const engine = {
     registry,

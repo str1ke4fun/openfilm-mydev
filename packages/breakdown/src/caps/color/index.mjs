@@ -8,7 +8,6 @@ import { annotateCapability } from './annotate.mjs';
 import { bakeLutCapability } from './bake-lut.mjs';
 import { coverageCapability } from './coverage.mjs';
 import { stabilityCapability } from './stability.mjs';
-import { shotsCapability } from './shots.mjs';
 
 /** @type {import('../../registry.mjs').Capability[]} */
 export const colorCapabilities = [
@@ -21,7 +20,6 @@ export const colorCapabilities = [
   bakeLutCapability,
   coverageCapability,
   stabilityCapability,
-  shotsCapability,
 ];
 
 /**
