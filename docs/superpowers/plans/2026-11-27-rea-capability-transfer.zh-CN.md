@@ -528,6 +528,16 @@ related: [RES-017, RES-018, SPEC-010, SPEC-013, SPEC-016, R-511, R-512, R-513]
 
 **M5 退出**：`pnpm --filter @openfilm/breakdown test`、`pnpm --filter @openfilm/breakdown typecheck`、`pnpm --filter openfilm test`、`pnpm check:docs` 全绿；Agent 能通过 `breakdown probe --json` 在不读原始帧的情况下回答“哪几镜在推、哪几镜有字幕”。
 
+**验证记录（2026-11-27，R-511）**
+
+- `pnpm --filter @openfilm/breakdown test`：132 通过；`pnpm --filter @openfilm/breakdown typecheck`、`pnpm typecheck`：通过。
+- 宿主与 CLI：`node --test src/breakdown-cli.test.mjs src/breakdown-host.test.mjs` 35 通过；`--cap` 任意 id、未知 id 失败、`--cap` 与旧开关互斥、`unsupported` 探针不落库均有断言。
+- `pnpm check:docs`：通过（35 篇文档、277 条链接）。
+- `pnpm --filter openfilm test`：**未全绿**，7 项失败，均不在本分支改动的文件内：
+  - `studio/server/stage.test.mjs` 4 项（文字盒宽度、层的半像素位置）与 `studio/server/clip-export-regressions.test.mjs` 1 项（字幕保留所选位置）在基线 `3b2d3a2`（`dev` 工作树，本分支的 merge-base）上逐项复跑同样失败，是本机字体度量差异，不是本分支引入；
+  - `src/video-effects.test.mjs`、`studio/project-title.test.mjs` 各 1 项单独复跑通过，是全量长跑下的偶发时序。
+- `node scripts/audit-public.mjs --no-secrets`：仅 8 条既有本机私有路径发现，与基线一致（本机未装 gitleaks）。
+
 ## 4. 测试矩阵
 
 | 能力 | 正常路径 | 边界 | 缺失 provider | 置信上限 | 关键断言 |
