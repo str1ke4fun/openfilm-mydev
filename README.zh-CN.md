@@ -43,6 +43,9 @@
   <a href="https://www.xiaohongshu.com/user/profile/695bfa62000000003700029d"><img alt="小红书" src="docs/buttons/xiaohongshu.zh-CN.svg" /></a>
 </p>
 
+> **本仓库（fork）**：`main` 是集成快照，最新进度都在这里（`dev` 指向同一提交）。
+> 想在本地按分支启动，见 [tools/launcher/README.zh-CN.md](tools/launcher/README.zh-CN.md)。
+
 [![OpenFilm：智能体做片子，你在旁边看着，再亲手修改](docs/openfilm.webp)](https://openfilm.dev)
 
 ---

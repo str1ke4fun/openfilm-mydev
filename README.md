@@ -40,6 +40,9 @@
   <a href="https://www.youtube.com/@riverisbuilding"><img alt="Watch on YouTube" src="docs/buttons/youtube.svg" /></a>
 </p>
 
+> **This fork:** `main` is the integration snapshot with the latest work; `dev` points at the same commit.
+> To run any local branch with the branch launcher, see [tools/launcher/README.md](tools/launcher/README.md).
+
 [![OpenFilm: an agent makes a film while you watch, then you change it by hand](docs/openfilm.webp)](https://openfilm.dev)
 
 ---
