@@ -61,7 +61,7 @@ Ti i agent radite na istom filmu, zajedno i uživo. Šta god agent promijeni, vi
 **Tvoj vlastiti agent za kodiranje.** Dodaj vještinu (potrebni su Node 22.2+ i ffmpeg), a onda zatraži film:
 
 ```bash
-npx skills add openfilm/openfilm
+npx skills add str1ke4fun/openfilm-mydev
 ```
 
 > Napravi 20-sekundni video za lansiranje mog CLI alata, s muzikom.
@@ -118,7 +118,7 @@ window.film = {
 
 ### Doprinos
 
-Da pokreneš OpenFilm iz izvornog koda ili pošalješ pull request, pročitaj [CONTRIBUTING.md](CONTRIBUTING.md). Greške prijavi u [Issues](https://github.com/openfilm/openfilm/issues) uz izvještaj iz Settings → Developer → Copy report, a sigurnosne probleme onako kako opisuje [SECURITY.md](SECURITY.md).
+Da pokreneš OpenFilm iz izvornog koda ili pošalješ pull request, pročitaj [CONTRIBUTING.md](CONTRIBUTING.md). Greške prijavi u [Issues](https://github.com/str1ke4fun/openfilm-mydev/issues) uz izvještaj iz Settings → Developer → Copy report, a sigurnosne probleme onako kako opisuje [SECURITY.md](SECURITY.md).
 
 ### Star History
 

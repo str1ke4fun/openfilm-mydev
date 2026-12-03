@@ -61,7 +61,7 @@ OpenFilm যেকোনো কোডিং এজেন্টকে ভিড�
 **আপনার নিজের কোডিং এজেন্ট।** স্কিলটি যোগ করুন (Node 22.2+ আর ffmpeg লাগবে), তারপর একটি ভিডিও চেয়ে নিন:
 
 ```bash
-npx skills add openfilm/openfilm
+npx skills add str1ke4fun/openfilm-mydev
 ```
 
 > আমার CLI-এর জন্য মিউজিকসহ 20 সেকেন্ডের একটি লঞ্চ ভিডিও বানাও।
@@ -118,7 +118,7 @@ window.film = {
 
 ### অবদান রাখুন
 
-সোর্স থেকে OpenFilm চালাতে বা পুল রিকোয়েস্ট পাঠাতে [CONTRIBUTING.md](CONTRIBUTING.md) পড়ুন। বাগ রিপোর্ট করুন [Issues](https://github.com/openfilm/openfilm/issues)-এ, সঙ্গে দিন Settings → Developer → Copy report থেকে পাওয়া রিপোর্ট; আর নিরাপত্তা-সংক্রান্ত সমস্যা জানান [SECURITY.md](SECURITY.md)-এ যেভাবে বলা আছে।
+সোর্স থেকে OpenFilm চালাতে বা পুল রিকোয়েস্ট পাঠাতে [CONTRIBUTING.md](CONTRIBUTING.md) পড়ুন। বাগ রিপোর্ট করুন [Issues](https://github.com/str1ke4fun/openfilm-mydev/issues)-এ, সঙ্গে দিন Settings → Developer → Copy report থেকে পাওয়া রিপোর্ট; আর নিরাপত্তা-সংক্রান্ত সমস্যা জানান [SECURITY.md](SECURITY.md)-এ যেভাবে বলা আছে।
 
 ### Star History
 

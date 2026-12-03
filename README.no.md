@@ -61,7 +61,7 @@ Du og agenten jobber med den samme filmen, sammen og i sanntid. Alt agenten endr
 **Din egen kodeagent.** Legg til ferdigheten (krever Node 22.2+ og ffmpeg), og be så om en film:
 
 ```bash
-npx skills add openfilm/openfilm
+npx skills add str1ke4fun/openfilm-mydev
 ```
 
 > Lag en 20 sekunder lang lanseringsvideo for CLI-verktøyet mitt, med musikk.
@@ -118,7 +118,7 @@ window.film = {
 
 ### Bidra
 
-For å kjøre OpenFilm fra kildekoden eller sende en pull request, les [CONTRIBUTING.md](CONTRIBUTING.md). Rapporter feil i [Issues](https://github.com/openfilm/openfilm/issues) med rapporten fra Settings → Developer → Copy report, og sikkerhetsproblemer slik [SECURITY.md](SECURITY.md) beskriver.
+For å kjøre OpenFilm fra kildekoden eller sende en pull request, les [CONTRIBUTING.md](CONTRIBUTING.md). Rapporter feil i [Issues](https://github.com/str1ke4fun/openfilm-mydev/issues) med rapporten fra Settings → Developer → Copy report, og sikkerhetsproblemer slik [SECURITY.md](SECURITY.md) beskriver.
 
 ### Star History
 

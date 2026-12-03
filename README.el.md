@@ -61,7 +61,7 @@
 **Ο δικός σας πράκτορας προγραμματισμού.** Προσθέστε τη δεξιότητα (χρειάζεται Node 22.2+ και ffmpeg) και μετά ζητήστε μια ταινία:
 
 ```bash
-npx skills add openfilm/openfilm
+npx skills add str1ke4fun/openfilm-mydev
 ```
 
 > Φτιάξε ένα βίντεο παρουσίασης 20 δευτερολέπτων για το CLI μου, με μουσική.
@@ -118,7 +118,7 @@ window.film = {
 
 ### Συνεισφορά
 
-Για να τρέξετε το OpenFilm από τον πηγαίο κώδικα ή να στείλετε ένα pull request, διαβάστε το [CONTRIBUTING.md](CONTRIBUTING.md). Αναφέρετε σφάλματα στα [Issues](https://github.com/openfilm/openfilm/issues) μαζί με την αναφορά από Settings → Developer → Copy report, και ζητήματα ασφαλείας όπως περιγράφει το [SECURITY.md](SECURITY.md).
+Για να τρέξετε το OpenFilm από τον πηγαίο κώδικα ή να στείλετε ένα pull request, διαβάστε το [CONTRIBUTING.md](CONTRIBUTING.md). Αναφέρετε σφάλματα στα [Issues](https://github.com/str1ke4fun/openfilm-mydev/issues) μαζί με την αναφορά από Settings → Developer → Copy report, και ζητήματα ασφαλείας όπως περιγράφει το [SECURITY.md](SECURITY.md).
 
 ### Star History
 

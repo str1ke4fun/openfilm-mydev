@@ -61,7 +61,7 @@ Ty i agent pracujecie nad tym samym filmem, razem i na żywo. Każdą zmianę ag
 **Twój własny agent kodujący.** Dodaj umiejętność (wymaga Node 22.2+ i ffmpeg), a potem poproś o film:
 
 ```bash
-npx skills add openfilm/openfilm
+npx skills add str1ke4fun/openfilm-mydev
 ```
 
 > Zrób 20-sekundowy film premierowy dla mojego CLI, z muzyką.
@@ -118,7 +118,7 @@ window.film = {
 
 ### Współtworzenie
 
-Aby uruchomić OpenFilm ze źródeł lub wysłać pull request, przeczytaj [CONTRIBUTING.md](CONTRIBUTING.md). Błędy zgłaszaj w [Issues](https://github.com/openfilm/openfilm/issues) wraz z raportem z Settings → Developer → Copy report, a problemy z bezpieczeństwem tak, jak opisuje [SECURITY.md](SECURITY.md).
+Aby uruchomić OpenFilm ze źródeł lub wysłać pull request, przeczytaj [CONTRIBUTING.md](CONTRIBUTING.md). Błędy zgłaszaj w [Issues](https://github.com/str1ke4fun/openfilm-mydev/issues) wraz z raportem z Settings → Developer → Copy report, a problemy z bezpieczeństwem tak, jak opisuje [SECURITY.md](SECURITY.md).
 
 ### Star History
 

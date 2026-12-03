@@ -61,7 +61,7 @@ Siz ve ajan aynı film üzerinde, birlikte ve canlı çalışırsınız. Ajan ne
 **Kendi kodlama ajanınız.** Beceriyi ekleyin (Node 22.2+ ve ffmpeg gerekir), ardından bir film isteyin:
 
 ```bash
-npx skills add openfilm/openfilm
+npx skills add str1ke4fun/openfilm-mydev
 ```
 
 > CLI aracım için müzikli, 20 saniyelik bir tanıtım videosu yap.
@@ -118,7 +118,7 @@ window.film = {
 
 ### Katkıda bulunma
 
-OpenFilm'i kaynak koddan çalıştırmak veya pull request göndermek için [CONTRIBUTING.md](CONTRIBUTING.md) dosyasını okuyun. Hataları Settings → Developer → Copy report ile alınan raporla birlikte [Issues](https://github.com/openfilm/openfilm/issues) bölümüne, güvenlik sorunlarını ise [SECURITY.md](SECURITY.md) dosyasında anlatıldığı gibi bildirin.
+OpenFilm'i kaynak koddan çalıştırmak veya pull request göndermek için [CONTRIBUTING.md](CONTRIBUTING.md) dosyasını okuyun. Hataları Settings → Developer → Copy report ile alınan raporla birlikte [Issues](https://github.com/str1ke4fun/openfilm-mydev/issues) bölümüne, güvenlik sorunlarını ise [SECURITY.md](SECURITY.md) dosyasında anlatıldığı gibi bildirin.
 
 ### Star History
 

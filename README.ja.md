@@ -61,7 +61,7 @@ OpenFilm は、どんなコーディングエージェントも動画エージ�
 **手持ちのコーディングエージェント。** スキルを追加して（Node 22.2+ と ffmpeg が必要）、動画を頼みましょう。
 
 ```bash
-npx skills add openfilm/openfilm
+npx skills add str1ke4fun/openfilm-mydev
 ```
 
 > 私の CLI のローンチ動画を、音楽付きで 20 秒で作って。
@@ -118,7 +118,7 @@ window.film = {
 
 ### コントリビュート
 
-ソースから OpenFilm を動かしたり、プルリクエストを送ったりするには、[CONTRIBUTING.md](CONTRIBUTING.md) を読んでください。バグは「設定 → 開発者 → レポートをコピー」で得られるレポートを添えて [Issues](https://github.com/openfilm/openfilm/issues) へ、セキュリティの問題は [SECURITY.md](SECURITY.md) の手順で報告してください。
+ソースから OpenFilm を動かしたり、プルリクエストを送ったりするには、[CONTRIBUTING.md](CONTRIBUTING.md) を読んでください。バグは「設定 → 開発者 → レポートをコピー」で得られるレポートを添えて [Issues](https://github.com/str1ke4fun/openfilm-mydev/issues) へ、セキュリティの問題は [SECURITY.md](SECURITY.md) の手順で報告してください。
 
 ### Star History
 

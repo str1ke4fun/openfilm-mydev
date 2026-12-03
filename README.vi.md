@@ -61,7 +61,7 @@ Bạn và agent cùng làm trên một video, cùng lúc và theo thời gian th
 **Coding agent của riêng bạn.** Thêm skill (cần Node 22.2+ và ffmpeg), rồi nhờ agent làm một video:
 
 ```bash
-npx skills add openfilm/openfilm
+npx skills add str1ke4fun/openfilm-mydev
 ```
 
 > Làm một video ra mắt dài 20 giây cho CLI của tôi, có nhạc nền.
@@ -118,7 +118,7 @@ window.film = {
 
 ### Đóng góp
 
-Để chạy OpenFilm từ mã nguồn hoặc gửi pull request, hãy đọc [CONTRIBUTING.md](CONTRIBUTING.md). Báo lỗi trong [Issues](https://github.com/openfilm/openfilm/issues) kèm báo cáo lấy từ Settings → Developer → Copy report, còn vấn đề bảo mật thì báo theo hướng dẫn trong [SECURITY.md](SECURITY.md).
+Để chạy OpenFilm từ mã nguồn hoặc gửi pull request, hãy đọc [CONTRIBUTING.md](CONTRIBUTING.md). Báo lỗi trong [Issues](https://github.com/str1ke4fun/openfilm-mydev/issues) kèm báo cáo lấy từ Settings → Developer → Copy report, còn vấn đề bảo mật thì báo theo hướng dẫn trong [SECURITY.md](SECURITY.md).
 
 ### Star History
 

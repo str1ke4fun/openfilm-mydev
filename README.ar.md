@@ -61,7 +61,7 @@
 **وكيل البرمجة الخاص بك.** أضِف المهارة (تتطلب Node 22.2+ و ffmpeg)، ثم اطلب فيلمًا:
 
 ```bash
-npx skills add openfilm/openfilm
+npx skills add str1ke4fun/openfilm-mydev
 ```
 
 > اصنع فيديو إطلاق مدته 20 ثانية لأداة سطر الأوامر الخاصة بي، مع موسيقى.
@@ -118,7 +118,7 @@ window.film = {
 
 ### المساهمة
 
-لتشغيل OpenFilm من الشيفرة المصدرية أو إرسال pull request، اقرأ [CONTRIBUTING.md](CONTRIBUTING.md). أبلِغ عن الأخطاء في [Issues](https://github.com/openfilm/openfilm/issues) مرفقًا التقرير من Settings → Developer → Copy report، وعن المشكلات الأمنية كما يوضّح [SECURITY.md](SECURITY.md).
+لتشغيل OpenFilm من الشيفرة المصدرية أو إرسال pull request، اقرأ [CONTRIBUTING.md](CONTRIBUTING.md). أبلِغ عن الأخطاء في [Issues](https://github.com/str1ke4fun/openfilm-mydev/issues) مرفقًا التقرير من Settings → Developer → Copy report، وعن المشكلات الأمنية كما يوضّح [SECURITY.md](SECURITY.md).
 
 ### Star History
 

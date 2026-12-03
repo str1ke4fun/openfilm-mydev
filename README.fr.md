@@ -61,7 +61,7 @@ Vous et l'agent travaillez sur le même film, ensemble et en direct. Tout ce que
 **Votre propre agent de code.** Ajoutez le skill (Node 22.2+ et ffmpeg requis), puis demandez un film :
 
 ```bash
-npx skills add openfilm/openfilm
+npx skills add str1ke4fun/openfilm-mydev
 ```
 
 > Crée une vidéo de lancement de 20 secondes pour mon CLI, avec de la musique.
@@ -118,7 +118,7 @@ window.film = {
 
 ### Contribuer
 
-Pour lancer OpenFilm depuis les sources ou envoyer une pull request, lisez [CONTRIBUTING.md](CONTRIBUTING.md). Signalez les bugs dans les [Issues](https://github.com/openfilm/openfilm/issues) avec le rapport obtenu via Settings → Developer → Copy report, et les problèmes de sécurité comme l'explique [SECURITY.md](SECURITY.md).
+Pour lancer OpenFilm depuis les sources ou envoyer une pull request, lisez [CONTRIBUTING.md](CONTRIBUTING.md). Signalez les bugs dans les [Issues](https://github.com/str1ke4fun/openfilm-mydev/issues) avec le rapport obtenu via Settings → Developer → Copy report, et les problèmes de sécurité comme l'explique [SECURITY.md](SECURITY.md).
 
 ### Star History
 

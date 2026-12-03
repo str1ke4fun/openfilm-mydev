@@ -61,7 +61,7 @@ OpenFilm перетворює будь-якого агента для прогр
 **Ваш власний агент для програмування.** Додайте навичку (потрібні Node 22.2+ і ffmpeg), а тоді попросіть зробити фільм:
 
 ```bash
-npx skills add openfilm/openfilm
+npx skills add str1ke4fun/openfilm-mydev
 ```
 
 > Зроби 20-секундне відео до запуску мого CLI, з музикою.
@@ -118,7 +118,7 @@ window.film = {
 
 ### Як долучитися
 
-Щоб запустити OpenFilm із вихідного коду або надіслати pull request, прочитайте [CONTRIBUTING.md](CONTRIBUTING.md). Про помилки повідомляйте в [Issues](https://github.com/openfilm/openfilm/issues), додаючи звіт із Settings → Developer → Copy report, а про проблеми безпеки — так, як описано в [SECURITY.md](SECURITY.md).
+Щоб запустити OpenFilm із вихідного коду або надіслати pull request, прочитайте [CONTRIBUTING.md](CONTRIBUTING.md). Про помилки повідомляйте в [Issues](https://github.com/str1ke4fun/openfilm-mydev/issues), додаючи звіт із Settings → Developer → Copy report, а про проблеми безпеки — так, як описано в [SECURITY.md](SECURITY.md).
 
 ### Star History
 

@@ -61,7 +61,7 @@ Trabajas con el agente en el mismo vídeo, juntos y en directo. Lo que cambia el
 **Tu propio agente de programación.** Añade la habilidad (requiere Node 22.2+ y ffmpeg) y pide un vídeo:
 
 ```bash
-npx skills add openfilm/openfilm
+npx skills add str1ke4fun/openfilm-mydev
 ```
 
 > Haz un vídeo de lanzamiento de 20 segundos para mi CLI, con música.
@@ -118,7 +118,7 @@ window.film = {
 
 ### Contribuir
 
-Para ejecutar OpenFilm desde el código fuente o enviar una pull request, lee [CONTRIBUTING.md](CONTRIBUTING.md). Informa de errores en [Issues](https://github.com/openfilm/openfilm/issues) con el informe de Configuración → Desarrollador → Copiar informe, y de problemas de seguridad como explica [SECURITY.md](SECURITY.md).
+Para ejecutar OpenFilm desde el código fuente o enviar una pull request, lee [CONTRIBUTING.md](CONTRIBUTING.md). Informa de errores en [Issues](https://github.com/str1ke4fun/openfilm-mydev/issues) con el informe de Configuración → Desarrollador → Copiar informe, y de problemas de seguridad como explica [SECURITY.md](SECURITY.md).
 
 ### Star History
 

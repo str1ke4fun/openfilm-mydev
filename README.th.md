@@ -61,7 +61,7 @@ OpenFilm เปลี่ยนเอเจนต์เขียนโค้ด�
 **เอเจนต์เขียนโค้ดของคุณเอง** เพิ่มสกิล (ต้องมี Node 22.2+ และ ffmpeg) แล้วขอให้มันทำวิดีโอ:
 
 ```bash
-npx skills add openfilm/openfilm
+npx skills add str1ke4fun/openfilm-mydev
 ```
 
 > ทำวิดีโอเปิดตัว CLI ของฉันยาว 20 วินาที ใส่เพลงด้วย
@@ -118,7 +118,7 @@ window.film = {
 
 ### การมีส่วนร่วม
 
-หากต้องการรัน OpenFilm จากซอร์สโค้ดหรือส่ง pull request โปรดอ่าน [CONTRIBUTING.md](CONTRIBUTING.md) แจ้งบั๊กได้ที่ [Issues](https://github.com/openfilm/openfilm/issues) พร้อมแนบรายงานจาก Settings → Developer → Copy report ส่วนปัญหาด้านความปลอดภัยให้แจ้งตามที่ [SECURITY.md](SECURITY.md) อธิบายไว้
+หากต้องการรัน OpenFilm จากซอร์สโค้ดหรือส่ง pull request โปรดอ่าน [CONTRIBUTING.md](CONTRIBUTING.md) แจ้งบั๊กได้ที่ [Issues](https://github.com/str1ke4fun/openfilm-mydev/issues) พร้อมแนบรายงานจาก Settings → Developer → Copy report ส่วนปัญหาด้านความปลอดภัยให้แจ้งตามที่ [SECURITY.md](SECURITY.md) อธิบายไว้
 
 ### Star History
 
