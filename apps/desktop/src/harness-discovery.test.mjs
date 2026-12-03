@@ -6,7 +6,7 @@ const profile = (over = {}) => ({
   ok: true,
   overlayPath: null,
   profile: {
-    path: 'C:\\Users\\ann\\.dsh\\profiles\\acp\\cordis.patch.yml',
+    path: 'C:\\Users\\user\\.dsh\\profiles\\acp\\cordis.patch.yml',
     providers: [
       { id: 'gateway', displayName: 'Gateway', api: 'openai-responses', models: [{ id: 'model-1' }], keyStatus: { status: 'openfilm', last4: '1234' } },
     ],
@@ -21,13 +21,13 @@ const dshInstalled = { installed: true, cli: { path: 'C:\\bin\\dsh.cmd' }, sourc
 /** A discovery over an empty computer, with whatever the case needs. */
 function discovery(over = {}) {
   return createDiscovery({
-    home: 'C:\\Users\\ann',
+    home: 'C:\\Users\\user\\home',
     platform: 'win32',
     now: () => new Date('2026-12-03T10:00:00Z'),
     detect: () => ({ installed: false, cli: null }),
     harness: { read: async () => ({ ok: false, code: 'no-harness', error: 'not found' }) },
     workbuddy: () => ({ id: 'workbuddy', installed: false, app: null, cli: null, models: { present: false, providers: null } }),
-    qoder: () => ({ id: 'qoder', installed: false, cli: null, configDir: 'C:\\Users\\ann\\.qoder', install: 'https://qoder.com/' }),
+    qoder: () => ({ id: 'qoder', installed: false, cli: null, configDir: 'C:\\Users\\user\\.qoder', install: 'https://qoder.com/' }),
     ...over,
   });
 }
@@ -113,7 +113,7 @@ test('WorkBuddy is found with only the OpenFilm key destination and its provider
 
 test('Qoder is found but marks its ACP support unverified', async () => {
   const entry = (await discovery({
-    qoder: () => ({ id: 'qoder', installed: true, cli: 'C:\\Qoder\\qodercli.cmd', configDir: 'C:\\Users\\ann\\.qoder', install: 'https://qoder.com/' }),
+    qoder: () => ({ id: 'qoder', installed: true, cli: 'C:\\Qoder\\qodercli.cmd', configDir: 'C:\\Users\\user\\.qoder', install: 'https://qoder.com/' }),
   }).scan()).harnesses.find((item) => item.id === 'qoder');
   assert.equal(entry.state, 'found');
   assert.equal(entry.acp.verified, false);

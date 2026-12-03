@@ -20,7 +20,7 @@ function fakeFs(files = [], folders = {}) {
   };
 }
 
-const winHome = 'C:\\Users\\ann';
+const winHome = 'C:\\Users\\user\\home';
 const workbuddyRoot = `${winHome}\\AppData\\Local\\Programs\\WorkBuddy`;
 const cli = `${workbuddyRoot}\\resources\\app.asar.unpacked\\cli\\bin\\codebuddy`;
 const node = `${winHome}\\.workbuddy\\binaries\\node\\versions\\22.22.2-6\\node.exe`;
