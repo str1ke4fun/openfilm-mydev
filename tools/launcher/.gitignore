@@ -1,0 +1,9 @@
+# PyInstaller output and local launcher state
+build/
+dist/
+__pycache__/
+*.pyc
+OpenFilmLauncher.spec
+OpenFilmLauncher.exe
+launcher.json
+last-plan.txt
