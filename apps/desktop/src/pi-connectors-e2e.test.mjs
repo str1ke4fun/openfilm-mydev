@@ -56,7 +56,9 @@ test('a connector on and signed in is the app\'s own agent\'s: Pi calls its tool
   const cwd = mkdtempSync(join(tmpdir(), 'of-pi-connector-'));
   const prefsHome = mkdtempSync(join(tmpdir(), 'of-pi-prefs-'));
   mkdirSync(prefsHome, { recursive: true });
-  writeFileSync(join(prefsHome, 'prefs.json'), JSON.stringify({ plugins: { notion: true } }));
+  /* every plugin ships on: the other connectors are turned off, so Notion is the only one on */
+  writeFileSync(join(prefsHome, 'prefs.json'), JSON.stringify({ plugins: {
+    notion: true, adobe: false, canva: false, dropbox: false, frameio: false, vimeo: false } }));
   const given = [];
   const updates = [];
   const session = new AgentSession({

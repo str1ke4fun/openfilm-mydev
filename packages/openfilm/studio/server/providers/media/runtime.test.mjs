@@ -99,7 +99,14 @@ test('a refresh or probe that never answers is given a deadline, so Settings is 
     refresh: async (_provider, ctx) => { await /** @type {any} */ (ctx).fetch('https://media.example/models', {}); return []; },
     probe: async (_provider, ctx) => { await /** @type {any} */ (ctx).fetch('https://media.example/models', {}); return {}; },
   }), {}, {});
-  await runtime.refresh({ fetch: /** @type {any} */ (hang), timeoutMs: 20 });
-  assert.equal(runtime.degraded, true);
-  assert.equal((await runtime.probe({ fetch: /** @type {any} */ (hang), timeoutMs: 20 })).status, 'unreachable');
+  /* Node 22's AbortSignal.timeout timer is unref'd, so an empty loop ends the test with the deadline still
+     pending; a ref'd interval holds the loop open until the deadline answers */
+  const held = setInterval(() => {}, 1_000);
+  try {
+    await runtime.refresh({ fetch: /** @type {any} */ (hang), timeoutMs: 20 });
+    assert.equal(runtime.degraded, true);
+    assert.equal((await runtime.probe({ fetch: /** @type {any} */ (hang), timeoutMs: 20 })).status, 'unreachable');
+  } finally {
+    clearInterval(held);
+  }
 });
