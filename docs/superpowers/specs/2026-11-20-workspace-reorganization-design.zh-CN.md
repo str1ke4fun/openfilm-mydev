@@ -40,7 +40,7 @@ related: []
 - 不改文档的技术结论、不翻译、不合并内容；只改元数据、路径和索引。
 - 不移动 `setup/`、`patches/`、`skills/`、`docs/buttons/` 之外的产品资源；`setup/` 和 `patches/` 是交付件/构建输入。
 - 不在本次改动里删除 `.dev/`、`node_modules/`、`.pnpm-store/` 等缓存；只把它们写进 `.gitignore`，删除是单独的、需确认的清理步骤。
-- 不把仓库从 `/mnt/d/openfilm` 移到 WSL ext4；Windows 侧还要跑 NSIS 打包。WSL 里用 git worktree 隔离开发。
+- 不把仓库从 `/mnt/<drive>/openfilm` 移到 WSL ext4；Windows 侧还要跑 NSIS 打包。WSL 里用 git worktree 隔离开发。
 
 ### 1.4 反目标
 
@@ -347,7 +347,7 @@ related: [R-503, SPEC-002, RES-002]
 | 品牌图片是否移动？ | 24 个 README 的 6 类路径要改 | 移动，统一到 `docs/assets/`；由检查器 + 手工冒烟兜底 |
 | 根缓存是否删除？ | 释放约 2GB，但属于破坏性操作 | 本次只写 `.gitignore`，不删除；清理单独确认后执行 |
 | 是否把 `setup/`、`patches/` 也收进 `docs/ops/`？ | 会改动发布流水线和交付包结构 | 不动；它们是构建输入/交付件，不是文档 |
-| 仓库是否迁到 WSL ext4？ | 影响 Windows 打包路径 | 不迁；保留 `/mnt/d/openfilm` |
+| 仓库是否迁到 WSL ext4？ | 影响 Windows 打包路径 | 不迁；保留 `/mnt/<drive>/openfilm` |
 | 补丁里的旧路径是否重新生成？ | 影响 SHA-256 和基线验证 | 不重新生成；补丁保持冻结，迁移叠加在基线+补丁之上（见 4.4） |
 | 是否把所有行内路径都改成链接？ | 影响改动量（约 150 处）和可读性 | 只转导航性引用；行内代码只更新字符串（见 5.6） |
 

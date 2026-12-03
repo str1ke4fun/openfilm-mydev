@@ -77,7 +77,7 @@
 1. **brainstorm**：先确认问题、边界和非目标。
 2. **spec**：写 `specs/YYYY-MM-DD-<topic>-design.zh-CN.md`，带 `id/type/status/date/related` frontmatter；在总设计第 8 节登记新的 `R-xxx`。
 3. **plan**：写 `plans/YYYY-MM-DD-<feature>.md`，明确 spec 路径、任务清单与验证命令。
-4. **worktree**：从本地 `dev` 开隔离工作区（`git -C D:\openfilm worktree add .worktrees/<branch> -b <branch> dev`）；分支用 `feat/R-xxx-*`、`fix/R-xxx-*`、`release/<version>`。
+4. **worktree**：从本地 `dev` 开隔离工作区（`git -C <repo> worktree add .worktrees/<branch> -b <branch> dev`）；分支用 `feat/R-xxx-*`、`fix/R-xxx-*`、`release/<version>`。
 5. **执行 / TDD**：subagent-driven 或 inline；新行为先写失败测试。
 6. **评审与验证**：跑测试、typecheck、`pnpm check:docs`；评审通过后用 `--no-ff` 合并回 `dev`。
 

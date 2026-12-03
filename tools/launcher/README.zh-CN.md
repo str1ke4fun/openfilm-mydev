@@ -156,7 +156,7 @@ WSL 侧对当前检出的分支直接复用主检出，所以**包含未提交�
 
 ```json
 {
-  "repo": "D:\\openfilm",
+  "repo": "D:\\path\\to\\openfilm",
   "desktopNoBuild": false,
   "side": "windows",
   "wslDistro": "",
@@ -202,8 +202,8 @@ exe、`build/`、`dist/`、`launcher.json` 都被 git 忽略；只提交源码�
   WSL 侧会复用主检出（当该分支就在主检出上），而它已经有一份 `pnpm dev` 在跑。
   先停掉它，或改用别的分支（别的分支有 `.worktrees\wsl\` 下的独立副本）。
 - **WSL 的 worktree 删不掉**：它被锁了。在 WSL 里先
-  `git -C /mnt/d/openfilm worktree unlock .worktrees/wsl/<branch>`，
-  再 `git -C /mnt/d/openfilm worktree remove .worktrees/wsl/<branch>`。
+  `git -C /mnt/<drive>/openfilm worktree unlock .worktrees/wsl/<branch>`，
+  再 `git -C /mnt/<drive>/openfilm worktree remove .worktrees/wsl/<branch>`。
   **不要**在 WSL 里直接 `git worktree prune`：会连同 Windows 侧的登记一起清掉。
 - **默认项目没有自动打开**：启动器会等 Studio 起来（第一次要装依赖/构建，可能要几分钟），
   失败原因写在状态栏。路径不存在的项目会被跳过、不中断启动；

@@ -3465,7 +3465,7 @@ const DESIGN_DOCS=[
   {"label":"移动品牌图片（默认是）","kind":"menu-item","when":"决定图片位置","action":"统一到 `docs/assets/`，改 24 个 README 的 6 类路径","result":"检查器 + 手工冒烟兜底","fail":"图片 404","ref":"§10"},
   {"label":"删除根缓存（默认否）","kind":"menu-item","when":"约 2GB 缓存","action":"本次只写 `.gitignore`；清理单独确认后执行","result":"无破坏性操作","fail":"无","ref":"§10"},
   {"label":"收编 setup/patches（默认否）","kind":"menu-item","when":"是否并入 `docs/ops/`","action":"不动，它们是构建输入/交付件","result":"流水线不变","fail":"移动 → 改流水线与交付包","ref":"§10"},
-  {"label":"迁到 WSL ext4（默认否）","kind":"menu-item","when":"仓库位置","action":"保留 `/mnt/d/openfilm`","result":"Windows 打包路径不变","fail":"无","ref":"§10 · §1.3"},
+  {"label":"迁到 WSL ext4（默认否）","kind":"menu-item","when":"仓库位置","action":"保留 `/mnt/<drive>/openfilm`","result":"Windows 打包路径不变","fail":"无","ref":"§10 · §1.3"},
   {"label":"重新生成补丁（默认否）","kind":"menu-item","when":"补丁含旧路径","action":"补丁冻结，迁移叠加在基线+补丁之上","result":"SHA-256 不变","fail":"无","ref":"§10 · §4.4"},
   {"label":"全部行内路径转链接（默认否）","kind":"menu-item","when":"约 150 处引用","action":"只转导航性引用；行内代码只更新字符串","result":"改动小，正文可读","fail":"无","ref":"§10 · §5.6"}]},
  {"name":"范围与反目标","entry":"评审 / 迁移前核对","surface":"§1.3 非目标 · §1.4 反目标","ref":"§1.3 · §1.4","buttons":[

@@ -3,13 +3,16 @@
 Thanks for helping. Issues and pull requests are welcome. Everything here runs on your machine with your own keys:
 nothing else is needed to run it, change it or test it.
 
+This repository is the `openfilm-mydev` fork, so issues and pull requests belong here; to run any branch, use the
+branch launcher in [tools/launcher/README.md](tools/launcher/README.md).
+
 ## Quick start
 
 You need Node 22.18 or later (the tests run TypeScript directly), pnpm 9 (`corepack enable` gives you the version
 this repository names in package.json), ffmpeg on the PATH, and git.
 
 ```sh
-git clone https://github.com/openfilm/openfilm && cd openfilm
+git clone https://github.com/str1ke4fun/openfilm-mydev && cd openfilm-mydev
 pnpm install                 # also builds Studio's editor (packages/openfilm: build:ui)
 pnpm --filter openfilm exec playwright-core install chromium-headless-shell
 pnpm dev                     # Studio from this checkout, with a sample film
@@ -138,7 +141,7 @@ download links and the apps' update checks follow.
 
 Issues labeled `good first issue` are small and say what is needed; `help wanted` ones are bigger. Say on the issue
 that you are taking it, and open one before starting a large change, so nobody does it twice. Questions go to
-[Discussions](https://github.com/openfilm/openfilm/discussions).
+[Issues](https://github.com/str1ke4fun/openfilm-mydev/issues).
 
 ## What we keep small
 

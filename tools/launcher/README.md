@@ -159,7 +159,7 @@ Written beside `branch_launcher.py` on first start (or copy [launcher.example.js
 
 ```json
 {
-  "repo": "D:\\openfilm",
+  "repo": "D:\\path\\to\\openfilm",
   "desktopNoBuild": false,
   "side": "windows",
   "wslDistro": "",
@@ -204,7 +204,7 @@ It installs or reuses PyInstaller, uses `apps\desktop\build\icon.ico` from the c
   the branch it has there, and that checkout already runs a dev server. Stop it, or start another branch
   (other branches get their own copy under `.worktrees\wsl\`).
 - **A WSL worktree will not go away**: it is locked. Unlock and remove it inside WSL with
-  `git -C /mnt/d/openfilm worktree unlock .worktrees/wsl/<branch>`, then `git -C /mnt/d/openfilm worktree
+  `git -C /mnt/<drive>/openfilm worktree unlock .worktrees/wsl/<branch>`, then `git -C /mnt/<drive>/openfilm worktree
   remove .worktrees/wsl/<branch>`. Never run `git worktree prune` inside WSL: it also clears the Windows
   side's registrations.
 - **The default project did not open**: the launcher waits for Studio to finish starting (first start

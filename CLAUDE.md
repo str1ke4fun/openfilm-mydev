@@ -48,8 +48,8 @@ Research and retrospectives go to `docs/superpowers/research/` with an `RES-xxx`
 
 ## 5. Branches and worktrees
 
-- `dev` is the only integration branch and lives locally. Never push it: `origin` is the upstream public repo.
-- Every `feat/R-xxx-*` and `fix/R-xxx-*` branch starts from local `dev`: `git -C D:\openfilm worktree add .worktrees/<branch> -b <branch> dev`.
+- `main` is the integration snapshot and `dev` points at the same commit. Both are on `origin` (`str1ke4fun/openfilm-mydev`), and feature branches are published there too.
+- Every `feat/R-xxx-*` and `fix/R-xxx-*` branch starts from local `dev`: `git -C <repo> worktree add .worktrees/<branch> -b <branch> dev`.
 - One worktree checks out one branch. Confirm with `git -C <worktree> rev-parse --abbrev-ref HEAD` before working; a detached HEAD is not a branch to commit on.
 - Merge back with `--no-ff` once the gates pass: `pnpm check:docs`, the touched tests, `pnpm typecheck`, `pnpm check:pack` for packaging changes, and a changeset for user-visible changes.
 - Numbering is global. Pick the next free `R-xxx` / `SPEC-xxx` / `RES-xxx` against `dev` before writing. On a collision, renumber the unmerged line first, then merge, updating frontmatter, `related`, the README index, and SPEC-000 §8 together.

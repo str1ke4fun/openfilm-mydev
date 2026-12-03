@@ -5,8 +5,8 @@
 <p align="center">The open source AI video agent.</p>
 <p align="center">
   <a href="https://www.npmjs.com/package/openfilm"><img alt="npm" src="https://img.shields.io/npm/v/openfilm?style=flat-square" /></a>
-  <a href="https://github.com/openfilm/openfilm/actions/workflows/ci.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/openfilm/openfilm/ci.yml?style=flat-square&branch=main&label=build" /></a>
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/openfilm/openfilm?style=flat-square" /></a>
+  <a href="https://github.com/str1ke4fun/openfilm-mydev/actions/workflows/ci.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/str1ke4fun/openfilm-mydev/ci.yml?style=flat-square&branch=main&label=build" /></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/str1ke4fun/openfilm-mydev?style=flat-square" /></a>
 </p>
 
 <p align="center">
@@ -41,7 +41,9 @@
 </p>
 
 > **This fork:** `main` is the integration snapshot with the latest work; `dev` points at the same commit.
-> To run any local branch with the branch launcher, see [tools/launcher/README.md](tools/launcher/README.md).
+> It is run from source here, not from the upstream npm package or installers: see
+> [tools/launcher/README.md](tools/launcher/README.md) to start any branch. The product description below is
+> upstream OpenFilm's.
 
 [![OpenFilm: an agent makes a film while you watch, then you change it by hand](docs/openfilm.webp)](https://openfilm.dev)
 
@@ -66,13 +68,17 @@ yourself.
 
 ### Installation
 
+> This fork is not published to npm or GitHub Releases. To run this checkout, use the branch launcher
+> ([tools/launcher/README.md](tools/launcher/README.md)); the desktop download below is upstream OpenFilm 0.4.0
+> and does not include this fork's work.
+
 **Desktop app.** [Download it for macOS or Windows](https://github.com/openfilm/openfilm/releases/latest). Everything
 you need comes with it, down to a built-in agent, and it works with Claude Code or Codex if you already use them.
 
 **Your own coding agent.** Add the skill (needs Node 22.2+ and ffmpeg), then ask for a film:
 
 ```bash
-npx skills add openfilm/openfilm
+npx skills add str1ke4fun/openfilm-mydev
 ```
 
 > Make a 20-second launch video for my CLI, with music.
@@ -146,7 +152,7 @@ your changes still apply. The full format is in [SPEC.md](packages/openfilm/SPEC
 ### Contributing
 
 To run OpenFilm from source or send a pull request, read [CONTRIBUTING.md](CONTRIBUTING.md). Report bugs in
-[Issues](https://github.com/openfilm/openfilm/issues) with the report from Settings → Developer → Copy report, and
+[Issues](https://github.com/str1ke4fun/openfilm-mydev/issues) with the report from Settings → Developer → Copy report, and
 security issues as [SECURITY.md](SECURITY.md) describes.
 
 ### Star History

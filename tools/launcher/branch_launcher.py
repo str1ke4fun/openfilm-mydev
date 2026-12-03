@@ -46,11 +46,9 @@ CONFIG_PATH = APP_DIR / "launcher.json"
 
 
 def default_repo() -> str:
-    """The checkout this launcher sits in (tools/launcher); else the author's old default."""
+    """The checkout this launcher sits in (tools/launcher), else the folder above it."""
     candidate = APP_DIR.parent.parent
-    if (candidate / "pnpm-workspace.yaml").exists() or (candidate / ".git").exists():
-        return str(candidate)
-    return r"D:\openfilm"
+    return str(candidate)
 
 
 DEFAULT_REPO = default_repo()
@@ -290,11 +288,11 @@ def wsl_distro(configured: str = "") -> str:
 
 
 def to_wsl_path(path: Path) -> str:
-    """`D:\\openfilm\\x` -> `/mnt/d/openfilm/x`."""
+    """`D:\\work\\repo\\x` -> `/mnt/d/work/repo/x`."""
     text = os.path.abspath(str(path))
     drive, tail = os.path.splitdrive(text)
     if len(drive) != 2 or drive[1] != ":":
-        raise LauncherError(f"WSL 模式只支持盘符路径（例如 D:\\openfilm），当前是：{path}")
+        raise LauncherError(f"WSL 模式只支持盘符路径（例如 D:\\work\\repo），当前是：{path}")
     return f"/mnt/{drive[0].lower()}/{tail.replace(os.sep, '/').lstrip('/')}"
 
 
