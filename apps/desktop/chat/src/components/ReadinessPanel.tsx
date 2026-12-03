@@ -16,6 +16,7 @@ import { useLocalAgents } from '../state/local-agent-store';
 import { AgentIcon, hasAgentIcon } from './AgentIcons';
 import { InlineRecovery } from './InlineRecovery';
 import { openProvidersDialog } from '../lib/providers-dialog';
+import { openSetupWizard } from '../state/setup-wizard';
 
 const DISMISSED = 'openfilm.readiness.dismissed.v1';
 /** The agents worth showing first when nothing is ready: the ones the app is most likely to have set up. */
@@ -152,6 +153,10 @@ export function ReadinessPanel() {
           {t('readiness.recheck')}
         </button>
         <div className="flex items-center gap-3">
+          {/* the wizard again: it scans this computer and puts a baseURL + key where the chosen agent reads it */}
+          <button type="button" onClick={() => openSetupWizard()} className="text-[var(--text-muted)] transition hover:text-[var(--text)]">
+            {t('wizard.title')}
+          </button>
           <button type="button" onClick={() => openProvidersDialog('deepseek')} className="text-[var(--text-muted)] transition hover:text-[var(--text)]">
             {t('readiness.providers')}
           </button>

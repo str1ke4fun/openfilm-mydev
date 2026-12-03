@@ -23,7 +23,7 @@
 
 | ID | 文档 | 类型 | 状态 | 关联需求 / 文档 |
 | --- | --- | --- | --- | --- |
-| SPEC-000 | [SPEC-000 定制客户端总设计](specs/2026-11-20-custom-client-design.zh-CN.md) | spec | 草案 | R-001…R-516 |
+| SPEC-000 | [SPEC-000 定制客户端总设计](specs/2026-11-20-custom-client-design.zh-CN.md) | spec | 草案 | R-001…R-522 |
 | SPEC-001 | [SPEC-001 安装与首次运行](specs/2026-11-20-install-flow-design.zh-CN.md) | spec | 待审 | R-501、R-403、R-506、R-507、R-508 |
 | SPEC-002 | [SPEC-002 Harness Provider](specs/2026-11-20-harness-providers-design.zh-CN.md) | spec | 待审 | R-502、R-506、R-507、R-508 |
 | SPEC-003 | [SPEC-003 媒体 Provider 总览](specs/2026-11-20-media-providers-design.zh-CN.md) | spec | 待审 | [SPEC-004](specs/2026-11-20-media-provider-contract-design.zh-CN.md)、R-509、R-503、R-504、R-505、R-507、R-508 |
@@ -39,6 +39,7 @@
 | SPEC-013 | [SPEC-013 可移植证据能力包（Node）](specs/2026-11-24-portable-evidence-package-design.zh-CN.md) | spec | 已定 | [SPEC-010](specs/2026-11-23-reference-breakdown-design.zh-CN.md)、[SPEC-011](specs/2026-11-24-audio-evidence-model-design.zh-CN.md)、[SPEC-012](specs/2026-11-24-color-evidence-model-design.zh-CN.md)、R-511、R-512、R-513、[RES-006](research/2026-11-24-audio-as-readable-tree.zh-CN.md)、[RES-007](research/2026-11-24-color-as-readable-tree.zh-CN.md)、[RES-008](research/2026-11-24-color-tree-on-real-clips.zh-CN.md) |
 | SPEC-014 | [SPEC-014 素材卡透传与剪片闭环](specs/2026-11-25-material-cards-ui-and-agent-loop-design.zh-CN.md) | spec | 草案 | [SPEC-005](specs/2026-11-20-clip-perception-design.zh-CN.md)、[SPEC-013](specs/2026-11-24-portable-evidence-package-design.zh-CN.md)、R-503、R-514、R-515、[RES-010](research/2026-11-24-breakdown-library-init-on-project-wingman.zh-CN.md)、[RES-011](research/2026-11-24-mechanical-signal-gaps.zh-CN.md)、[RES-012](research/2026-11-24-semantic-capability-gaps.zh-CN.md) |
 | SPEC-015 | [SPEC-015 色彩复刻](specs/2026-11-23-color-replication-design.zh-CN.md) | spec | 草案 | [RES-014](research/2026-11-23-color-replication.zh-CN.md)、R-516、SPEC-000 |
+| SPEC-020 | [SPEC-020 Harness 自动连接与首启向导](specs/2026-12-03-harness-autolink-design.zh-CN.md) | spec | 已实现 | R-522、[SPEC-001](specs/2026-11-20-install-flow-design.zh-CN.md)、[SPEC-002](specs/2026-11-20-harness-providers-design.zh-CN.md)、[SPEC-006](specs/2026-11-20-novice-onboarding-design.zh-CN.md)、[计划](plans/2026-12-03-harness-autolink.zh-CN.md) |
 | EX-001 | [EX-001 provider catalog 示例](specs/examples/providers.catalog.example.json) | example | 参考 | R-507 |
 | EX-002 | [EX-002 媒体 catalog 示例](specs/examples/media.catalog.example.json) | example | 参考 | [SPEC-003](specs/2026-11-20-media-providers-design.zh-CN.md)、R-509 |
 | TPL-001 | [TPL-001 需求设计模板](templates/requirement-design.zh-CN.md) | template | 参考 | — |

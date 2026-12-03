@@ -18,6 +18,8 @@ import { AttachmentPreview, type AttachmentPreviewItem } from '@/components/Atta
 import { ModelPopover } from '@/components/ModelPopover';
 import { Popover } from '@/components/Popover';
 import { AddSkillDialog, type PickedSkill } from '@/components/AddSkill';
+import { SetupWizard } from '@/components/setup/SetupWizard';
+import { openSetupWizard } from '@/state/setup-wizard';
 import { SKILLS_CHANGED } from 'openfilm/studio-ui/lib/project-sources.ts';
 import { CardActions, CardButton, ComposerCard } from '@/components/ComposerCard';
 import { AgentPermissionCard } from '@/components/AgentPermissionCard';
@@ -131,6 +133,15 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
   const [addingSkill, setAddingSkill] = React.useState(false);
   React.useEffect(() => app.onAddSkill?.(() => setAddingSkill(true)), []);
 
+  /* the first-run wizard (OPENFILM_SETUP / --setup / openfilm://setup): shown once on a fresh install, and whenever
+     the app asks for it again — a link while it runs, or the launcher opening the app with one */
+  React.useEffect(() => {
+    void desktopBridge()?.setup?.open().then((answer) => {
+      if (answer?.open) openSetupWizard({ id: answer.preselect });
+    }, () => {});
+    return app.onOpenSetup?.((request) => openSetupWizard(request));
+  }, []);
+
   /* the project's chat record, read from its folder before its conversation shows */
   const chatReady = useProjectChat(project);
   const ffState = typeof ffmpeg === 'object' && ffmpeg ? ffmpeg : null;
@@ -158,6 +169,7 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
           onPick={onProject ? (skill) => app.useSkill?.(skill) : undefined}
           onMake={onProject ? () => window.dispatchEvent(new Event(MAKE_SKILL)) : undefined} />
       ) : null}
+      <SetupWizard />
       {/* shell.css owns the single line below the window's top bar. The seam on the right is the resize handle. */}
       <Divider />
       <div className="flex min-h-0 flex-1 flex-col">

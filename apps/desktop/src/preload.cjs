@@ -83,6 +83,9 @@ contextBridge.exposeInMainWorld('openfilmNative', {
     save: (opts) => ipcRenderer.invoke('desktop:harness:save', opts ?? {}),
     probe: (opts) => ipcRenderer.invoke('desktop:harness:probe', opts ?? {}),
     setKey: (opts) => ipcRenderer.invoke('desktop:harness:key', opts ?? {}),
+    /* the wizard's own write to the overlay: a provider merged in, and one taken out again */
+    addProvider: (opts) => ipcRenderer.invoke('desktop:harness:add-provider', opts ?? {}),
+    removeProvider: (opts) => ipcRenderer.invoke('desktop:harness:remove-provider', opts ?? {}),
     sync: (opts) => ipcRenderer.invoke('desktop:harness:sync', opts ?? {}),
     backup: () => ipcRenderer.invoke('desktop:harness:backup'),
   },
@@ -92,6 +95,13 @@ contextBridge.exposeInMainWorld('openfilmNative', {
     check: () => ipcRenderer.invoke('desktop:setup:check'),
     dismiss: (id) => ipcRenderer.invoke('desktop:setup:dismiss', { id }),
     setDefaultAgent: (id) => ipcRenderer.invoke('desktop:setup:default-agent', { id }),
+    scan: (deep) => ipcRenderer.invoke('desktop:setup:scan', { deep }),
+    start: (id) => ipcRenderer.invoke('desktop:setup:start', { id }),
+    listModels: (input) => ipcRenderer.invoke('desktop:setup:models', input ?? {}),
+    configure: (draft) => ipcRenderer.invoke('desktop:setup:configure', draft ?? {}),
+    complete: () => ipcRenderer.invoke('desktop:setup:complete'),
+    dismissWizard: () => ipcRenderer.invoke('desktop:setup:dismiss-wizard'),
+    open: () => ipcRenderer.invoke('desktop:setup:open'),
   },
   /* the model platform (model-platform-ipc.mjs): Claude Code, Codex and DSH in one list; keys stay in the app */
   models: {

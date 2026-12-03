@@ -45,6 +45,8 @@ interface AppBridge {
   onUseSkill?(listener: (skill: { name: string; description: string; title?: string; newConversation?: boolean }) => void): () => void;
   /** a question Studio writes for the person (lib/host.ts `ask`): its words in the composer, then its references */
   onAsk?(listener: (request: { text: string; refs: StudioRef[] }) => void): () => void;
+  /** `openfilm://setup[/<harness>]`, while the app runs: the first-run wizard, on that harness when named */
+  onOpenSetup?(listener: (request: { id: string | null }) => void): () => void;
   /** "Add a skill" in the examples */
   onAddSkill?(listener: () => void): () => void;
   /** name a skill in the message being written (as one picked in the examples) */

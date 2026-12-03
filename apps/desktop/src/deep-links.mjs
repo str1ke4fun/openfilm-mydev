@@ -1,18 +1,22 @@
 /**
  * `openfilm://` links: a page on openfilm.dev (its community's "Open in OpenFilm") opens the app on what it names.
  * Only what is known is taken, strictly: `openfilm://community/<owner>/<name>` (a workbench, a skill, a connector of the
- * community, as its uid); anything else is let go, since any web page can send any link.
+ * community, as its uid) and `openfilm://setup[/<harness>]` (the first-run wizard, on one harness); anything else is let
+ * go, since any web page can send any link.
  *
  * A link comes as the app opens (Windows: in its arguments; macOS: `open-url` before it is ready) or while it runs
  * (Windows: a second instance's arguments; macOS: `open-url`). It waits until the window's page takes it (`take`), and
  * one that comes while the page is up is sent to it (`desktop:open-link`).
  */
 
+import { HARNESS_IDS } from './harness-discovery.mjs';
+
 export const PROTOCOL = 'openfilm';
 
-/** @typedef {{ kind: 'community', uid: string }} AppLink */
+/** @typedef {{ kind: 'community', uid: string } | { kind: 'setup', id: string | null }} AppLink */
 
 const PART = /^[A-Za-z0-9][\w.-]{0,63}$/;
+const HARNESS = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
 /** What a link names, or null when it is not one the app takes. @param {unknown} url @returns {AppLink | null} */
 export function parseLink(url) {
@@ -23,6 +27,11 @@ export function parseLink(url) {
   /* openfilm://community/<owner>/<name>: the host is "community", the path the uid */
   const parts = at.pathname.split('/').filter(Boolean).map((p) => { try { return decodeURIComponent(p); } catch { return ''; } });
   if (at.hostname === 'community' && parts.length === 2 && parts.every((p) => PART.test(p))) return { kind: 'community', uid: `${parts[0]}/${parts[1]}` };
+  /* openfilm://setup or openfilm://setup/<harness>: the first-run wizard, on one harness when named */
+  if (at.hostname === 'setup' && parts.length === 0) return { kind: 'setup', id: null };
+  if (at.hostname === 'setup' && parts.length === 1 && HARNESS.test(parts[0]) && HARNESS_IDS.includes(parts[0])) {
+    return { kind: 'setup', id: parts[0] };
+  }
   return null;
 }
 
