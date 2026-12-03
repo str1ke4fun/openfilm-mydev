@@ -44,9 +44,9 @@ interface Native {
   onFullScreen(listener: Listener<boolean>): Stop;
   onToggleChat(listener: Listener<void>): Stop;
   onOpenSettings(listener: Listener<void>): Stop;
-  /* an openfilm:// link (src/deep-links.mjs): what it names in the community */
-  takeLink(): Promise<{ kind: 'community'; uid: string } | null>;
-  onOpenLink(listener: Listener<{ kind: 'community'; uid: string }>): Stop;
+  /* an openfilm:// link (src/deep-links.mjs): what it names in the community, or the first-run wizard */
+  takeLink(): Promise<{ kind: 'community'; uid: string } | { kind: 'setup'; id: string | null } | null>;
+  onOpenLink(listener: Listener<{ kind: 'community'; uid: string } | { kind: 'setup'; id: string | null }>): Stop;
   onStudioBrowser(listener: Listener<unknown>): Stop;
   onFfmpeg(listener: Listener<unknown>): Stop;
   onUpdate(listener: Listener<unknown>): Stop;
@@ -193,6 +193,8 @@ const unrefer = events<StudioRef>();
 const skillPicked = events<{ name: string; description: string; title?: string; newConversation?: boolean }>();
 const skillAdd = events<void>();
 const asked = events<{ text: string; refs: StudioRef[] }>();
+/** `openfilm://setup[/<harness>]`: the chat opens its first-run wizard, on that harness when one is named */
+const setupAsked = signal<{ id: string | null } | null>(null);
 /** what the pointer is over in Studio (null: nothing), for the chat to light its pills that point at it */
 const hover = signal<StudioRef | null>(null);
 let command: ((command: StudioCommand) => void) | null = null;
@@ -314,10 +316,15 @@ export const host: StudioHost = {
   onHover: (ref) => hover.set(ref ?? null),
   onCommand: (listener) => {
     command = listener;
-    /* an openfilm:// link opens the Community on what it names: the one that opened the app, once Studio listens */
-    void native.takeLink().then((link) => { if (link) listener({ type: 'show-examples', open: { kind: 'skill', name: link.uid } }); }, () => {});
+    /* an openfilm:// link opens the Community on what it names, or the first-run wizard: the one that opened the app,
+       once the page listens */
+    const followLink = (link: { kind: 'community'; uid: string } | { kind: 'setup'; id: string | null }) => {
+      if (link.kind === 'setup') { setupAsked.set({ id: link.id }); return; }
+      command?.({ type: 'show-examples', open: { kind: 'skill', name: link.uid } });
+    };
+    void native.takeLink().then((link) => { if (link) followLink(link); }, () => {});
     /* and those that come while the app runs */
-    native.onOpenLink((link) => command?.({ type: 'show-examples', open: { kind: 'skill', name: link.uid } }));
+    native.onOpenLink(followLink);
   },
   settings: { onOpen: (listener) => native.onOpenSettings(listener) },
   /* read live: Studio may read the panel before or after the kept layout arrives */
@@ -442,6 +449,8 @@ function commandFor(ref: StudioRef): StudioCommand {
   onUseSkill: skillPicked.on,
   onAsk: asked.on,
   onAddSkill: skillAdd.on,
+  /* `openfilm://setup[/<harness>]`, while the app runs */
+  onOpenSetup: setupAsked.on,
   useSkill: (skill: { name: string; description: string; title?: string; newConversation?: boolean }) => skillPicked.set(skill),
   /* a reference made in the chat (⌘L there, the @ menu) gets its picture as Studio's own do */
   withPicture: (ref: StudioRef) => { const done = pictured.then(() => withPicture(ref)); pictured = done.then(() => {}); return done; },

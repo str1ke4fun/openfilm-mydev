@@ -15,10 +15,15 @@ export function readinessFile(dataDir) {
   return join(dataDir, 'readiness.json');
 }
 
+const stamp = (value) => (typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : null);
+
 const normalizeReadiness = (raw) => ({
   version: 1,
   dismissed: [...new Set((Array.isArray(raw?.dismissed) ? raw.dismissed : []).filter((id) => typeof id === 'string' && id))],
   defaultAgent: typeof raw?.defaultAgent === 'string' && raw.defaultAgent ? raw.defaultAgent : null,
+  /* the wizard's own memory: finished once, or closed within the last week (setup-flow.mjs shouldAutoOpen) */
+  onboardedAt: stamp(raw?.onboardedAt),
+  wizardDismissedAt: stamp(raw?.wizardDismissedAt),
 });
 
 export function readReadiness(dataDir, { readFile = readFileSync } = {}) {
@@ -54,6 +59,14 @@ export function createReadiness({ dataDir, readFile = readFileSync, writeFile = 
     setDefaultAgent(id) {
       const state = read();
       return write({ ...state, defaultAgent: typeof id === 'string' && id ? id : null });
+    },
+    /** The wizard was finished: it does not open by itself again. */
+    complete(now = new Date()) {
+      return write({ ...read(), onboardedAt: new Date(now).toISOString() });
+    },
+    /** The wizard was closed unfinished: it may open again after `DISMISS_DAYS`. */
+    dismissWizard(now = new Date()) {
+      return write({ ...read(), wizardDismissedAt: new Date(now).toISOString() });
     },
   };
 }

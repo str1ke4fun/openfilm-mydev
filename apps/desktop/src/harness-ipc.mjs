@@ -12,22 +12,14 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import { parse as parseYaml } from 'yaml';
 import { applyCatalog as applyCatalogToProfile, buildOverlay, catalogProviders, normalizeProvider, parseProviders, publicProfile, redact, validModelRef } from './harness-profile.mjs';
+import { validBaseURL } from './base-url.mjs';
+
+export { validBaseURL };
 
 /** The overlay DSH's `acp` profile starts with, under OpenFilm's own data folder. */
 export const OVERLAY_NAME = 'dsh-acp.patch.yml';
-
-/** An address a key may be sent to: https, or http only to this computer. Never credentials, file: or data:. */
-export function validBaseURL(baseURL) {
-  if (typeof baseURL !== 'string' || !baseURL || /\s/.test(baseURL)) return false;
-  let url;
-  try { url = new URL(baseURL); } catch { return false; }
-  if (url.username || url.password) return false;
-  if (url.protocol === 'https:') return Boolean(url.hostname);
-  if (url.protocol !== 'http:') return false;
-  const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  return host === 'localhost' || host.endsWith('.localhost') || host === '::1' || /^127(\.\d{1,3}){3}$/.test(host);
-}
 
 /** The variable OpenFilm injects a provider's key in: its own name, so it never collides with DSH's credential refs. */
 export function openfilmKeyEnv(provider) {
@@ -38,6 +30,21 @@ export function openfilmKeyEnv(provider) {
   /* ids that differ only in punctuation must not share one variable (a-b vs a_b): a short, stable suffix */
   const suffix = /[^A-Za-z0-9]/.test(raw) ? `_${createHash('sha256').update(raw).digest('hex').slice(0, 6).toUpperCase()}` : '';
   return `OPENFILM_DSH_${id || 'PROVIDER'}${suffix}_API_KEY`;
+}
+
+/**
+ * The credential names DSH itself knows, read from `~/.dsh/.credentials.yaml`: names only, never a value. A
+ * provider whose key DSH holds reports `dsh`, in the app and in the launcher's scan alike.
+ * @param {{ home?: string, readFile?: typeof readFileSync, parse?: (text: string) => any }} [options]
+ */
+export function dshCredentialRefs({ home = homedir(), readFile = readFileSync, parse = parseYaml } = {}) {
+  try {
+    const doc = parse(readFile(join(home, '.dsh', '.credentials.yaml'), 'utf8'));
+    const refs = doc?.refs;
+    if (Array.isArray(refs)) return new Set(refs.filter((name) => typeof name === 'string'));
+    if (refs && typeof refs === 'object') return new Set(Object.keys(refs));
+    return new Set();
+  } catch { return new Set(); }
 }
 
 /**
@@ -266,6 +273,97 @@ export function createHarnessRuntime({
       return { ok: true, overlayPath: overlay, warnings, sourceHash: currentHash, backup: previous };
     },
 
+    /**
+     * Add a provider to the overlay, or change the one with that id: the effective profile is read, the provider
+     * merged in, the key stored, and the whole map saved with every other provider intact. A `sourceHash` that no
+     * longer matches is a conflict and writes nothing; a key just stored for it is cleared again. The probe result
+     * comes back with the provider kept either way, so a wrong key can be retried or the provider removed.
+     */
+    async addProvider({ provider = null, apiKey = '', defaultModel = null, sourceHash = null } = {}) {
+      const id = String(provider?.id ?? '').trim();
+      if (!id) return { ok: false, code: 'invalid-provider', error: 'A provider id is needed.' };
+      const key = typeof apiKey === 'string' ? apiKey.trim() : '';
+      if (key && !/^[\x21-\x7e]+$/.test(key)) {
+        return { ok: false, code: 'invalid-key', error: 'An API key is printable ASCII with no spaces. Paste the key itself, not a label or translated text.' };
+      }
+      const read = await this.read();
+      if (!read.ok) return read;
+      if (sourceHash != null && read.profile.profileHash !== sourceHash) {
+        return { ok: false, code: 'conflict', sourceHash: read.profile.profileHash,
+          error: 'The harness configuration changed since it was read. Read it again before saving.' };
+      }
+      const before = read.profile.providers.find((item) => item.id === id) ?? null;
+      const models = provider?.models === undefined ? before?.models ?? []
+        : (Array.isArray(provider.models) ? provider.models : [])
+          .map((model) => (typeof model === 'string' ? { id: model } : model));
+      const merged = normalizeProvider(id, { ...(before ?? {}), ...provider, models }, before?.origin ?? 'openfilm');
+      const next = before ? read.profile.providers.map((item) => (item.id === id ? merged : item)) : [...read.profile.providers, merged];
+      const wanted = defaultModel ?? read.profile.defaultModel;
+      if (!validModelRef(next, wanted)) return { ok: false, code: 'invalid-provider', error: 'The model is not one of the provider\'s models.' };
+      if (key) {
+        const stored = await this.setKey({ providerId: id, key });
+        if (!stored.ok) return stored;
+      }
+      const saved = await this.save({
+        providers: next,
+        defaultModel: wanted,
+        acpModel: wanted,
+        sourceHash: sourceHash ?? read.profile.profileHash,
+      });
+      if (!saved.ok) {
+        if (key) await this.setKey({ providerId: id, key: '' });
+        return saved;
+      }
+      return {
+        ok: true,
+        providerId: id,
+        created: !before,
+        overlayPath: saved.overlayPath,
+        backup: saved.backup ?? null,
+        sourceHash: saved.sourceHash,
+        warnings: saved.warnings ?? [],
+        probe: key ? await this.probe({ providerId: id }) : null,
+      };
+    },
+
+    /**
+     * Remove a provider from the overlay and forget its key. Removing the last provider deletes the overlay (with a
+     * backup) rather than writing an empty one, so DSH falls back to its own configuration.
+     */
+    async removeProvider({ providerId = '', sourceHash = null } = {}) {
+      const id = String(providerId ?? '');
+      if (!id) return { ok: false, code: 'invalid-provider', error: 'A provider id is needed.' };
+      const read = await this.read();
+      if (!read.ok) return read;
+      if (sourceHash != null && read.profile.profileHash !== sourceHash) {
+        return { ok: false, code: 'conflict', sourceHash: read.profile.profileHash,
+          error: 'The harness configuration changed since it was read. Read it again before saving.' };
+      }
+      const target = read.profile.providers.find((item) => item.id === id);
+      if (!target) return { ok: false, code: 'provider-missing', error: 'That provider is not in the profile.' };
+      const providers = read.profile.providers.filter((item) => item.id !== id);
+      const without = (ref) => (ref && ref.provider === id ? null : ref);
+      if (!providers.length) {
+        if (target.origin === 'dsh' || !exists(overlay)) {
+          return { ok: false, code: 'dsh-owned', error: `${target.displayName ?? id} is DSH's own provider; OpenFilm does not remove it.` };
+        }
+        const kept = backup(overlay);
+        unlink(overlay);
+        await this.setKey({ providerId: id, key: '' });
+        try { onSaved({ overlayPath: overlay, providers: [] }); } catch { /* the overlay is gone either way */ }
+        return { ok: true, providerId: id, overlayPath: null, backup: kept, sourceHash: read.profile.profileHash };
+      }
+      const saved = await this.save({
+        providers,
+        defaultModel: without(read.profile.defaultModel),
+        acpModel: without(read.profile.acpModel),
+        sourceHash: sourceHash ?? read.profile.profileHash,
+      });
+      if (!saved.ok) return saved;
+      await this.setKey({ providerId: id, key: '' });
+      return { ok: true, providerId: id, overlayPath: saved.overlayPath, backup: saved.backup ?? null, sourceHash: saved.sourceHash, warnings: saved.warnings ?? [] };
+    },
+
     /** Store (or clear, with an empty key) one provider's key. The key never comes back out of this call.
      *  An API key is printable ASCII: a non-Latin-1 character cannot go in an HTTP header, and is refused here
      *  rather than at the first request. */
@@ -346,6 +444,8 @@ export function createHarnessRuntime({
  *
  *   desktop:harness:read    { harness, profile, refresh? } → { ok, profile }
  *   desktop:harness:save    { providers, defaultModel, acpModel, sourceHash } → { ok, overlayPath, warnings }
+ *   desktop:harness:add-provider    { provider, apiKey, defaultModel, sourceHash } → { ok, providerId, probe }
+ *   desktop:harness:remove-provider { providerId, sourceHash } → { ok, providerId }
  *   desktop:harness:probe   { providerId } → { ok, latencyMs, models?, error? }
  *   desktop:harness:key     { providerId, key } → { ok, last4 }
  *   desktop:harness:sync    { from: 'acp', to: 'desktop' } → { ok, path, backup }
@@ -365,6 +465,8 @@ export function registerHarnessIpc(ipcMain, { harness, trusted }) {
   });
   handle('desktop:harness:read', (opts) => harness.read(opts));
   handle('desktop:harness:save', (opts) => harness.save(opts));
+  handle('desktop:harness:add-provider', (opts) => harness.addProvider(opts));
+  handle('desktop:harness:remove-provider', (opts) => harness.removeProvider(opts));
   handle('desktop:harness:probe', (opts) => harness.probe(opts));
   handle('desktop:harness:key', (opts) => harness.setKey(opts));
   handle('desktop:harness:sync', (opts) => harness.sync(opts));

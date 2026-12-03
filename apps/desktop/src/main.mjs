@@ -11,10 +11,9 @@
  */
 import { BaseWindow, Menu, Notification, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, safeStorage, screen, shell } from 'electron';
 import { execFile } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
-import { parse as parseYaml } from 'yaml';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { FLAVOR, IDENTITY, PRODUCT_NAME } from './flavor.mjs';
@@ -40,11 +39,15 @@ import { createAgentUpdates } from './agent-updates.mjs';
 import { AGENTS, checkAgentProgram, closeEverySession, diagnoseAgent, forgetAgentStatus, listAgents, localAgent, openAgentInstaller, openAgentUpdate, openAgentSignIn, setChosenPaths, signOutAgent } from './agents.mjs';
 import { detectAgentInstallation } from './agent-installation.mjs';
 import { catalogFile, loadCatalog } from './harness-catalog.mjs';
-import { createHarnessRuntime, registerHarnessIpc } from './harness-ipc.mjs';
+import { createHarnessRuntime, dshCredentialRefs, registerHarnessIpc } from './harness-ipc.mjs';
+import { findQoder, findWorkBuddy } from './bundled-agents.mjs';
+import { createDiscovery } from './harness-discovery.mjs';
+import { createProviderApply } from './provider-apply.mjs';
+import { listModels } from './model-list.mjs';
 import { harnessKeys } from './harness-keys.mjs';
 import { createModelPlatform, dshApplyPayload } from './model-platform.mjs';
 import { registerModelPlatformIpc } from './model-platform-ipc.mjs';
-import { createSetup, registerSetupIpc } from './setup-ipc.mjs';
+import { createSetup, registerSetupIpc, setupRequest } from './setup-ipc.mjs';
 import { agentUsage, forgetAgentUsage } from './agent-usage.mjs';
 import { installOpenfilmCommand } from './openfilm-command.mjs';
 import { startUpdates } from './updates.mjs';
@@ -62,17 +65,6 @@ const mac = process.platform === 'darwin';
 const windows = process.platform === 'win32';
 /** Windows' window buttons over the top bar: the board's color, and the text's */
 const overlayColours = (t) => ({ color: t === 'dark' ? '#111114' : '#e9e9eb', symbolColor: t === 'dark' ? '#ebebed' : '#161619', height: 32 });
-
-/** DSH's own credential refs (names only: the values never leave its file). */
-function dshCredentialRefs() {
-  try {
-    const doc = parseYaml(readFileSync(join(homedir(), '.dsh', '.credentials.yaml'), 'utf8'));
-    const refs = doc?.refs;
-    if (Array.isArray(refs)) return new Set(refs.filter((name) => typeof name === 'string'));
-    if (refs && typeof refs === 'object') return new Set(Object.keys(refs));
-    return new Set();
-  } catch { return new Set(); }
-}
 
 /* HTML-in-Canvas in Studio's viewer, as in the renderer (the `openfilm` package's src/host.mjs) */
 app.commandLine.appendSwitch('enable-blink-features', 'CanvasDrawElement');
@@ -882,12 +874,45 @@ async function start() {
     applyDsh: async (profile) => harness.save(dshApplyPayload(profile)),
   });
   registerModelPlatformIpc(ipcMain, { models: modelPlatform, trusted: fromPage });
+  /* the scan both first-run entries share: DSH in depth, then the programs this computer has */
+  const discovery = createDiscovery({
+    harness,
+    detect: (id) => detectAgentInstallation(id),
+    workbuddy: () => findWorkBuddy(),
+    qoder: () => findQoder(),
+  });
+  /* the wizard's one write path: DSH's overlay, OpenFilm's own key, or Claude Code's / Codex's own file */
+  const providerApply = createProviderApply({
+    harness,
+    modelPlatform,
+    roster: { saveOwnModel: (config) => roster.saveOwnModel(config) },
+  });
+  /* an installed but stopped application, only after the person said to start it */
+  const startHarness = async (id) => {
+    if (id !== 'workbuddy') return { ok: false, code: 'unsupported', error: 'That program starts with its own conversation.' };
+    const found = findWorkBuddy();
+    if (!found.installed || !found.app) return { ok: false, code: 'absent', error: 'WorkBuddy was not found on this computer.' };
+    try {
+      const failure = await shell.openPath(found.app);
+      return failure ? { ok: false, code: 'failed', error: failure } : { ok: true };
+    } catch (e) {
+      return { ok: false, code: 'failed', error: e instanceof Error ? e.message : String(e) };
+    }
+  };
   /* the first-run panel: each agent's own state, independent of the others; dismissals and the default agent are kept
      in readiness.json, so they survive a restart (unlike the chat's in-memory lastAgent) */
   const setup = createSetup({
     dataDir: DATA,
-    harnesses: ['deepseek', 'claude', 'codex'].map((id) => ({ id, label: AGENTS[id]?.label ?? id })),
+    harnesses: ['deepseek', 'claude', 'codex', 'workbuddy', 'qoder'].map((id) => ({ id, label: AGENTS[id]?.label ?? id })),
     detect: async (id) => {
+      if (id === 'workbuddy') {
+        const found = findWorkBuddy();
+        return { found: found.installed, cli: found.cli, evidencePath: found.cli ?? found.app ?? null };
+      }
+      if (id === 'qoder') {
+        const found = findQoder();
+        return { found: found.installed, cli: found.cli, evidencePath: found.cli ?? null };
+      }
       const found = detectAgentInstallation(id);
       if (!found.installed) return { found: false };
       if (id !== 'deepseek') return { found: true, cli: found.cli, evidencePath: found.cli?.path ?? null };
@@ -901,6 +926,11 @@ async function start() {
         keySources: Object.fromEntries(profile.providers.map((provider) => [provider.id, provider.keyStatus])),
         defaultModel: profile.defaultModel, evidencePath: profile.path };
     },
+    discovery,
+    apply: providerApply,
+    modelList: { list: (input) => listModels(input) },
+    startHarness,
+    request: setupRequest(process.argv, process.env),
   });
   registerSetupIpc(ipcMain, { setup, trusted: fromPage });
   localAgents = registerLocalAgentIpc(ipcMain, {

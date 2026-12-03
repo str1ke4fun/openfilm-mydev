@@ -58,7 +58,7 @@ test('no state ever carries a key, only where it came from', () => {
 test('readiness keeps dismissals and the default agent across a restart', () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'openfilm-setup-'));
   const read = readReadiness(dataDir);
-  assert.deepEqual(read, { version: 1, dismissed: [], defaultAgent: null });
+  assert.deepEqual(read, { version: 1, dismissed: [], defaultAgent: null, onboardedAt: null, wizardDismissedAt: null });
   const readiness = createReadiness({ dataDir });
   readiness.dismiss('deepseek');
   readiness.dismiss('deepseek');
@@ -71,6 +71,17 @@ test('readiness keeps dismissals and the default agent across a restart', () => 
   assert.equal(readReadiness(dataDir).defaultAgent, null);
   assert.equal(existsSync(readinessFile(dataDir)), true);
   assert.equal(writeReadiness(dataDir, { dismissed: ['x'] }).dismissed[0], 'x');
+});
+
+test('finishing or closing the wizard is remembered, and a bad stamp is dropped', () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'openfilm-setup-'));
+  const readiness = createReadiness({ dataDir });
+  readiness.complete(new Date('2026-12-03T10:00:00Z'));
+  assert.equal(readReadiness(dataDir).onboardedAt, '2026-12-03T10:00:00.000Z');
+  readiness.dismissWizard(new Date('2026-12-04T10:00:00Z'));
+  assert.equal(readReadiness(dataDir).wizardDismissedAt, '2026-12-04T10:00:00.000Z');
+  assert.equal(readReadiness(dataDir).onboardedAt, '2026-12-03T10:00:00.000Z');
+  assert.equal(writeReadiness(dataDir, { wizardDismissedAt: 'yesterday' }).wizardDismissedAt, null);
 });
 
 test('aggregate keeps each harness independent and marks the default', () => {

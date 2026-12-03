@@ -256,8 +256,12 @@ export interface DesktopBridge {
   harness?: {
     read(opts?: { harness?: string; profile?: string }): Promise<{ ok: boolean; profile?: HarnessProfile; overlayPath?: string | null; catalog?: unknown; code?: string; error?: string }>;
     save(opts?: Record<string, unknown>): Promise<{ ok: boolean; overlayPath?: string; warnings?: unknown[]; code?: string; error?: string }>;
-    probe(opts: { providerId: string }): Promise<{ ok: boolean; latencyMs?: number; error?: string; code?: string }>;
+    probe(opts: { providerId: string }): Promise<{ ok: boolean; latencyMs?: number; models?: string[]; error?: string; code?: string }>;
     setKey(opts: { providerId: string; key: string }): Promise<{ ok: boolean; last4?: string | null; error?: string }>;
+    /** The first-run wizard's write: a provider merged into the OpenFilm overlay, never DSH's own file. */
+    addProvider?(opts: { provider: Record<string, unknown>; apiKey: string; defaultModel?: Record<string, unknown> | null; sourceHash?: string | null }): Promise<{ ok: boolean; providerId?: string; probe?: { ok: boolean; latencyMs?: number; models?: string[]; error?: string } | null; code?: string; error?: string }>;
+    /** Takes a provider (and its sealed key) out of the overlay again; the last one removes the overlay, with a backup. */
+    removeProvider?(opts: { providerId: string; sourceHash?: string | null }): Promise<{ ok: boolean; providerId?: string; overlayPath?: string | null; code?: string; error?: string }>;
   };
   /** Readiness (apps/desktop/src/setup-ipc.mjs): each harness's state, dismissals, the default agent. */
   setup?: {
@@ -265,6 +269,20 @@ export interface DesktopBridge {
     check(): Promise<unknown>;
     dismiss(id: string): Promise<unknown>;
     setDefaultAgent(id: string | null): Promise<unknown>;
+    scan(deep?: boolean): Promise<{ ok: boolean; report?: unknown; code?: string; error?: string }>;
+    start(id: string): Promise<{ ok: boolean; started?: boolean; code?: string; error?: string }>;
+    /** The models the service at the draft's address serves, asked only when the person presses the button. */
+    listModels?(input: { baseURL?: string; api?: string; key?: string }): Promise<{
+      ok: boolean; models?: Array<{ id: string; name?: string }>; code?: string; error?: string; url?: string; status?: number;
+    }>;
+    configure(draft: Record<string, unknown>): Promise<{
+      ok: boolean; code?: string; error?: string; destination?: string; harnessId?: string; providerId?: string;
+      model?: string; modelId?: string; profileId?: string; file?: string; overlayPath?: string; backup?: string | null;
+      warnings?: string[]; probe?: { ok: boolean; latencyMs?: number; models?: string[]; error?: string };
+    }>;
+    complete(): Promise<{ ok: boolean; onboardedAt?: string | null }>;
+    dismissWizard(): Promise<{ ok: boolean; wizardDismissedAt?: string | null }>;
+    open(): Promise<{ ok: boolean; open: boolean; preselect: string | null; onboardedAt?: string | null }>;
   };
   /** The model platform (apps/desktop/src/model-platform-ipc.mjs): Claude Code, Codex and DSH. */
   models?: {

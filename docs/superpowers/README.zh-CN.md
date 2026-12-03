@@ -25,7 +25,7 @@
 
 | ID | 文档 | 类型 | 状态 | 关联需求 / 文档 |
 | --- | --- | --- | --- | --- |
-| SPEC-000 | [SPEC-000 定制客户端总设计](specs/2026-11-20-custom-client-design.zh-CN.md) | spec | 草案 | R-001…R-516 |
+| SPEC-000 | [SPEC-000 定制客户端总设计](specs/2026-11-20-custom-client-design.zh-CN.md) | spec | 草案 | R-001…R-522 |
 | SPEC-001 | [SPEC-001 安装与首次运行](specs/2026-11-20-install-flow-design.zh-CN.md) | spec | 待审 | R-501、R-403、R-506、R-507、R-508 |
 | SPEC-002 | [SPEC-002 Harness Provider](specs/2026-11-20-harness-providers-design.zh-CN.md) | spec | 待审 | R-502、R-506、R-507、R-508 |
 | SPEC-003 | [SPEC-003 媒体 Provider 总览](specs/2026-11-20-media-providers-design.zh-CN.md) | spec | 待审 | [SPEC-004](specs/2026-11-20-media-provider-contract-design.zh-CN.md)、R-509、R-503、R-504、R-505、R-507、R-508 |
@@ -45,6 +45,7 @@
 | SPEC-017 | [SPEC-017 拆解证据的有效性、弃权与消费门控](specs/2026-11-27-breakdown-evidence-validity-design.zh-CN.md) | spec | 草案 · 部分实现（M1） | [SPEC-013](specs/2026-11-24-portable-evidence-package-design.zh-CN.md)、[SPEC-016](specs/2026-11-27-rea-capability-transfer-design.zh-CN.md)、[SPEC-018](specs/2026-11-27-complete-card-enrichment-design.zh-CN.md)、[RES-019](research/2026-11-27-wingman-library-capability-measurement.zh-CN.md)、[RES-018](research/2026-11-26-rea-video-atomic-capabilities.zh-CN.md)、R-511、R-513、R-517、R-518 |
 | SPEC-018 | [SPEC-018 完整素材卡与分层增强协议](specs/2026-11-27-complete-card-enrichment-design.zh-CN.md) | spec | 草案 · 部分实现（M1–M2） | [SPEC-013](specs/2026-11-24-portable-evidence-package-design.zh-CN.md)、[SPEC-014](specs/2026-11-25-material-cards-ui-and-agent-loop-design.zh-CN.md)、[SPEC-017](specs/2026-11-27-breakdown-evidence-validity-design.zh-CN.md)、[RES-019](research/2026-11-27-wingman-library-capability-measurement.zh-CN.md)、R-514、R-515、R-517、R-518 |
 | SPEC-019 | [SPEC-019 素材范围与派生资产](specs/2026-11-27-range-and-derived-assets-design.zh-CN.md) | spec | 已实现（M1–M2；M3 顺延） | R-519、R-520、R-521、[SPEC-005](specs/2026-11-20-clip-perception-design.zh-CN.md)、[SPEC-013](specs/2026-11-24-portable-evidence-package-design.zh-CN.md)、[SPEC-014](specs/2026-11-25-material-cards-ui-and-agent-loop-design.zh-CN.md)、[SPEC-017](specs/2026-11-27-breakdown-evidence-validity-design.zh-CN.md)、[SPEC-018](specs/2026-11-27-complete-card-enrichment-design.zh-CN.md)、[RES-020](research/2026-11-27-film-workflow-graph.zh-CN.md) |
+| SPEC-020 | [SPEC-020 Harness 自动连接与首启向导](specs/2026-12-03-harness-autolink-design.zh-CN.md) | spec | 已实现 | R-522、[SPEC-001](specs/2026-11-20-install-flow-design.zh-CN.md)、[SPEC-002](specs/2026-11-20-harness-providers-design.zh-CN.md)、[SPEC-006](specs/2026-11-20-novice-onboarding-design.zh-CN.md)、[计划](plans/2026-12-03-harness-autolink.zh-CN.md) |
 | EX-001 | [EX-001 provider catalog 示例](specs/examples/providers.catalog.example.json) | example | 参考 | R-507 |
 | EX-002 | [EX-002 媒体 catalog 示例](specs/examples/media.catalog.example.json) | example | 参考 | [SPEC-003](specs/2026-11-20-media-providers-design.zh-CN.md)、R-509 |
 | TPL-001 | [TPL-001 需求设计模板](templates/requirement-design.zh-CN.md) | template | 参考 | — |
