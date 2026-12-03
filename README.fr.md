@@ -5,8 +5,8 @@
 <p align="center">L'agent vidéo IA open source.</p>
 <p align="center">
   <a href="https://www.npmjs.com/package/openfilm"><img alt="npm" src="https://img.shields.io/npm/v/openfilm?style=flat-square" /></a>
-  <a href="https://github.com/openfilm/openfilm/actions/workflows/ci.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/openfilm/openfilm/ci.yml?style=flat-square&branch=main&label=build" /></a>
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/openfilm/openfilm?style=flat-square" /></a>
+  <a href="https://github.com/str1ke4fun/openfilm-mydev/actions/workflows/ci.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/str1ke4fun/openfilm-mydev/ci.yml?style=flat-square&branch=main&label=build" /></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/str1ke4fun/openfilm-mydev?style=flat-square" /></a>
 </p>
 
 <p align="center">
@@ -61,7 +61,7 @@ Vous et l'agent travaillez sur le même film, ensemble et en direct. Tout ce que
 **Votre propre agent de code.** Ajoutez le skill (Node 22.2+ et ffmpeg requis), puis demandez un film :
 
 ```bash
-npx skills add openfilm/openfilm
+npx skills add str1ke4fun/openfilm-mydev
 ```
 
 > Crée une vidéo de lancement de 20 secondes pour mon CLI, avec de la musique.
@@ -118,7 +118,7 @@ window.film = {
 
 ### Contribuer
 
-Pour lancer OpenFilm depuis les sources ou envoyer une pull request, lisez [CONTRIBUTING.md](CONTRIBUTING.md). Signalez les bugs dans les [Issues](https://github.com/openfilm/openfilm/issues) avec le rapport obtenu via Settings → Developer → Copy report, et les problèmes de sécurité comme l'explique [SECURITY.md](SECURITY.md).
+Pour lancer OpenFilm depuis les sources ou envoyer une pull request, lisez [CONTRIBUTING.md](CONTRIBUTING.md). Signalez les bugs dans les [Issues](https://github.com/str1ke4fun/openfilm-mydev/issues) avec le rapport obtenu via Settings → Developer → Copy report, et les problèmes de sécurité comme l'explique [SECURITY.md](SECURITY.md).
 
 ### Star History
 

@@ -1,6 +1,6 @@
 # OpenFilm 给 Agent 的工具：运作方式、约定与「AI 全自动剪片」全流程分析
 
-> 范围：仓库 `D:\openfilm`（版本 0.4.0，commit 715c3a6）。本文只做分析，没有改动任何代码。
+> 范围：仓库 `<repo>`（版本 0.4.0，commit 715c3a6）。本文只做分析，没有改动任何代码。
 > 路径约定：除非写了完整路径，`src/`、`studio/`、`plugins/`、`manual/`、`bin/`、`library/`、`scripts/`、`SPEC.md` 都在 `packages/openfilm/` 下；桌面端代码（`pi-*.mjs`、`agents.mjs`、`connectors.mjs`、`chat/src/…` 等）在 `apps/desktop/` 下。行号是阅读时的位置，后续提交可能会让它们偏移几行。
 > 标记：**[文档]** 表示 skill / 提示词 / 注释里明确写了；**[推断]** 表示由代码行为推出、文档没有直接说。
 
@@ -31,7 +31,7 @@
 ```
 
 - agent 和 OpenFilm 之间**只有两条通道**：文件系统（读写 `film.html`、页面、`assets/`）和 `openfilm` CLI 的 stdout/stderr。Studio 通过监视文件变化看到 agent 的修改。
-- 终端里的外部 agent 也能用，入口 skill 只有一句：`Run npx -y openfilm@latest and follow what it prints`（`D:\openfilm\skills\openfilm\SKILL.md`）。
+- 终端里的外部 agent 也能用，入口 skill 只有一句：`Run npx -y openfilm@latest and follow what it prints`（`<repo>\skills\openfilm\SKILL.md`）。
 
 ## 2. 工具清单
 

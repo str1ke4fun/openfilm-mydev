@@ -33,8 +33,8 @@ related: [SPEC-010, R-511, R-503, RES-002, RES-004, RES-007]
 
 | 代号 | 文件 | 时长 / 采样 | 画面内容 |
 | --- | --- | --- | --- |
-| A `led-visualizer` | `C:/Users/ASUS/Videos/2026-10-05_15-58-59.mkv` | 374.2 s；50 帧 | 暗室里的 LED 视觉装置；蓝紫/品红为主，亮度集中在低段 |
-| B `game-cinematic` | `C:/Users/ASUS/Videos/2026-10-05_15-41-54.mkv` | 214.3 s；50 帧 | 第三人称游戏过场；灰石/土色，高光偏暖，整体低饱和 |
+| A `led-visualizer` | `C:/Users/<you>/Videos/2026-10-05_15-58-59.mkv` | 374.2 s；50 帧 | 暗室里的 LED 视觉装置；蓝紫/品红为主，亮度集中在低段 |
+| B `game-cinematic` | `C:/Users/<you>/Videos/2026-10-05_15-41-54.mkv` | 214.3 s；50 帧 | 第三人称游戏过场；灰石/土色，高光偏暖，整体低饱和 |
 
 两段源文件都是 1920×1200、60 fps、H.264 High、yuv420p、BT.709、tv range、SDR。拟合与指标在 320×180 上取 50 个均匀采样帧（约 72 万像素对）；预览图用 480×300。320×180 与源 16:10 有约 11% 的垂直压缩，只影响几何，不改变色彩统计。
 
@@ -387,7 +387,7 @@ node .dev/color-research/real-tree.mjs
   "amount": 1,
   "source": {
     "type": "single-clip",
-    "file": "C:/Users/ASUS/Videos/2026-10-05_15-58-59.mkv",
+    "file": "C:/Users/<you>/Videos/2026-10-05_15-58-59.mkv",
     "duration": 374.2,
     "frames": 50,
     "anchor": "canonical-neutral-v1: gray-world WB + luma CDF to 0.95*p^2.2 + chroma to 0.05 (linear)"
@@ -431,7 +431,7 @@ node .dev/color-research/real-tree.mjs
   "amount": 1,
   "source": {
     "type": "single-clip",
-    "file": "C:/Users/ASUS/Videos/2026-10-05_15-41-54.mkv",
+    "file": "C:/Users/<you>/Videos/2026-10-05_15-41-54.mkv",
     "duration": 214.3,
     "frames": 50,
     "anchor": "canonical-neutral-v1: gray-world WB + luma CDF to 0.95*p^2.2 + chroma to 0.05 (linear)"

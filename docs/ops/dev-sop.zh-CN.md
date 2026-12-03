@@ -19,7 +19,7 @@
 1. 确认基线干净：
 
    ```powershell
-   git -C D:\openfilm\.worktrees\dev status --porcelain
+   git -C <repo>\.worktrees\dev status --porcelain
    ```
 
    只应有被忽略的生成物；有未提交改动先处理，不要在别人的半成品上开新分支。
@@ -27,13 +27,13 @@
 2. 从 `dev` 开新 worktree 和分支：
 
    ```powershell
-   git -C D:\openfilm worktree add .worktrees/feat/R-xxx-topic -b feat/R-xxx-topic dev
+   git -C <repo> worktree add .worktrees/feat/R-xxx-topic -b feat/R-xxx-topic dev
    ```
 
 3. 核对分支真的检出在这个 worktree：
 
    ```powershell
-   git -C D:\openfilm\.worktrees\feat\R-xxx-topic rev-parse --abbrev-ref HEAD
+   git -C <repo>\.worktrees\feat\R-xxx-topic rev-parse --abbrev-ref HEAD
    ```
 
    输出必须是 `feat/R-xxx-topic`。如果显示 `HEAD`，说明这是 detached 副本：不要在这里提交，先找到真正检出该分支的 worktree（`git worktree list`）。
@@ -41,7 +41,7 @@
 4. 安装依赖：
 
    ```powershell
-   pnpm -C D:\openfilm\.worktrees\feat\R-xxx-topic install
+   pnpm -C <repo>\.worktrees\feat\R-xxx-topic install
    ```
 
    `packages/openfilm/vendor/` 由 `prepare` 中的 `sync-breakdown.mjs` 生成，已被忽略；不要提交它。
@@ -55,9 +55,9 @@
 写 spec、research、需求或计划前，先在 `dev` 上查下一个空号：
 
 ```powershell
-git -C D:\openfilm\.worktrees\dev grep -n 'SPEC-0' -- docs/superpowers/README.zh-CN.md
-git -C D:\openfilm\.worktrees\dev grep -n 'RES-0' -- docs/superpowers/README.zh-CN.md
-git -C D:\openfilm\.worktrees\dev grep -n 'R-5' -- docs/superpowers/specs/2026-11-20-custom-client-design.zh-CN.md
+git -C <repo>\.worktrees\dev grep -n 'SPEC-0' -- docs/superpowers/README.zh-CN.md
+git -C <repo>\.worktrees\dev grep -n 'RES-0' -- docs/superpowers/README.zh-CN.md
+git -C <repo>\.worktrees\dev grep -n 'R-5' -- docs/superpowers/specs/2026-11-20-custom-client-design.zh-CN.md
 ```
 
 规则：
@@ -96,13 +96,13 @@ git -C D:\openfilm\.worktrees\dev grep -n 'R-5' -- docs/superpowers/specs/2026-1
 然后把最新的 `dev` 合进功能分支，解决冲突并重跑上面的检查：
 
 ```powershell
-git -C D:\openfilm\.worktrees\feat\R-xxx-topic merge dev
+git -C <repo>\.worktrees\feat\R-xxx-topic merge dev
 ```
 
 合并回 `dev` 用 `--no-ff`，保留一条可追溯的合并提交：
 
 ```powershell
-git -C D:\openfilm\.worktrees\dev merge --no-ff feat/R-xxx-topic
+git -C <repo>\.worktrees\dev merge --no-ff feat/R-xxx-topic
 ```
 
 冲突处理约定：
@@ -115,7 +115,7 @@ git -C D:\openfilm\.worktrees\dev merge --no-ff feat/R-xxx-topic
 出现无法判断的冲突时中止合并，不要强行提交：
 
 ```powershell
-git -C D:\openfilm\.worktrees\dev merge --abort
+git -C <repo>\.worktrees\dev merge --abort
 ```
 
 ## 6. 合并后清理
@@ -123,10 +123,10 @@ git -C D:\openfilm\.worktrees\dev merge --abort
 1. 确认功能分支没有未提交改动，再删 worktree 和分支：
 
    ```powershell
-   git -C D:\openfilm\.worktrees\feat\R-xxx-topic status --porcelain
-   git -C D:\openfilm worktree remove .worktrees/feat/R-xxx-topic
-   git -C D:\openfilm branch -d feat/R-xxx-topic
-   git -C D:\openfilm worktree prune
+   git -C <repo>\.worktrees\feat\R-xxx-topic status --porcelain
+   git -C <repo> worktree remove .worktrees/feat/R-xxx-topic
+   git -C <repo> branch -d feat/R-xxx-topic
+   git -C <repo> worktree prune
    ```
 
 2. 如果分支被别的 worktree 检出，先在那个 worktree 切走，再删。

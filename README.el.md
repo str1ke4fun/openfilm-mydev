@@ -5,8 +5,8 @@
 <p align="center">Ο πράκτορας AI για βίντεο, ανοιχτού κώδικα.</p>
 <p align="center">
   <a href="https://www.npmjs.com/package/openfilm"><img alt="npm" src="https://img.shields.io/npm/v/openfilm?style=flat-square" /></a>
-  <a href="https://github.com/openfilm/openfilm/actions/workflows/ci.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/openfilm/openfilm/ci.yml?style=flat-square&branch=main&label=build" /></a>
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/openfilm/openfilm?style=flat-square" /></a>
+  <a href="https://github.com/str1ke4fun/openfilm-mydev/actions/workflows/ci.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/str1ke4fun/openfilm-mydev/ci.yml?style=flat-square&branch=main&label=build" /></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/str1ke4fun/openfilm-mydev?style=flat-square" /></a>
 </p>
 
 <p align="center">
@@ -61,7 +61,7 @@
 **Ο δικός σας πράκτορας προγραμματισμού.** Προσθέστε τη δεξιότητα (χρειάζεται Node 22.2+ και ffmpeg) και μετά ζητήστε μια ταινία:
 
 ```bash
-npx skills add openfilm/openfilm
+npx skills add str1ke4fun/openfilm-mydev
 ```
 
 > Φτιάξε ένα βίντεο παρουσίασης 20 δευτερολέπτων για το CLI μου, με μουσική.
@@ -118,7 +118,7 @@ window.film = {
 
 ### Συνεισφορά
 
-Για να τρέξετε το OpenFilm από τον πηγαίο κώδικα ή να στείλετε ένα pull request, διαβάστε το [CONTRIBUTING.md](CONTRIBUTING.md). Αναφέρετε σφάλματα στα [Issues](https://github.com/openfilm/openfilm/issues) μαζί με την αναφορά από Settings → Developer → Copy report, και ζητήματα ασφαλείας όπως περιγράφει το [SECURITY.md](SECURITY.md).
+Για να τρέξετε το OpenFilm από τον πηγαίο κώδικα ή να στείλετε ένα pull request, διαβάστε το [CONTRIBUTING.md](CONTRIBUTING.md). Αναφέρετε σφάλματα στα [Issues](https://github.com/str1ke4fun/openfilm-mydev/issues) μαζί με την αναφορά από Settings → Developer → Copy report, και ζητήματα ασφαλείας όπως περιγράφει το [SECURITY.md](SECURITY.md).
 
 ### Star History
 

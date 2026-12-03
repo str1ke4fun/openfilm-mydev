@@ -21,7 +21,14 @@
  *     start?: number, end?: number, stride?: number, max?: number,
  *     width?: number, height?: number, fps?: number
  *   }): AsyncIterable<Frame>,
- *   scenes?(src: import('../schema/source.mjs').SourceRef, opts?: { threshold?: number }): Promise<number[]>
+ *   scenes?(src: import('../schema/source.mjs').SourceRef, opts?: { threshold?: number }): Promise<number[]>,
+ *   faces?(src: import('../schema/source.mjs').SourceRef, opts?: {
+ *     start?: number, end?: number, max?: number
+ *   }): Promise<{ t?: number, box: [number, number, number, number] }[]>,
+ *   ocr?(src: import('../schema/source.mjs').SourceRef, opts?: {
+ *     start?: number, end?: number, fps?: number, max?: number,
+ *     width?: number, height?: number
+ *   }): Promise<{ t: number, text: string, bbox: [number, number, number, number], confidence: number }[]>
  * }} FrameProvider
  */
 
@@ -31,16 +38,33 @@
  *     sr?: number, ch?: number, start?: number, end?: number
  *   }): Promise<Float32Array[]>,
  *   probe(src: import('../schema/source.mjs').SourceRef): Promise<import('../schema/source.mjs').Tech>,
- *   loudness?(src: import('../schema/source.mjs').SourceRef): Promise<{
- *     integratedLufs: number, truePeakDbfs?: number, lra?: number
- *   }>,
+ *   loudness?(src: import('../schema/source.mjs').SourceRef, opts?: {
+ *     start?: number, end?: number
+ *   }): Promise<{ integratedLufs: number, truePeakDbfs?: number, lra?: number }>,
+ *   loudnessRange?(src: import('../schema/source.mjs').SourceRef, opts: {
+ *     start: number, end: number
+ *   }): Promise<{ integratedLufs: number, truePeakDbfs?: number, lra?: number }>,
  *   vad?(src: import('../schema/source.mjs').SourceRef, opts?: {
  *     sr?: number
  *   }): Promise<{ t0: number, t1: number, probability: number }[]>,
  *   transcribe?(src: import('../schema/source.mjs').SourceRef, opts?: {
  *     language?: string
- *   }): Promise<{ text: string, t0: number, t1: number, words?: unknown[] }[]>
+ *   }): Promise<{
+ *     text: string, t0: number, t1: number,
+ *     words?: { t0: number, t1: number, text: string, confidence?: number }[]
+ *   }[]>,
+ *   stems?(src: import('../schema/source.mjs').SourceRef, opts?: {
+ *     model?: string, sr?: number
+ *   }): Promise<{ sr: number, stems: Record<string, Float32Array[]> }>,
+ *   diarize?(src: import('../schema/source.mjs').SourceRef, opts?: {
+ *     maxSpeakers?: number
+ *   }): Promise<{ t0: number, t1: number, speaker: string }[]>
  * }} AudioProvider
+ *
+ * `stems` returns one channel list per stem (`vocals`, `drums`, `bass`, ...)
+ * at the reported sample rate; `diarize` returns time ranges with a host-owned
+ * speaker label. Neither is a built-in capability: a host provides the model,
+ * and a capability that needs it must report `unsupported` when it is absent.
  */
 
 /** @typedef {{ probe(src: import('../schema/source.mjs').SourceRef): Promise<import('../schema/source.mjs').Tech> }} MediaProbe */

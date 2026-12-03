@@ -2,12 +2,18 @@
 id: SPEC-014
 type: spec
 status: 草案
+implementation: 部分实现
 date: 2026-11-25
 related: [SPEC-005, SPEC-010, SPEC-011, SPEC-012, SPEC-013, R-503, R-511, R-512, R-513, R-514, R-515, RES-009, RES-010, RES-011, RES-012]
 ---
 
 # 素材卡透传与 LLM 剪片闭环：素材库 UI 与 Agent 工具面
 
+> **实现进展（2026-11-27 回填）**：部分实现；Agent CLI 侧已合并，Studio UI 未实现。
+> 已落地（`dev` 3b2d3a2，R-515 已合并 f07f3cd）：`card-summary.mjs`、`cards-store.mjs`（`cards-index/0`、原子写、staleness）、`open|status|find|card|probe|index` 六个命令与 `openfilm.breakdown/0` 信封、`workspace.mjs`、`manual/breakdown/SKILL.md` 及测试。
+> 未落地：A 期全部 Studio 面（`/files/cards`、`/files/analyze`、`workspace/open|prompted`、MediaPool 卡片面、ResourceInspector 证据抽屉、分析按钮/进度/取消、首次打开弹窗、五语 i18n）；C 期 `--color-tree`、证据页与真实片段一致性测试；D 期聊天引用、生成来源联动、时间线徽标。
+> 契约偏差：`find` 不接受 `origin=unknown`/`kind=image`（`breakdown-cli.mjs:361-362`、`breakdown-host.mjs:278`）；`card.probes` 恒为 `[]`（`breakdown-cli.mjs:592`）。
+> 计划状态：`2026-11-25-breakdown-tool-adapter.zh-CN.md` 仍为“待审 / 0 勾选”，但 T1–T12 代码已实现并合并，需回填计划状态。
 > 关联：[SPEC-005](2026-11-20-clip-perception-design.zh-CN.md) 的素材板与 INGEST→DELIVER 工作流、[SPEC-010](2026-11-23-reference-breakdown-design.zh-CN.md) 的参考片拆解、[SPEC-011](2026-11-24-audio-evidence-model-design.zh-CN.md) 的音频证据模型、[SPEC-012](2026-11-24-color-evidence-model-design.zh-CN.md) 的色彩证据模型、[SPEC-013](2026-11-24-portable-evidence-package-design.zh-CN.md) 的可移植证据能力包；R-503、R-511、R-512、R-513、R-514、R-515。
 > 日期：2026-11-25
 > 范围：把 `packages/breakdown` 已经能算出的素材卡，按“用户可行动、可验证”的规则透传到 Studio 素材库；定义用户层信息分级、素材库卡片/筛选/详情抽屉、`.film/cards.json` 读模型，以及 `openfilm breakdown` CLI、`breakdown` 技能与剪片闭环的接入方式。

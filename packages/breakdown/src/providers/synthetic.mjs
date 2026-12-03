@@ -97,6 +97,46 @@ export function createSyntheticFrameProvider({
 }
 
 /**
+ * A deterministic OCR provider: one detection per sample inside each labelled
+ * track. Tests and benches use it instead of shipping OCR weights.
+ * @param {{
+ *   tracks?: { t0: number, t1: number, text: string, bbox: [number, number, number, number], confidence?: number }[],
+ *   fps?: number, max?: number
+ * }} [options]
+ */
+export function createSyntheticOcrProvider({ tracks = [], fps = 4, max = 240 } = {}) {
+  return {
+    kind: /** @type {const} */ ('ocr'),
+    /** @type {import('./types.mjs').FrameProvider['ocr']} */
+    async ocr(_src, opts = {}) {
+      const start = opts.start ?? 0;
+      const end = opts.end ?? Number.POSITIVE_INFINITY;
+      const rate = Math.max(0.1, opts.fps ?? fps);
+      const limit = Math.max(1, opts.max ?? max);
+      /** @type {{ t:number, text:string, bbox:[number,number,number,number], confidence:number }[]} */
+      const out = [];
+      for (const track of tracks) {
+        const from = Math.max(start, track.t0);
+        const to = Math.min(end, track.t1);
+        if (to < from) continue;
+        const count = Math.floor((to - from) * rate + 1e-6) + 1;
+        for (let i = 0; i < count; i++) {
+          out.push({
+            t: Math.round((from + i / rate) * 1000) / 1000,
+            text: track.text,
+            bbox: /** @type {[number, number, number, number]} */ ([...track.bbox]),
+            confidence: track.confidence ?? 0.95,
+          });
+          if (out.length >= limit) break;
+        }
+        if (out.length >= limit) break;
+      }
+      return out.sort((a, b) => a.t - b.t);
+    },
+  };
+}
+
+/**
  * @param {{ sr?: number, seconds?: number, ch?: number, build?: (ctx: { sr: number, n: number, seconds: number }) => Float32Array[] }} [options]
  */
 export function createSyntheticAudioProvider({ sr = 8000, seconds = 6, ch = 1, build } = {}) {

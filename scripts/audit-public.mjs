@@ -61,6 +61,8 @@ const ALLOWED = [
   { file: /^packages\/openfilm\/library\/covers\/[\w-]+\/look\.html$/, check: 'cjk', match: /class="t1"/, why: "a cover's sample words: the template's own example in its language" },
   { file: 'packages/openfilm/scripts/doubao-voices.test.mjs', check: 'cjk', match: /./, why: "the voice list's page as the service writes it, which the script reads" },
   { file: 'apps/desktop/chat/src/components/ModelPlatform.tsx', check: 'cjk', match: /./, why: 'the chat model platform keeps its two languages inline, beside the page it belongs to' },
+  { file: 'tools/launcher/branch_launcher.py', check: 'cjk', match: /./, why: 'the branch launcher is a Chinese-UI developer tool; its labels live inline beside the page they belong to' },
+  { file: 'packages/breakdown/bench/text.mjs', check: 'cjk', match: /字幕/, why: 'the synthetic OCR fixture words the bench renders and scores; they are test data, not prose' },
 ];
 
 const matches = (pattern, value) => (pattern instanceof RegExp ? pattern.test(value) : pattern === value);

@@ -3,7 +3,7 @@ id: SPEC-000
 type: spec
 status: 草案
 date: 2026-11-20
-related: [R-001, R-002, R-003, R-004, R-005, R-006, R-007, R-008, R-009, R-010, R-011, R-012, R-013, R-014, R-015, R-016, R-017, R-018, R-101, R-401, R-402, R-403, R-501, R-502, R-503, R-504, R-505, R-506, R-507, R-508, R-509, R-510, R-511, R-512, R-513, R-514, R-515, R-516, R-522]
+related: [R-001, R-002, R-003, R-004, R-005, R-006, R-007, R-008, R-009, R-010, R-011, R-012, R-013, R-014, R-015, R-016, R-017, R-018, R-101, R-401, R-402, R-403, R-501, R-502, R-503, R-504, R-505, R-506, R-507, R-508, R-509, R-510, R-511, R-512, R-513, R-514, R-515, R-516, R-517, R-518, R-519, R-520, R-521, R-522]
 ---
 
 # 定制客户端设计文档（OpenFilm 二开）
@@ -513,6 +513,11 @@ node apps/desktop/scripts/release.mjs --platform=win
 | R-514 | 素材卡证据的用户层透传与素材库 UI | P1 | 设计中 | 是 |
 | R-515 | 素材卡工具接入 LLM 剪片闭环 | P1 | 设计中 | 是 |
 | R-516 | 参考片色彩模板化与一键复刻 | P1 | 草案 | 是 |
+| R-517 | 拆解证据的有效性、弃权与消费门控 | P0 | 草案 | 是 |
+| R-518 | 完整素材卡与分层增强协议 | P0 | 草案 | 是 |
+| R-519 | 素材区间证据与查询 | P0 | 设计中 | 是 |
+| R-520 | 派生资产血统与回收 | P1 | 设计中 | 是 |
+| R-521 | 区间提案门与 Studio 物化 | P2 | 设计中 | 是 |
 | R-522 | Harness 自动连接与首启配置 | P0 | 已实现 | 是 |
 
 ### 8.3 品牌与身份
@@ -584,6 +589,8 @@ node apps/desktop/scripts/release.mjs --platform=win
 | R-513 | 可移植证据能力包（Node） | P1 | 已定 | 把 R-511/R-512 的能力收敛为独立包 `packages/breakdown`：六个证据契约、四个可替换接口、纯 Node 音频重写、卡/探针两级与宿主无关缓存；openfilm 只作第一个 adapter；M0–M2 已在 `packages/breakdown` 落地，M3（模型）与 M4（adapter）待做；见 `docs/superpowers/specs/2026-11-24-portable-evidence-package-design.zh-CN.md` |
 | R-514 | 素材卡证据的用户层透传与素材库 UI | P1 | 设计中 | 只把能回答“什么样/合不合用/为什么”的字段透传到素材库：色板、亮度/冷暖/饱和、人声/音乐/静音、镜头数、覆盖与告警；四层渐进披露；`.film/cards.json` 派生读模型；缺测不补零、不确定要标不确定；见 `docs/superpowers/specs/2026-11-25-material-cards-ui-and-agent-loop-design.zh-CN.md` |
 | R-515 | 素材卡工具接入 LLM 剪片闭环 | P1 | 设计中 | 以 `openfilm breakdown status/find/card/probe/index` + `--json` 统一门面接入 OBSERVE→VALIDATE；新增核心技能 `breakdown`；预算 S/M 自动、XL 需人同意；Agent 结论引用路径 + sha 前缀 + 置信度，并说明未测项；见 `docs/superpowers/specs/2026-11-25-material-cards-ui-and-agent-loop-design.zh-CN.md` |
+| R-517 | 拆解证据的有效性、弃权与消费门控 | P0 | 草案 | 把区域/转场/结构/运动判定从阈值启发式升级为竞争解释 + 标定 + 弃权；定义证据状态与破坏性动作门控；用跨语料留出评测防过拟合；见 `docs/superpowers/specs/2026-11-27-breakdown-evidence-validity-design.zh-CN.md` |
+| R-518 | 完整素材卡与分层增强协议 | P0 | 草案 | 完整卡 = 廉价投影卡 + 独立探针证据；卡给出缺口，模型选缺口，`enrich plan` 返回耗时/费用/授权，宿主强制执行后入库并重投影；成本含时间、金钱、联网/上传；生成类素材是另一条未来契约；见 `docs/superpowers/specs/2026-11-27-complete-card-enrichment-design.zh-CN.md` |
 
 ### 8.11 调色与色彩复刻
 
@@ -591,6 +598,14 @@ node apps/desktop/scripts/release.mjs --platform=win
 | --- | --- | --- | --- | --- |
 | R-516 | 参考片色彩模板化与一键复刻 | P1 | 草案 | 参考镜头/图片/视频拆成可复用的 look 模板（JSON 清单 + 确定性 CTF），支持 layer/screen 两种形态、0–100% 强度、跨项目携带与保真度报告；见 `docs/superpowers/specs/2026-11-23-color-replication-design.zh-CN.md`，调研见 `docs/superpowers/research/2026-11-23-color-replication.zh-CN.md` |
 |  |  |  |  |  |
+
+### 8.12 素材区间与派生资产
+
+| 编号 | 需求 | 优先级 | 状态 | 备注 |
+| --- | --- | --- | --- | --- |
+| R-519 | 素材区间证据与查询 | P0 | 设计中 | 区间是 `RangeRef`（源 sha + `[t0,t1)`），不产生新文件；新增 `range.boundary` 等区间 cap、`probe --range`、`ranges`、`byRange` 使用统计与 `look` 边界警告；见 `docs/superpowers/specs/2026-11-27-range-and-derived-assets-design.zh-CN.md` |
+| R-520 | 派生资产血统与回收 | P1 | 设计中 | `derive` 按配方物化区间，写 `derived.json` 的 `derivedFrom/recipe/generation`；同 key 幂等；源文件不变；GC 只回收未被引用的派生件；见 SPEC-019 |
+| R-521 | 区间提案门与 Studio 物化 | P2 | 设计中 | LLM 只提案，`exact` 边界且无阻断才可自动物化；付费/稀有/生成来源与 B 类变换需确认；Studio 提供区间条、证据抽屉与物化按钮；见 SPEC-019 |
 
 ## 9. 测试与验收
 

@@ -11,7 +11,7 @@ related: [R-512, SPEC-010, R-503, RES-001, RES-005]
 > 日期：2026-11-23
 > 关联：[SPEC-010](../specs/2026-11-23-reference-breakdown-design.zh-CN.md)、R-512、R-503、[RES-001](2026-11-23-audio-breakdown-research.zh-CN.md)
 > 调研问题：RES-001 给出了六层拆法与工具选型；这些工具在本项目真实素材上到底能做到什么？哪些指标达标，哪些必须降级为“候选/未知”？
-> 证据等级：本机实测。17 段音视频来自 `project_wingman` 与 `C:\Users\ASUS\Videos`；原始 JSON、分析脚本与运行参数见 §12。
+> 证据等级：本机实测。17 段音视频来自 `project_wingman` 与 `C:\Users\<you>\Videos`；原始 JSON、分析脚本与运行参数见 §12。
 > 结论边界：样本小，且只有 `project_wingman` 有可用的语音文本参考；音乐边界、拍点、声音事件、说话人均无人工真值。因此本文区分“实测值”“自洽性”和“不可测”，不把后者写成准确率。
 > 产品路径：本文的 ASR 数字来自 faster-whisper + CUDA float16 + large-v3（含 VAD），不是 Studio 实际运行的 transformers.js WASM + q8 + large-v3-turbo。产品链路的复核见 [RES-005](2026-11-23-product-asr-path-validation.zh-CN.md)。
 

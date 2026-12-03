@@ -9,13 +9,14 @@
  *   l?: Record<string, unknown>,
  *   r?: Record<string, unknown>,
  *   warnings?: string[],
- *   target?: import('../schema/evidence.mjs').EvidenceRecord['target']
+ *   target?: import('../schema/evidence.mjs').EvidenceRecord['target'],
+ *   key?: string
  * }} parts
  * @returns {import('../schema/evidence.mjs').EvidenceRecord}
  */
-export function makeRecord(ctx, { cap, confidence, m, md, l, r, warnings, target }) {
+export function makeRecord(ctx, { cap, confidence, m, md, l, r, warnings, target, key }) {
   return {
-    evidenceId: `${ctx.source.id}:${cap.id}:${ctx.paramsHash}`,
+    evidenceId: `${ctx.source.id}:${cap.id}:${ctx.paramsHash}${key ? `:${key}` : ''}`,
     cap: cap.id,
     target: target ?? ctx.target,
     paramsHash: ctx.paramsHash,

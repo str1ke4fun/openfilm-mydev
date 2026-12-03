@@ -12,7 +12,7 @@ related: [RES-006, SPEC-010, R-512]
 
 ## 0. 一句话
 
-在 `C:\Users\ASUS\Videos\2026-10-05_15-58-59.mkv`（6 分 14 秒成品音乐）与一套合成基准上，给“逐小节和弦 / 低音根音”和“主旋律轮廓 / 动机重复”各建一条可测、可复现、可证伪的分析链路；达不到阈值就如实标注为不可用，不进入树。
+在 `C:\Users\<you>\Videos\2026-10-05_15-58-59.mkv`（6 分 14 秒成品音乐）与一套合成基准上，给“逐小节和弦 / 低音根音”和“主旋律轮廓 / 动机重复”各建一条可测、可复现、可证伪的分析链路；达不到阈值就如实标注为不可用，不进入树。
 
 ## 1. 范围
 
@@ -31,7 +31,7 @@ related: [RES-006, SPEC-010, R-512]
 
 **硬约束**
 
-- 所有代码与产物只放在 `D:\openfilm\.dev\audio-research\`，不进 git，不提交模型或音频；
+- 所有代码与产物只放在 `<repo>\.dev\audio-research\`，不进 git，不提交模型或音频；
 - 文本树与 JSON 的既有字段不破坏；新增字段一律可选；
 - 结论只能是 `exact` / `estimated` / `hypothesis` / `unavailable` 四档，不允许“听起来像”。
 
@@ -304,7 +304,7 @@ melody  scale degrees  estimated
 ## 11. 复现命令
 
 ```bash
-cd D:/openfilm/.dev/audio-research
+cd <repo>/.dev/audio-research
 
 # WP1: synthetic benchmark
 python synth_bench.py --seed 20261124 --out out/bench
@@ -320,12 +320,12 @@ python eval_melody.py --truth out/bench/truth --pred out/bench/pred --out out/ev
 
 # integration + docs
 python build_hook_tree.py
-cd D:/openfilm && pnpm check:docs
+cd <repo> && pnpm check:docs
 ```
 
 ## 12. 执行 agent 约定
 
-- 只写 `D:\openfilm\.dev\audio-research\` 下的文件；不改 `packages/`、`apps/`、`docs/`（除 T17 的 RES-006 回写）。
+- 只写 `<repo>\.dev\audio-research\` 下的文件；不改 `packages/`、`apps/`、`docs/`（除 T17 的 RES-006 回写）。
 - 数值优先：报告里写准确率、F1、翻转率与样本数，不写“效果不错”。
 - 每个脚本固定随机种子；所有中间产物可从命令重建。
 - 遇到无法判定的样本，输出 `unavailable` 并保留原始数据，不猜。

@@ -5,8 +5,8 @@
 <p align="center">開源的 AI 影片代理。</p>
 <p align="center">
   <a href="https://www.npmjs.com/package/openfilm"><img alt="npm" src="https://img.shields.io/npm/v/openfilm?style=flat-square" /></a>
-  <a href="https://github.com/openfilm/openfilm/actions/workflows/ci.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/openfilm/openfilm/ci.yml?style=flat-square&branch=main&label=build" /></a>
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/openfilm/openfilm?style=flat-square" /></a>
+  <a href="https://github.com/str1ke4fun/openfilm-mydev/actions/workflows/ci.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/str1ke4fun/openfilm-mydev/ci.yml?style=flat-square&branch=main&label=build" /></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/str1ke4fun/openfilm-mydev?style=flat-square" /></a>
 </p>
 
 <p align="center">
@@ -61,7 +61,7 @@ OpenFilm 讓任何程式設計代理都能做影片，再配上編輯器，它�
 **你自己的程式設計代理。** 安裝技能（需要 Node 22.2+ 和 ffmpeg），然後請它做一部片子：
 
 ```bash
-npx skills add openfilm/openfilm
+npx skills add str1ke4fun/openfilm-mydev
 ```
 
 > 幫我的命令列工具做一支 20 秒的發表影片，配上音樂。
@@ -118,7 +118,7 @@ window.film = {
 
 ### 參與貢獻
 
-想從原始碼執行 OpenFilm 或提交 PR，請先讀 [CONTRIBUTING.md](CONTRIBUTING.md)。Bug 請回報到 [Issues](https://github.com/openfilm/openfilm/issues)，附上 Settings → Developer → Copy report 裡的報告；安全問題請依 [SECURITY.md](SECURITY.md) 的說明回報。
+想從原始碼執行 OpenFilm 或提交 PR，請先讀 [CONTRIBUTING.md](CONTRIBUTING.md)。Bug 請回報到 [Issues](https://github.com/str1ke4fun/openfilm-mydev/issues)，附上 Settings → Developer → Copy report 裡的報告；安全問題請依 [SECURITY.md](SECURITY.md) 的說明回報。
 
 ### Star History
 

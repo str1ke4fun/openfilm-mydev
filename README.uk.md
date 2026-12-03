@@ -5,8 +5,8 @@
 <p align="center">AI-агент для відео з відкритим кодом.</p>
 <p align="center">
   <a href="https://www.npmjs.com/package/openfilm"><img alt="npm" src="https://img.shields.io/npm/v/openfilm?style=flat-square" /></a>
-  <a href="https://github.com/openfilm/openfilm/actions/workflows/ci.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/openfilm/openfilm/ci.yml?style=flat-square&branch=main&label=build" /></a>
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/openfilm/openfilm?style=flat-square" /></a>
+  <a href="https://github.com/str1ke4fun/openfilm-mydev/actions/workflows/ci.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/str1ke4fun/openfilm-mydev/ci.yml?style=flat-square&branch=main&label=build" /></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/str1ke4fun/openfilm-mydev?style=flat-square" /></a>
 </p>
 
 <p align="center">
@@ -61,7 +61,7 @@ OpenFilm перетворює будь-якого агента для прогр
 **Ваш власний агент для програмування.** Додайте навичку (потрібні Node 22.2+ і ffmpeg), а тоді попросіть зробити фільм:
 
 ```bash
-npx skills add openfilm/openfilm
+npx skills add str1ke4fun/openfilm-mydev
 ```
 
 > Зроби 20-секундне відео до запуску мого CLI, з музикою.
@@ -118,7 +118,7 @@ window.film = {
 
 ### Як долучитися
 
-Щоб запустити OpenFilm із вихідного коду або надіслати pull request, прочитайте [CONTRIBUTING.md](CONTRIBUTING.md). Про помилки повідомляйте в [Issues](https://github.com/openfilm/openfilm/issues), додаючи звіт із Settings → Developer → Copy report, а про проблеми безпеки — так, як описано в [SECURITY.md](SECURITY.md).
+Щоб запустити OpenFilm із вихідного коду або надіслати pull request, прочитайте [CONTRIBUTING.md](CONTRIBUTING.md). Про помилки повідомляйте в [Issues](https://github.com/str1ke4fun/openfilm-mydev/issues), додаючи звіт із Settings → Developer → Copy report, а про проблеми безпеки — так, як описано в [SECURITY.md](SECURITY.md).
 
 ### Star History
 

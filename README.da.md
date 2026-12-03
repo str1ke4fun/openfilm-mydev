@@ -5,8 +5,8 @@
 <p align="center">AI-videoagenten med åben kildekode.</p>
 <p align="center">
   <a href="https://www.npmjs.com/package/openfilm"><img alt="npm" src="https://img.shields.io/npm/v/openfilm?style=flat-square" /></a>
-  <a href="https://github.com/openfilm/openfilm/actions/workflows/ci.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/openfilm/openfilm/ci.yml?style=flat-square&branch=main&label=build" /></a>
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/openfilm/openfilm?style=flat-square" /></a>
+  <a href="https://github.com/str1ke4fun/openfilm-mydev/actions/workflows/ci.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/str1ke4fun/openfilm-mydev/ci.yml?style=flat-square&branch=main&label=build" /></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/str1ke4fun/openfilm-mydev?style=flat-square" /></a>
 </p>
 
 <p align="center">
@@ -61,7 +61,7 @@ Du og agenten arbejder på den samme film, sammen og live. Alt, hvad agenten æn
 **Din egen kodeagent.** Tilføj færdigheden (kræver Node 22.2+ og ffmpeg), og bed derefter om en film:
 
 ```bash
-npx skills add openfilm/openfilm
+npx skills add str1ke4fun/openfilm-mydev
 ```
 
 > Lav en 20 sekunder lang lanceringsvideo til mit CLI-værktøj, med musik.
@@ -118,7 +118,7 @@ window.film = {
 
 ### Bidrag
 
-Læs [CONTRIBUTING.md](CONTRIBUTING.md) for at køre OpenFilm fra kildekoden eller sende en pull request. Rapportér fejl under [Issues](https://github.com/openfilm/openfilm/issues) med rapporten fra Settings → Developer → Copy report, og sikkerhedsproblemer som beskrevet i [SECURITY.md](SECURITY.md).
+Læs [CONTRIBUTING.md](CONTRIBUTING.md) for at køre OpenFilm fra kildekoden eller sende en pull request. Rapportér fejl under [Issues](https://github.com/str1ke4fun/openfilm-mydev/issues) med rapporten fra Settings → Developer → Copy report, og sikkerhedsproblemer som beskrevet i [SECURITY.md](SECURITY.md).
 
 ### Star History
 

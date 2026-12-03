@@ -5,8 +5,8 @@
 <p align="center">O agente de vídeo com IA de código aberto.</p>
 <p align="center">
   <a href="https://www.npmjs.com/package/openfilm"><img alt="npm" src="https://img.shields.io/npm/v/openfilm?style=flat-square" /></a>
-  <a href="https://github.com/openfilm/openfilm/actions/workflows/ci.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/openfilm/openfilm/ci.yml?style=flat-square&branch=main&label=build" /></a>
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/openfilm/openfilm?style=flat-square" /></a>
+  <a href="https://github.com/str1ke4fun/openfilm-mydev/actions/workflows/ci.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/str1ke4fun/openfilm-mydev/ci.yml?style=flat-square&branch=main&label=build" /></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/str1ke4fun/openfilm-mydev?style=flat-square" /></a>
 </p>
 
 <p align="center">
@@ -61,7 +61,7 @@ Você e o agente trabalham no mesmo filme, juntos e ao vivo. Tudo o que o agente
 **Seu próprio agente de programação.** Adicione a skill (requer Node 22.2+ e ffmpeg) e peça um filme:
 
 ```bash
-npx skills add openfilm/openfilm
+npx skills add str1ke4fun/openfilm-mydev
 ```
 
 > Faça um vídeo de lançamento de 20 segundos para minha CLI, com música.
@@ -118,7 +118,7 @@ window.film = {
 
 ### Como contribuir
 
-Para rodar o OpenFilm a partir do código-fonte ou enviar um pull request, leia [CONTRIBUTING.md](CONTRIBUTING.md). Relate bugs nas [Issues](https://github.com/openfilm/openfilm/issues) com o relatório de Settings → Developer → Copy report, e problemas de segurança como descreve o [SECURITY.md](SECURITY.md).
+Para rodar o OpenFilm a partir do código-fonte ou enviar um pull request, leia [CONTRIBUTING.md](CONTRIBUTING.md). Relate bugs nas [Issues](https://github.com/str1ke4fun/openfilm-mydev/issues) com o relatório de Settings → Developer → Copy report, e problemas de segurança como descreve o [SECURITY.md](SECURITY.md).
 
 ### Star History
 

@@ -67,6 +67,16 @@ jobs:
           echo "building $TAG ($VERSION)"
 
       - run: pnpm install --frozen-lockfile
+
+      # The desktop audio test drives a headless browser: the same one the test shards install and cache.
+      - uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/ms-playwright
+          key: playwright-macOS-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: playwright-macOS-
+      - run: pnpm --filter openfilm exec playwright-core install --with-deps chromium-headless-shell
+        timeout-minutes: 15
+
       - run: pnpm typecheck
       - run: pnpm --filter @openfilm/desktop test
 

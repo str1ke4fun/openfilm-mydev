@@ -5,8 +5,8 @@
 <p align="center">开源的 AI 视频智能体。</p>
 <p align="center">
   <a href="https://www.npmjs.com/package/openfilm"><img alt="npm" src="https://img.shields.io/npm/v/openfilm?style=flat-square" /></a>
-  <a href="https://github.com/openfilm/openfilm/actions/workflows/ci.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/openfilm/openfilm/ci.yml?style=flat-square&branch=main&label=build" /></a>
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/openfilm/openfilm?style=flat-square" /></a>
+  <a href="https://github.com/str1ke4fun/openfilm-mydev/actions/workflows/ci.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/str1ke4fun/openfilm-mydev/ci.yml?style=flat-square&branch=main&label=build" /></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/str1ke4fun/openfilm-mydev?style=flat-square" /></a>
 </p>
 
 <p align="center">
@@ -43,6 +43,10 @@
   <a href="https://www.xiaohongshu.com/user/profile/695bfa62000000003700029d"><img alt="小红书" src="docs/buttons/xiaohongshu.zh-CN.svg" /></a>
 </p>
 
+> **本仓库（fork）**：`main` 是集成快照，最新进度都在这里（`dev` 指向同一提交）。
+> 它只从这里源码运行，不从上游的 npm 包或安装包安装：见
+> [tools/launcher/README.zh-CN.md](tools/launcher/README.zh-CN.md) 按分支启动。下面的产品介绍来自上游 OpenFilm。
+
 [![OpenFilm：智能体做片子，你在旁边看着，再亲手修改](docs/openfilm.webp)](https://openfilm.dev)
 
 ---
@@ -59,12 +63,16 @@ OpenFilm 让任何编程智能体都能做视频，再配上编辑器，它做�
 
 ### 安装
 
+> 本 fork 没有发布到 npm，也没有 GitHub Releases。要运行这份代码，用分支启动器
+> （[tools/launcher/README.zh-CN.md](tools/launcher/README.zh-CN.md)）；下面的桌面版下载是上游 OpenFilm 0.4.0，
+> 不包含本 fork 的改动。
+
 **桌面版。** [下载 macOS 或 Windows 版](https://github.com/openfilm/openfilm/releases/latest)。需要的一切都已经装好，包括内置智能体；你在用 Claude Code 或 Codex 的话，也能直接接上。
 
 **你自己的编程智能体。** 安装技能（需要 Node 22.2+ 和 ffmpeg），然后让它做一部片子：
 
 ```bash
-npx skills add openfilm/openfilm
+npx skills add str1ke4fun/openfilm-mydev
 ```
 
 > 给我的命令行工具做一个 20 秒的发布视频，配上音乐。
@@ -121,7 +129,7 @@ window.film = {
 
 ### 参与贡献
 
-想从源码运行 OpenFilm 或提交 PR，请先读 [CONTRIBUTING.md](CONTRIBUTING.md)。Bug 提到 [Issues](https://github.com/openfilm/openfilm/issues)，附上 设置 → 开发者 → 复制报告 里的报告；安全问题按 [SECURITY.md](SECURITY.md) 的说明报告。
+想从源码运行 OpenFilm 或提交 PR，请先读 [CONTRIBUTING.md](CONTRIBUTING.md)。Bug 提到 [Issues](https://github.com/str1ke4fun/openfilm-mydev/issues)，附上 设置 → 开发者 → 复制报告 里的报告；安全问题按 [SECURITY.md](SECURITY.md) 的说明报告。
 
 ### Star History
 

@@ -5,8 +5,8 @@
 <p align="center">Agent video AI mã nguồn mở.</p>
 <p align="center">
   <a href="https://www.npmjs.com/package/openfilm"><img alt="npm" src="https://img.shields.io/npm/v/openfilm?style=flat-square" /></a>
-  <a href="https://github.com/openfilm/openfilm/actions/workflows/ci.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/openfilm/openfilm/ci.yml?style=flat-square&branch=main&label=build" /></a>
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/openfilm/openfilm?style=flat-square" /></a>
+  <a href="https://github.com/str1ke4fun/openfilm-mydev/actions/workflows/ci.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/str1ke4fun/openfilm-mydev/ci.yml?style=flat-square&branch=main&label=build" /></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/str1ke4fun/openfilm-mydev?style=flat-square" /></a>
 </p>
 
 <p align="center">
@@ -61,7 +61,7 @@ Bạn và agent cùng làm trên một video, cùng lúc và theo thời gian th
 **Coding agent của riêng bạn.** Thêm skill (cần Node 22.2+ và ffmpeg), rồi nhờ agent làm một video:
 
 ```bash
-npx skills add openfilm/openfilm
+npx skills add str1ke4fun/openfilm-mydev
 ```
 
 > Làm một video ra mắt dài 20 giây cho CLI của tôi, có nhạc nền.
@@ -118,7 +118,7 @@ window.film = {
 
 ### Đóng góp
 
-Để chạy OpenFilm từ mã nguồn hoặc gửi pull request, hãy đọc [CONTRIBUTING.md](CONTRIBUTING.md). Báo lỗi trong [Issues](https://github.com/openfilm/openfilm/issues) kèm báo cáo lấy từ Settings → Developer → Copy report, còn vấn đề bảo mật thì báo theo hướng dẫn trong [SECURITY.md](SECURITY.md).
+Để chạy OpenFilm từ mã nguồn hoặc gửi pull request, hãy đọc [CONTRIBUTING.md](CONTRIBUTING.md). Báo lỗi trong [Issues](https://github.com/str1ke4fun/openfilm-mydev/issues) kèm báo cáo lấy từ Settings → Developer → Copy report, còn vấn đề bảo mật thì báo theo hướng dẫn trong [SECURITY.md](SECURITY.md).
 
 ### Star History
 
