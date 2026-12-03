@@ -303,7 +303,7 @@ I   intent        任务意图（breakdown / apply / compare / adjust），不�
 ```json
 {
   "schema": "color-card/0",
-  "asset": {"sha256": "…", "path": "C:/Users/ASUS/Videos/2026-10-05_15-58-59.mkv", "duration": 374.2},
+  "asset": {"sha256": "…", "path": "C:/Users/<you>/Videos/2026-10-05_15-58-59.mkv", "duration": 374.2},
   "tech": {"width": 1920, "height": 1200, "fps": 60,
            "primaries": "bt709", "transfer": "bt709", "range": "tv", "bitDepth": 8},
   "sample": {"frames": 50, "size": [320, 180], "stride": 3},
