@@ -75,15 +75,27 @@ export const tempoCapability = {
   outputs: ['tempo'],
   cost: /** @type {const} */ ('S'),
   confidenceCap: /** @type {const} */ ('estimated'),
-  failureModes: ['octave-ambiguity', 'no-pulse'],
+  failureModes: ['no-audio-provider', 'octave-ambiguity', 'no-pulse'],
   deps: [],
   /** @param {import('../../providers/types.mjs').CapabilityContext} ctx */
   async run(ctx) {
+    if (!ctx.providers.audio?.pcm) {
+      return [
+        makeRecord(ctx, {
+          cap: tempoCapability,
+          confidence: 'unsupported',
+          m: { bpm: null, candidates: [], ambiguous: true, reason: 'no-audio-provider' },
+          warnings: ['no-audio-provider'],
+        }),
+      ];
+    }
     const { mono, sr } = await audioOf(ctx);
     // A finer hop than the onset detector keeps BPM quantization under ~1 BPM.
     const { mag, hop } = stft(mono, { frameSize: Number(ctx.params.frameSize ?? 1024), hop: Number(ctx.params.hop ?? 128) });
     const env = spectralFlux(mag);
     const m = estimateTempo(env, { sr, hop, minBpm: Number(ctx.params.minBpm ?? 40), maxBpm: Number(ctx.params.maxBpm ?? 220) });
+    // Same-pass consumers (beatGrid) read this; records stay unchanged.
+    ctx.derived.set('audio.tempo', m);
     return [
       makeRecord(ctx, {
         cap: tempoCapability,

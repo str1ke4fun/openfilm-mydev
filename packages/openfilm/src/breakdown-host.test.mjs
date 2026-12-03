@@ -193,7 +193,7 @@ test('cardsOf builds only the card the streams support, and reports cache hits',
   await assert.rejects(host.cardsOf(still), (error) => error.code === 'not-supported');
 });
 
-test('probe runs one capability and stores it, and a missing VAD model stays unsupported', async (t) => {
+test('probe runs one capability and stores it, and absent models stay unsupported', async (t) => {
   const root = await project(t, { 'assets/a.mp4': '' });
   const host = await createBreakdownHost({ project: root, providers: synthetic() });
   const asset = {
@@ -206,6 +206,14 @@ test('probe runs one capability and stores it, and a missing VAD model stays uns
   assert.deepEqual(vad.records.map((record) => record.confidence), ['unsupported']);
   assert.deepEqual(vad.records[0].warnings, ['vad-model-missing']);
   assert.equal((await host.recordsOf(asset.sha256)).length, 0, 'nothing unsupported is stored');
+
+  const ocr = await host.probe('ocr', { source, level: 'L' });
+  assert.deepEqual(ocr.records.map((record) => record.confidence), ['unsupported']);
+  assert.deepEqual(ocr.records[0].warnings, ['no-ocr-provider']);
+
+  const beats = await host.probe('beatGrid', { source });
+  assert.equal(beats.records[0].cap, 'beatGrid');
+  assert.ok(['estimated', 'hypothesis', 'unsupported'].includes(beats.records[0].confidence));
 
   const stats = await host.probe('stats', { source });
   assert.ok(stats.records.length > 0);

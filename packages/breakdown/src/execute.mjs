@@ -39,6 +39,7 @@ export function validateCapabilityRecords(cap, records) {
  *   ids: string[],
  *   source: import('./schema/source.mjs').SourceRef,
  *   target: import('./schema/evidence.mjs').EvidenceRecord['target'],
+ *   targetFor?: (capId: string) => import('./schema/evidence.mjs').EvidenceRecord['target'],
  *   paramsFor?: (cap: import('./registry.mjs').Capability) => Record<string, unknown>,
  *   providers: import('./providers/types.mjs').Providers,
  *   evaluator: import('./providers/types.mjs').Evaluator,
@@ -52,6 +53,7 @@ export async function executeCaps({
   ids,
   source,
   target,
+  targetFor = () => target,
   paramsFor = () => ({}),
   providers,
   evaluator,
@@ -66,7 +68,7 @@ export async function executeCaps({
     const ctx = createContext({
       source,
       cap,
-      target,
+      target: targetFor(cap.id),
       params: paramsFor(cap),
       providers,
       evaluator,
@@ -79,6 +81,8 @@ export async function executeCaps({
     });
     const records = await cap.run(ctx);
     validateCapabilityRecords(cap, records);
+    // Dependent caps read the finished records instead of decoding again.
+    state.derived.set(`records:${cap.id}`, records);
     results.push({ cap, records });
   }
   return { caps, results, state };

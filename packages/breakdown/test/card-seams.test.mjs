@@ -76,7 +76,7 @@ test('each probe adds an evidence version instead of replacing it', async () => 
   const key = cacheKey({
     source: source.sha256,
     cap: 'shots',
-    paramsHash: paramsHash('shots', 1, {}),
+    paramsHash: paramsHash('shots', 2, {}),
     fingerprint: inputFingerprint({ target: { type: 'clip' }, tech: source.tech, duration: source.duration }),
   });
   await bd.probe('shots', { source });

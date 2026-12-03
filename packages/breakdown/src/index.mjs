@@ -2,6 +2,8 @@
 // store; capabilities stay host-independent and replaceable through providers.
 import { Registry } from './registry.mjs';
 import { registerColorCapabilities } from './caps/color/index.mjs';
+import { registerVideoCapabilities } from './caps/video/index.mjs';
+import { registerTextCapabilities } from './caps/text/index.mjs';
 import { registerAudioCapabilities } from './caps/audio/index.mjs';
 import { referenceEvaluator } from './evaluator/reference.mjs';
 import { createMemoryStore } from './store/memory.mjs';
@@ -32,6 +34,8 @@ export function createBreakdown({
   const registry = new Registry();
   if (registerBuiltins) {
     registerColorCapabilities(registry);
+    registerVideoCapabilities(registry);
+    registerTextCapabilities(registry);
     registerAudioCapabilities(registry);
   }
   for (const cap of capabilities) registry.register(cap);
@@ -91,21 +95,52 @@ export function createBreakdown({
 
     /**
      * Run one capability (and its dependencies) and persist the records under
-     * the same cache key materialize() reads. A probe always re-runs: it is how
-     * a host asks for fresher evidence. An over-budget probe persists nothing.
+     * the same cache key materialize() reads. A whole-file probe always re-runs:
+     * it is how a host asks for fresher evidence. A range probe is a pure
+     * function of source + target + params, so a stored hit is returned with
+     * `cached: true` unless `force` is set.
      * @param {string} id
      * @param {{
      *   source: import('./schema/source.mjs').SourceRef,
      *   params?: Record<string, unknown>,
      *   target?: import('./schema/evidence.mjs').EvidenceRecord['target'],
-     *   budget?: import('./budget.mjs').Budget
+     *   budget?: import('./budget.mjs').Budget,
+     *   force?: boolean
      * }} options
-     * @returns {Promise<{ id: string, records: import('./schema/evidence.mjs').EvidenceRecord[], caps: string[], costMs: number }>}
+     * @returns {Promise<{ id: string, records: import('./schema/evidence.mjs').EvidenceRecord[], caps: string[], costMs: number, cached: boolean }>}
      */
-    async probe(id, { source, params = {}, target, budget }) {
+    async probe(id, { source, params = {}, target, budget, force = false }) {
       const parsed = parseSourceRef(source);
       const cap = registry.get(id);
       const t = target ?? targetOf(kindOf(id));
+      const rangeMode = t.type === 'range';
+      // A range probe still runs its whole-file dependencies on their natural
+      // target; only the range caps are keyed by the range.
+      const targetFor = (/** @type {string} */ capId) =>
+        rangeMode && !capId.startsWith('range.') ? targetOf(kindOf(capId)) : t;
+      const fingerprintFor = (/** @type {string} */ capId) =>
+        inputFingerprint({ target: targetFor(capId), tech: parsed.tech, duration: parsed.duration });
+      const keyFor = (/** @type {import('./registry.mjs').Capability} */ capEntry) =>
+        cacheKey({
+          source: parsed.sha256,
+          cap: capEntry.id,
+          paramsHash: paramsHash(capEntry.id, capEntry.version, params),
+          fingerprint: fingerprintFor(capEntry.id),
+        });
+
+      if (rangeMode && !force) {
+        const hit = await store.get(keyFor(cap));
+        if (hit?.records?.length) {
+          return {
+            id: cap.id,
+            records: hit.records,
+            caps: registry.order([cap.id]).map((entry) => entry.id),
+            costMs: 0,
+            cached: true,
+          };
+        }
+      }
+
       const runBudget = budget ?? engine.budget;
       for (const dependency of registry.order([cap.id])) {
         if (!runBudget.allows(dependency.cost)) {
@@ -118,6 +153,7 @@ export function createBreakdown({
         ids: [cap.id],
         source: parsed,
         target: t,
+        targetFor,
         paramsFor: () => params,
         providers,
         evaluator,
@@ -126,14 +162,11 @@ export function createBreakdown({
       });
       if (runBudget.exceeded()) throw new Error(`budget exceeded while probing ${cap.id}`);
 
-      const fingerprint = inputFingerprint({ target: t, tech: parsed.tech, duration: parsed.duration });
       for (const result of results) {
-        const key = cacheKey({
-          source: parsed.sha256,
-          cap: result.cap.id,
-          paramsHash: paramsHash(result.cap.id, result.cap.version, params),
-          fingerprint,
-        });
+        // `unsupported` answers "not measured"; it is not evidence, so a probe
+        // returns it without overwriting what the store holds.
+        if (result.records.length && result.records.every((record) => record.confidence === 'unsupported')) continue;
+        const key = keyFor(result.cap);
         const previous = await store.get(key);
         await store.put(key, {
           schema: 'evidence/0',
@@ -150,6 +183,7 @@ export function createBreakdown({
         records: own ? own.records : [],
         caps: results.map((result) => result.cap.id),
         costMs: Date.now() - started,
+        cached: false,
       };
     },
 
@@ -197,6 +231,8 @@ const AUDIO_CAPS = new Set([
   'vad',
   'overlap',
   'energy_curve',
+  'beatGrid',
+  'sections',
 ]);
 
 /** @param {string} id */
@@ -223,6 +259,7 @@ export { createReferenceEvaluator, referenceEvaluator } from './evaluator/refere
 export { createFfmpegProviders, techFromFfprobe } from './providers/ffmpeg.mjs';
 export {
   createSyntheticFrameProvider,
+  createSyntheticOcrProvider,
   createSyntheticAudioProvider,
   syntheticSource,
   clickChannels,
@@ -232,6 +269,25 @@ export {
 } from './providers/synthetic.mjs';
 export { parseSourceRef } from './schema/source.mjs';
 export { parseEvidenceSet } from './schema/evidence.mjs';
+export {
+  BOUNDARY_MODES,
+  DerivedAssetSchema,
+  DerivedIndexSchema,
+  ProposalIndexSchema,
+  RANGE_CLAIMS,
+  PROPOSAL_STATUSES,
+  RangeProposalSchema,
+  RangeRefSchema,
+  RangeValueError,
+  derivationKey,
+  derivedId,
+  normalizeRange,
+} from './schema/range.mjs';
 export { parseMaterialCard } from './schema/card.mjs';
+export { parseTagCard, TagCardSchema, FactSchema } from './schema/tag-card.mjs';
+export { projectTagCard } from './tag-card.mjs';
+export { WARNING_CODES, CONSUMER_ACTIONS, gate, stateOf, assertWarning, isWarning } from './validity.mjs';
+export { ENRICH_TOOLS, toolsForField, consentFor } from './enrich/catalog.mjs';
+export { buildPlan, planMatches } from './enrich/plan.mjs';
 export { SCHEMAS, JSON_SCHEMAS, jsonSchema } from './schema/index.mjs';
 export { paramsHash, cacheKey, inputFingerprint } from './hash.mjs';

@@ -10,6 +10,10 @@ import { musicActivityCapability } from './music-activity.mjs';
 import { vadCapability } from './vad.mjs';
 import { overlapCapability } from './overlap.mjs';
 import { energyCurveCapability } from './energy-curve.mjs';
+import { beatGridCapability } from './beat-grid.mjs';
+import { sectionsCapability } from './sections.mjs';
+import { rangeLoudnessCapability } from './range-loudness.mjs';
+import { rangeSpeechCapability } from './range-speech.mjs';
 
 /** @type {import('../../registry.mjs').Capability[]} */
 export const audioCapabilities = [
@@ -24,6 +28,10 @@ export const audioCapabilities = [
   vadCapability,
   overlapCapability,
   energyCurveCapability,
+  beatGridCapability,
+  sectionsCapability,
+  rangeLoudnessCapability,
+  rangeSpeechCapability,
 ];
 
 /** Caps that belong to the cheap material card. */

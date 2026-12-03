@@ -23,19 +23,64 @@ const OPENFILM_VERSION = JSON.parse(readFileSync(new URL('../package.json', impo
 const posix = (path) => String(path).split(sep).join('/');
 
 /**
- * What the film uses: each clip with the project path its src names. Reads film.html; no ffprobe, no model.
+ * The lengths the cards index knows, by project path: a whole clip's use ends at its file's length. Read from the
+ * index, not from ffprobe: usage stays a cheap read.
  * @param {string} project
- * @returns {{ clips: { id?: string, src?: string, path: string | null }[], byPath: Map<string, number> }}
+ * @returns {Map<string, number>}
+ */
+function knownDurations(project) {
+  /** @type {Map<string, number>} */
+  const out = new Map();
+  try {
+    const index = JSON.parse(readFileSync(join(resolve(project), '.film', 'cards.json'), 'utf8'));
+    for (const [path, entry] of Object.entries(index?.media ?? {})) {
+      const duration = Number(/** @type {any} */ (entry)?.duration);
+      if (Number.isFinite(duration) && duration > 0) out.set(path, duration);
+    }
+  } catch { /* no index, or one that does not read: every length is unknown */ }
+  return out;
+}
+
+/**
+ * Which part of a file a clip plays, from the `#t=` its src carried. `t1` is null when the part runs to a length
+ * the project does not know.
+ * @param {{ time?: number[] }} clip
+ * @param {number | undefined} duration
+ * @returns {{ t0: number, t1: number | null }}
+ */
+function clipRange(clip, duration) {
+  const time = Array.isArray(clip.time) ? clip.time : [];
+  const t0 = Number(time[0]) || 0;
+  const t1 = time.length === 2 ? Number(time[1]) : Number.isFinite(duration) ? /** @type {number} */ (duration) : null;
+  return { t0, t1 };
+}
+
+/** `path#ms-ms`, or `path#full` when neither end of the part is known. @param {string} path @param {{ t0: number, t1: number | null }} range */
+function rangeKeyOf(path, { t0, t1 }) {
+  const ms0 = Math.round(t0 * 1000);
+  if (t1 == null) return ms0 ? `${path}#${ms0}-end` : `${path}#full`;
+  return `${path}#${ms0}-${Math.round(t1 * 1000)}`;
+}
+
+/**
+ * What the film uses: each clip with the project path its src names and the part of the file it plays. Reads
+ * film.html and the cards index; no ffprobe, no model.
+ * @param {string} project
+ * @returns {{ clips: { id?: string, src?: string, path: string | null, t0?: number, t1?: number | null }[],
+ *   byPath: Map<string, number>, byRange: Map<string, number> }}
  */
 export function projectUsage(project) {
-  /** @type {{ id?: string, src?: string, path: string | null }[]} */
+  /** @type {{ id?: string, src?: string, path: string | null, t0?: number, t1?: number | null }[]} */
   const clips = [];
+  /** @type {Map<string, number>} */
+  const byRange = new Map();
   let doc;
   try {
     doc = readFilmFile(readFileSync(join(resolve(project), 'film.html'), 'utf8')).doc;
   } catch {
-    return { clips, byPath: new Map() };
+    return { clips, byPath: new Map(), byRange };
   }
+  const durations = knownDurations(project);
   for (const track of doc?.tracks ?? []) {
     for (const clip of track.clips ?? []) {
       let path = null;
@@ -45,13 +90,17 @@ export function projectUsage(project) {
           path = posix(relative(resolve(project), fileOf(resolve(project), 'film.html', src)));
         } catch { /* a src outside the film, or a link that leads nowhere: no path to count */ }
       }
-      clips.push({ id: clip.id, src: clip.src, path });
+      if (!path) { clips.push({ id: clip.id, src: clip.src, path }); continue; }
+      const range = clipRange(clip, durations.get(path));
+      const key = rangeKeyOf(path, range);
+      byRange.set(key, (byRange.get(key) ?? 0) + 1);
+      clips.push({ id: clip.id, src: clip.src, path, t0: range.t0, t1: range.t1 });
     }
   }
   /** @type {Map<string, number>} */
   const byPath = new Map();
   for (const clip of clips) if (clip.path) byPath.set(clip.path, (byPath.get(clip.path) ?? 0) + 1);
-  return { clips, byPath };
+  return { clips, byPath, byRange };
 }
 
 /**
@@ -63,7 +112,7 @@ export function projectUsage(project) {
  *   unanalyzedUsed: string[],
  *   index: any,
  *   warnings: string[],
- *   used: { clips: number },
+ *   used: { clips: number, byRange: Record<string, number> },
  * }>}
  */
 export async function projectReport(host) {
@@ -88,7 +137,7 @@ export async function projectReport(host) {
     unanalyzedUsed,
     index: cards.raw.index ?? { state: 'idle', done: 0, total: 0, by: 'cli' },
     warnings: cards.corrupt ? ['cards-index-corrupt'] : [],
-    used: { clips: usage.clips.length },
+    used: { clips: usage.clips.length, byRange: Object.fromEntries(usage.byRange) },
   };
 }
 

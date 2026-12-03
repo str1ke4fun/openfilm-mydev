@@ -197,6 +197,9 @@ async function removeLock(file) {
  *   lookup(key: string, options?: { sha256?: string }): Promise<MediaFile>,
  *   sourceOf(file: string | MediaFile, options?: { sha256?: string }): Promise<any>,
  *   recordsOf(sha256: string): Promise<any[]>,
+ *   tagCardOf(source: any): Promise<any>,
+ *   buildEnrichPlan(parts: { tagCard: any, field: string, toolId: string, source: any }): any,
+ *   planStatus(plan: any, parts: { tagCard: any, sourceSha: string, now?: Date }): { ok: boolean, reason: string },
  *   madeOf(fp: string): any,
  *   cardsOf(source: any, options?: { force?: boolean, budget?: any }): Promise<{ cards: any[], skipped: string[], costMs: number, cached: boolean }>,
  *   probe(id: string, options?: { source: any, level?: 'S' | 'M' | 'L' | 'XL', wallMs?: number }): Promise<{ id: string, records: any[], caps: string[], costMs: number }>,
@@ -335,6 +338,36 @@ export async function createBreakdownHost({
       return sets.flatMap((set) => set.records);
     },
 
+    /**
+     * The complete card for one source: every evidence record it has, projected
+     * into named facts. Reading never writes; a probe is how evidence grows.
+     * @param {any} source
+     */
+    async tagCardOf(source) {
+      const records = await this.recordsOf(source.sha256);
+      return lib.projectTagCard({ source, records, providers: all });
+    },
+
+    /**
+     * Turn one gap into a plan. Only a tool this environment can actually run
+     * may be planned; the price and consent come from the tool declaration.
+     * @param {{ tagCard: any, field: string, toolId: string, source: any }} parts
+     */
+    buildEnrichPlan({ tagCard, field, toolId, source }) {
+      const tool = lib.toolsForField(field, { providers: all }).find((entry) => entry.id === toolId);
+      if (!tool) throw new HostError('tool-unavailable', `${toolId} cannot fill ${field} in this environment`);
+      return lib.buildPlan({ tagCard, field, tool, source });
+    },
+
+    /**
+     * Whether a plan still describes the card in front of us.
+     * @param {any} plan
+     * @param {{ tagCard: any, sourceSha: string, now?: Date }} current
+     */
+    planStatus(plan, { tagCard, sourceSha, now = new Date() }) {
+      return lib.planMatches(plan, { tagCard, sourceSha, now });
+    },
+
     /** What the project recorded of how one file was made, by fingerprint. @param {string} fp */
     madeOf(fp) {
       return readMade(root)[String(fp ?? '')];
@@ -368,32 +401,29 @@ export async function createBreakdownHost({
     },
 
     /**
-     * Run one capability afresh and store its records. A missing VAD model is an answer, not an error: the record
-     * says `unsupported` so a reader never turns "not measured" into 0%.
+     * Run one capability afresh and store its records. A missing model or provider is an answer, not an error: the
+     * record says `unsupported` so a reader never turns "not measured" into 0%. Range capabilities require an
+     * explicit `[t0, t1)`; a stored range probe is a pure function and may come back `cached: true`.
      * @param {string} id
-     * @param {{ source: any, level?: 'S' | 'M' | 'L' | 'XL', wallMs?: number }} [options]
+     * @param {{ source: any, range?: { t0: number, t1: number }, level?: 'S' | 'M' | 'L' | 'XL', wallMs?: number }} [options]
      */
-    async probe(id, { source, level = 'M', wallMs = 120_000 } = {}) {
-      const cap = engine.registry.get(id);
-      if (id === 'vad' && !all.audio?.vad) {
-        return {
-          id,
-          caps: [id],
-          costMs: 0,
-          records: [{
-            evidenceId: `vad-${String(source?.sha256 ?? '').slice(0, 12)}-unsupported`,
-            cap: 'vad',
-            target: { type: 'file' },
-            paramsHash: 'none',
-            method: { id, version: cap.version },
-            confidence: 'unsupported',
-            m: {},
-            warnings: ['vad-model-missing'],
-          }],
-        };
+    async probe(id, { source, range, level = 'M', wallMs = 120_000 } = {}) {
+      engine.registry.get(id); // an unknown id fails here, before any work
+      /** @type {import('../../breakdown/src/schema/evidence.mjs').EvidenceRecord['target'] | undefined} */
+      let target;
+      if (range) {
+        let normalized;
+        try {
+          normalized = lib.normalizeRange({ t0: range.t0, t1: range.t1, duration: source?.duration, fps: source?.tech?.fps });
+        } catch (error) {
+          throw new HostError('invalid-range', error instanceof Error ? error.message : String(error));
+        }
+        target = { type: 'range', t0: normalized.t0, t1: normalized.t1 };
+      } else if (String(id).startsWith('range.')) {
+        throw new HostError('invalid-range', `${id} needs an explicit range (--range t0:t1)`);
       }
       try {
-        return await engine.probe(id, { source, budget: lib.createBudget({ level, wallMs }) });
+        return await engine.probe(id, { source, target, budget: lib.createBudget({ level, wallMs }) });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         if (/budget/i.test(message)) throw new HostError('budget-exceeded', message);

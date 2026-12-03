@@ -232,6 +232,27 @@ export function createFfmpegFrameProvider({ ffmpeg = 'ffmpeg', width = 64, heigh
  */
 export function createFfmpegAudioProvider({ ffmpeg = 'ffmpeg', ffprobe = 'ffprobe' } = {}) {
   const probe = createFfmpegMediaProbe({ ffprobe });
+  /**
+   * Measure loudness with ebur128, optionally over `[start, end)`.
+   * @param {import('../schema/source.mjs').SourceRef} source
+   * @param {{ start?: number, end?: number }} [opts]
+   */
+  const measureLoudness = async (source, { start = 0, end } = {}) => {
+    const args = ['-nostats', '-nostdin'];
+    if (start > 0) args.push('-ss', String(start));
+    args.push('-i', toPath(source.uri));
+    if (end != null) args.push('-t', String(Math.max(0, end - start)));
+    args.push('-af', 'ebur128=peak=true', '-f', 'null', '-');
+    const { stderr } = await run(ffmpeg, args, { collectStdout: false });
+    const integrated = [...stderr.matchAll(/I:\s*(-?[0-9.]+)\s*LUFS/g)].map((m) => Number(m[1]));
+    const peaks = [...stderr.matchAll(/Peak:\s*(-?[0-9.]+)\s*dBFS/g)].map((m) => Number(m[1]));
+    const lra = [...stderr.matchAll(/LRA:\s*(-?[0-9.]+)\s*LU/g)].map((m) => Number(m[1]));
+    return {
+      integratedLufs: integrated.at(-1) ?? Number.NaN,
+      truePeakDbfs: peaks.at(-1) ?? Number.NaN,
+      lra: lra.at(-1) ?? Number.NaN,
+    };
+  };
   return {
     /**
      * @param {import('../schema/source.mjs').SourceRef} source
@@ -263,29 +284,12 @@ export function createFfmpegAudioProvider({ ffmpeg = 'ffmpeg', ffprobe = 'ffprob
 
     /** @param {import('../schema/source.mjs').SourceRef} source */
     async loudness(source) {
-      const { stderr } = await run(
-        ffmpeg,
-        [
-          '-nostats',
-          '-nostdin',
-          '-i',
-          toPath(source.uri),
-          '-af',
-          'ebur128=peak=true',
-          '-f',
-          'null',
-          '-',
-        ],
-        { collectStdout: false },
-      );
-      const integrated = [...stderr.matchAll(/I:\s*(-?[0-9.]+)\s*LUFS/g)].map((m) => Number(m[1]));
-      const peaks = [...stderr.matchAll(/Peak:\s*(-?[0-9.]+)\s*dBFS/g)].map((m) => Number(m[1]));
-      const lra = [...stderr.matchAll(/LRA:\s*(-?[0-9.]+)\s*LU/g)].map((m) => Number(m[1]));
-      return {
-        integratedLufs: integrated.at(-1) ?? Number.NaN,
-        truePeakDbfs: peaks.at(-1) ?? Number.NaN,
-        lra: lra.at(-1) ?? Number.NaN,
-      };
+      return measureLoudness(source);
+    },
+
+    /** @param {import('../schema/source.mjs').SourceRef} source @param {{ start: number, end: number }} opts */
+    async loudnessRange(source, opts) {
+      return measureLoudness(source, opts);
     },
   };
 }

@@ -1,25 +1,31 @@
 // @ts-check
 /**
  * `openfilm breakdown`: what a project's footage is, from material cards. The facts live in `.film/analysis/`; the
- * cards index in `.film/cards.json` is a derived read model. `status` and `find` only read; `open` writes the small
- * workspace manifest; `card`, `probe` and `index` write evidence and the index, under the analysis lock.
+ * cards index in `.film/cards.json` is a derived read model. `status`, `find` and `enrich status` only read; `open`
+ * writes the small workspace manifest; `card`, `probe`, `index` and `enrich run` write evidence under the analysis
+ * lock; `enrich plan` files a plan and its consent in `.film/enrich-plans.json`.
  *
  * The command answers in human lines or, with `--json`, one `openfilm.breakdown/0` object. Exit status: 0 done (an
  * empty answer is done), 1 the work failed, 2 a wrong command or no project.
  */
+import { randomBytes } from 'node:crypto';
 import { relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { libraryCoverage, openCards, stateOf } from './cards-store.mjs';
-import { createBreakdownHost, HostError, originOf, withAnalysisLock } from './breakdown-host.mjs';
+import { createBreakdownHost, HostError, loadBreakdown, originOf, withAnalysisLock } from './breakdown-host.mjs';
+import { checkBudget, noteRun, openEnrich } from './enrich-store.mjs';
 import { inferRole } from './inspect.mjs';
 import { fingerprint } from './media-fingerprint.mjs';
 import { lookProject } from './plugin-look.mjs';
+import { findProposalEvidence, openProposals, readProposalEvidence, TRANSITIONS, writeProposalEvidence } from './proposals-store.mjs';
+import { collectGarbage, deriveAsset, deriveList, deriveShow, DeriveError, RECIPES, removeDerived } from './derive.mjs';
+import { refreshRangeSummaries } from './range-summary.mjs';
 import { summarizeAudio, summarizeColor } from './card-summary.mjs';
 import { openWorkspace, projectReport, projectUsage } from './workspace.mjs';
 
 export const ENVELOPE_SCHEMA = 'openfilm.breakdown/0';
 
-export const BREAKDOWN_HELP = `openfilm breakdown open|status|find|card|probe|index
+export const BREAKDOWN_HELP = `openfilm breakdown open|status|find|card|probe|index|enrich|ranges|propose|confirm|reject|derive
 
   What the project's footage is, from material cards: facts stored under .film/analysis/ and summarized in
   .film/cards.json. Videos and sounds only; pictures are not broken down yet.
@@ -28,8 +34,17 @@ export const BREAKDOWN_HELP = `openfilm breakdown open|status|find|card|probe|in
   status              how much of the project has a card, and what the film uses without one (reads only)
   find                media with a card, filtered and sorted by its facts (reads only)
   card <path|sha>     build the card for one file; cached unless --force
-  probe <path> …      run one deeper capability (--shots, --vad, --music) without changing the card
+  probe <path> …      run one deeper capability (--shots, --vad, --music, --cap <id>) without changing the card;
+                      --range t0:t1 with --cap probes that part of the file only
   index               build cards for the project's footage, a few minutes at a time
+  ranges <path>       the parts of a file that were proposed, confirmed or measured, and how the film uses them
+  propose <path>      file a range claim (--from --to --claim --because); an LLM or a person proposes, never derives
+  confirm <proposalId> / reject <proposalId>   decide a proposal; neither materializes anything
+  derive <path>       materialize a span (--from --to --recipe trim|trim-audio [--mode copy|exact] --confirm);
+                      --list, --show <id>, --rm <id>, --gc [--dry-run] read or collect derived files
+  enrich plan <path> --gap <field> [--tool <id>]   price and consent for filling one gap
+  enrich run <planId> [--confirm]                  run an approved plan and reproject the card
+  enrich status <path>                             what the card knows, its gaps, and its plans
 
   --json              one JSON object instead of the human lines
   --help              this text`;
@@ -40,7 +55,8 @@ const named = (text, run) => text.replace(/^( {2})?openfilm(?= )/gm, `$1${run}`)
 /**
  * @typedef {{ schema: string, ok: boolean, command: string, cached?: boolean, costMs?: number,
  *   warnings?: string[], next?: string[], error?: { code: string, message: string }, [field: string]: any }} Envelope
- * @typedef {{ run: string, cwd: string, json: boolean, started: number, makeHost: typeof createBreakdownHost }} Context
+ * @typedef {{ run: string, cwd: string, json: boolean, started: number, makeHost: typeof createBreakdownHost,
+ *   deriveRun?: (job: { input: string, output: string, recipe: string, mode: 'copy' | 'exact', t0: number, t1: number }) => Promise<void> }} Context
  */
 
 /** @param {string} command @param {string} code @param {string} message @param {{ next?: string[] }} [extra] @returns {Envelope} */
@@ -87,6 +103,16 @@ function failed(ctx, command, error, code) {
 }
 
 /**
+ * A command that needs a yes and did not get one: exit 2, like a wrong command, but with its own code.
+ * @param {Context} ctx @param {string} command @param {string} code @param {string} message
+ */
+function refused(ctx, command, code, message) {
+  const next = [`${ctx.run} breakdown ${command} … --confirm`];
+  if (ctx.json) return { code: /** @type {const} */ (2), lines: [JSON.stringify(failure(command, code, message, { next }), null, 2)] };
+  return { code: /** @type {const} */ (2), lines: [], stderr: [`${ctx.run} breakdown ${command}: ${message}`, `next  ${next[0]}`] };
+}
+
+/**
  * Parse one subcommand's words. Its own options: `--music` is a fact to find by here and a probe there.
  * @param {Context} ctx @param {string} command @param {string[]} words
  * @param {import('node:util').ParseArgsConfig['options']} options
@@ -116,6 +142,30 @@ function rangeOf(text, flag) {
   if (lo > hi) throw new Error(`${flag} starts after it ends (${text})`);
   return { lo, hi };
 }
+
+/** The shortest span a range command takes, in seconds (SPEC-019 `RANGE_MIN_SECONDS`). */
+const RANGE_MIN_SECONDS = 0.1;
+
+/**
+ * A span checked against its source: an end after its start, inside the file, long enough. What it returns is the
+ * asked seconds, rounded to milliseconds; frame snapping is the capability's business, not the command's.
+ * @param {{ lo: number, hi: number }} span @param {string} flag @param {number} duration
+ * @returns {{ t0: number, t1: number }}
+ */
+function spanOf(span, flag, duration) {
+  if (!(span.hi > span.lo)) throw new Error(`${flag} needs an end after its start (${span.lo}:${span.hi})`);
+  if (span.lo < 0) throw new Error(`${flag} starts below 0 (${span.lo})`);
+  if (Number.isFinite(duration) && duration > 0 && span.hi > duration + 0.0005) {
+    throw new Error(`${flag} ends past the file's length of ${duration} s (${span.hi})`);
+  }
+  if (span.hi - span.lo < RANGE_MIN_SECONDS - 1e-9) {
+    throw new Error(`${flag} is shorter than ${RANGE_MIN_SECONDS} s (${span.lo}:${span.hi})`);
+  }
+  return { t0: Math.round(span.lo * 1000) / 1000, t1: Math.round(span.hi * 1000) / 1000 };
+}
+
+/** A proposal id: `prop_` and a sortable time, with randomness so two tools cannot choose one. */
+const proposalId = () => `prop_${Date.now().toString(36)}${randomBytes(6).toString('hex')}`;
 
 /** A comma-separated set, every word inside `allowed`. @param {string} text @param {string[]} allowed @param {string} flag */
 function setOf(text, allowed, flag) {
@@ -522,6 +572,17 @@ async function entryOfBuild(host, file, source, result, stored) {
   };
 }
 
+/**
+ * How many of a card's facts stand in each state. The card decides; this only counts what it says.
+ * @param {any} tagCard
+ * @returns {{ total: number, known: number, partial: number, unknown: number, unsupported: number }}
+ */
+function factsSummary(tagCard) {
+  const states = Object.values(tagCard?.facts ?? {}).map((/** @type {any} */ fact) => fact.state);
+  const count = (/** @type {string} */ state) => states.filter((entry) => entry === state).length;
+  return { total: states.length, known: count('known'), partial: count('partial'), unknown: count('unknown'), unsupported: count('unsupported') };
+}
+
 /** @param {Context} ctx @param {string[]} words */
 async function cardCommand(ctx, words) {
   const parsed = wordsOf(ctx, 'card', words, { force: { type: 'boolean' } }, { positionals: true });
@@ -578,6 +639,14 @@ async function cardCommand(ctx, words) {
   const media = { path: file.path, ...entry, used: { clips: used.get(file.path) ?? 0 } };
   const next = [];
 
+  /** @type {any} */
+  let tagCard;
+  try {
+    tagCard = await host.tagCardOf(source);
+  } catch (error) {
+    return failed(ctx, 'card', error);
+  }
+
   if (ctx.json) {
     /** @type {Envelope} */
     const value = {
@@ -589,6 +658,7 @@ async function cardCommand(ctx, words) {
       media,
       coverage: entry.coverage,
       cards: raw,
+      tagCard,
       probes: [],
       warnings: entry.warnings,
       next,
@@ -596,6 +666,7 @@ async function cardCommand(ctx, words) {
     return { code: /** @type {const} */ (0), lines: [JSON.stringify(value, null, 2)] };
   }
 
+  const summary = factsSummary(tagCard);
   const lines = [
     `card  ${file.path}  ${entry.state}  ${result.cached ? 'cached' : `built in ${entry.costMs} ms`}`,
     `sha   ${entry.sha256.slice(0, 12)}…`,
@@ -603,19 +674,24 @@ async function cardCommand(ctx, words) {
   if (entry.color) lines.push(`color  ${colorFacts(entry.color)}  ${entry.color.confidence}`);
   if (entry.audio) lines.push(`audio  ${audioFacts(entry.audio)}  ${entry.audio.confidence}`);
   lines.push(`used  ${media.used.clips} clip${media.used.clips === 1 ? '' : 's'}`);
+  lines.push(`facts  known ${summary.known}/${summary.total} · partial ${summary.partial} · unknown ${summary.unknown} · unsupported ${summary.unsupported}  ·  revision ${tagCard.revision}`);
+  for (const gap of tagCard.unknowns) lines.push(`gap  ${gap.field}  ${gap.state}  ${gap.reason}`);
   for (const warning of entry.warnings) lines.push(`! ${warning}`);
   return { code: /** @type {const} */ (0), lines };
 }
 
 /** The probe switches and the capability each runs. */
 const PROBES = { shots: 'shots', vad: 'vad', music: 'music_activity' };
-
+/** @param {string} name @returns {string} */
+const capOf = (name) => PROBES[/** @type {keyof typeof PROBES} */ (name)] ?? name;
 /** @param {Context} ctx @param {string[]} words */
 async function probeCommand(ctx, words) {
   const parsed = wordsOf(ctx, 'probe', words, {
     shots: { type: 'boolean' },
     vad: { type: 'boolean' },
     music: { type: 'boolean' },
+    cap: { type: 'string' },
+    range: { type: 'string' },
     budget: { type: 'string' },
     'max-seconds': { type: 'string' },
   }, { positionals: true });
@@ -624,9 +700,20 @@ async function probeCommand(ctx, words) {
   ctx.json = Boolean(parsed.json);
   const o = parsed.values ?? {};
   const chosen = /** @type {('shots' | 'vad' | 'music')[]} */ (['shots', 'vad', 'music'].filter((name) => Boolean(o[name])));
-  if (!chosen.length) return usage(ctx, 'probe', 'which probe? give one of --shots, --vad or --music');
-  if (chosen.length > 1) return usage(ctx, 'probe', 'one probe at a time');
-  const probe = chosen[0];
+  if (chosen.length > 1 || (o.cap != null && chosen.length)) return usage(ctx, 'probe', 'one probe at a time');
+  if (!chosen.length && o.cap == null) return usage(ctx, 'probe', 'which probe? give --shots, --vad, --music or --cap <id>');
+  const probe = o.cap == null ? chosen[0] : String(o.cap);
+  /** @type {{ lo: number, hi: number } | null} */
+  let asked = null;
+  if (o.range != null) {
+    if (o.cap == null) return usage(ctx, 'probe', '--range needs --cap: a named capability is probed at a part of the file');
+    try {
+      asked = rangeOf(String(o.range), '--range');
+    } catch (error) {
+      return usage(ctx, 'probe', /** @type {Error} */ (error).message);
+    }
+    if (!(asked.hi > asked.lo)) return usage(ctx, 'probe', `--range needs an end after its start (${o.range})`);
+  }
   const key = parsed.positionals?.[0];
   if (!key) return usage(ctx, 'probe', 'which file? give a project path or the start of a sha256');
   if (parsed.positionals.length > 1) return usage(ctx, 'probe', 'one file at a time');
@@ -660,9 +747,19 @@ async function probeCommand(ctx, words) {
   let source;
   /** @type {any} */
   let result;
+  /** @type {{ t0: number, t1: number } | undefined} */
+  let range;
   try {
     source = await host.sourceOf(file, { sha256: knownSha });
-    result = await withAnalysisLock(host.project, () => host.probe(PROBES[probe], { source, level, wallMs: maxSeconds * 1000 }));
+    if (asked) {
+      try {
+        range = spanOf(asked, '--range', source.duration);
+      } catch (error) {
+        const message = /** @type {Error} */ (error).message;
+        throw new HostError(/shorter than/.test(message) ? 'range-too-short' : 'invalid-range', message);
+      }
+    }
+    result = await withAnalysisLock(host.project, () => host.probe(capOf(probe), { source, ...(range ? { range } : {}), level, wallMs: maxSeconds * 1000 }));
   } catch (error) {
     return failed(ctx, 'probe', error);
   }
@@ -672,18 +769,23 @@ async function probeCommand(ctx, words) {
     version: record.method?.version ?? 1,
     confidence: record.confidence,
     ...(record.m !== undefined ? { m: record.m } : {}),
+    ...(record.md !== undefined ? { md: record.md } : {}),
+    ...(record.l !== undefined ? { l: record.l } : {}),
   }));
   const warnings = [...new Set([
     ...(result.records ?? []).flatMap((/** @type {any} */ record) => record.warnings ?? []),
   ])].sort();
+  const target = range ? { type: /** @type {const} */ ('range'), t0: range.t0, t1: range.t1 } : (result.records?.[0]?.target ?? { type: 'file' });
   const value = {
     schema: ENVELOPE_SCHEMA,
     ok: true,
     command: 'probe',
-    cached: false,
+    cached: Boolean(result.cached),
     costMs: Date.now() - ctx.started,
     probe,
     media: { path: file.path, sha256: String(source.sha256).toLowerCase() },
+    ...(range ? { range } : {}),
+    target,
     cost: level,
     evidence,
     warnings,
@@ -691,10 +793,513 @@ async function probeCommand(ctx, words) {
   };
 
   if (ctx.json) return { code: /** @type {const} */ (0), lines: [JSON.stringify(value, null, 2)], ...(stderr.length ? { stderr } : {}) };
-  const lines = [`probe  ${file.path}  ${probe}  ${level}  ${Date.now() - ctx.started} ms`];
+  const lines = [`probe  ${file.path}  ${probe}  ${range ? `${range.t0.toFixed(3)}–${range.t1.toFixed(3)}  ` : ''}${level}  ${Date.now() - ctx.started} ms${result.cached ? '  cached' : ''}`];
   for (const record of evidence) lines.push(`evidence  ${record.cap} v${record.version}  ${record.confidence}`);
   for (const warning of warnings) lines.push(`! ${warning}`);
   return { code: /** @type {const} */ (0), lines, ...(stderr.length ? { stderr } : {}) };
+}
+
+/** The confidence order, strongest first: a span carries the weakest evidence about it. */
+const CONFIDENCE_ORDER = ['exact', 'estimated', 'model', 'hypothesis', 'unverified', 'unsupported'];
+
+/** @param {unknown[]} list @returns {string | null} */
+function weakestOf(list) {
+  const known = [...new Set(list.filter((value) => typeof value === 'string' && value !== 'unsupported'))]
+    .sort((a, b) => CONFIDENCE_ORDER.indexOf(a) - CONFIDENCE_ORDER.indexOf(b));
+  return known.length ? /** @type {string} */ (known[known.length - 1]) : null;
+}
+
+/** @param {number} value */
+const seconds = (value) => Number(value.toFixed(3)).toFixed(3);
+
+/** @param {Context} ctx @param {string[]} words */
+async function rangesCommand(ctx, words) {
+  const parsed = wordsOf(ctx, 'ranges', words, {
+    used: { type: 'boolean' },
+    claimed: { type: 'string' },
+    'include-proposed': { type: 'boolean' },
+    limit: { type: 'string' },
+  }, { positionals: true });
+  if (parsed.error) return parsed.error;
+  if (parsed.done) return parsed.done;
+  ctx.json = Boolean(parsed.json);
+  const o = parsed.values ?? {};
+  const key = parsed.positionals?.[0];
+  if (!key) return usage(ctx, 'ranges', 'which file? give a project path or the start of a sha256');
+  if (parsed.positionals.length > 1) return usage(ctx, 'ranges', 'one file at a time');
+  const limit = o.limit == null ? 0 : Number(o.limit);
+  if (o.limit != null && (!Number.isInteger(limit) || limit < 1)) return usage(ctx, 'ranges', `--limit is a whole number from 1, not ${o.limit}`);
+  const includeProposed = Boolean(o['include-proposed']);
+
+  const project = lookProject([], ctx.cwd);
+  if (!project) return noProject(ctx, 'ranges');
+
+  const host = await ctx.makeHost({ project });
+  /** @type {any} */
+  let file;
+  /** @type {any} */
+  let source;
+  /** @type {any[]} */
+  let records;
+  try {
+    file = await host.lookup(key);
+    const known = (await openCards(host.project)).get(file.path);
+    const unchanged = known != null && known.size === file.size && known.mtime === file.mtime;
+    source = await host.sourceOf(file, { sha256: unchanged && typeof known.sha256 === 'string' ? known.sha256 : undefined });
+    records = await host.recordsOf(source.sha256);
+  } catch (error) {
+    return failed(ctx, 'ranges', error);
+  }
+
+  const book = await openProposals(host.project);
+  const proposals = (await readProposalEvidence(host.project, source.sha256))
+    .map((/** @type {any} */ proposal) => ({ ...proposal, status: book.get(proposal.id)?.status ?? 'proposed' }))
+    .sort((a, b) => String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? '')) || a.id.localeCompare(b.id));
+  const filmUsage = projectUsage(host.project);
+  const derived = (await deriveList(host.project)).filter((asset) => String(asset.derivedFrom?.sha256).toLowerCase() === String(source.sha256).toLowerCase());
+
+  /** @type {Map<string, { t0: number, t1: number, records: any[], proposals: any[] }>} */
+  const spans = new Map();
+  /** @param {number} t0 @param {number} t1 */
+  const spanAt = (t0, t1) => {
+    const spanKey = `${Math.round(t0 * 1000)}-${Math.round(t1 * 1000)}`;
+    let span = spans.get(spanKey);
+    if (!span) spans.set(spanKey, (span = { t0, t1, records: [], proposals: [] }));
+    return span;
+  };
+  for (const record of records) {
+    const target = record?.target;
+    if (target?.type !== 'range' || !Number.isFinite(target.t0) || !Number.isFinite(target.t1)) continue;
+    spanAt(target.t0, target.t1).records.push(record);
+  }
+  for (const proposal of proposals) {
+    const range = proposal.range;
+    if (!range || !Number.isFinite(range.t0) || !Number.isFinite(range.t1)) continue;
+    spanAt(range.t0, range.t1).proposals.push(proposal);
+  }
+
+  /** @type {any[]} */
+  let rows = [...spans.values()].map((span) => {
+    const decided = span.proposals.filter((proposal) => proposal.status !== 'proposed');
+    const proposed = includeProposed ? span.proposals.filter((proposal) => proposal.status === 'proposed') : [];
+    const shown = decided.length ? decided : proposed;
+    const best = shown.find((proposal) => proposal.status === 'confirmed') ?? shown.find((proposal) => proposal.status === 'materialized') ?? shown[0] ?? null;
+    const boundary = span.records.find((record) => record.cap === 'range.boundary' && record.confidence !== 'unsupported');
+    return {
+      t0: Math.round(span.t0 * 1000) / 1000,
+      t1: Math.round(span.t1 * 1000) / 1000,
+      claim: best?.claim ?? null,
+      status: best?.status ?? null,
+      confidence: weakestOf([best?.confidence, ...span.records.map((record) => record.confidence)]),
+      boundary: boundary?.m?.frames ? 'frame' : null,
+      evidenceIds: [...new Set(span.records.map((/** @type {any} */ record) => record.evidenceId))].sort(),
+      warnings: [...new Set(span.records.flatMap((/** @type {any} */ record) => record.warnings ?? []))].sort(),
+      used: filmUsage.byRange.get(`${file.path}#${Math.round(span.t0 * 1000)}-${Math.round(span.t1 * 1000)}`) ?? 0,
+    };
+  }).sort((a, b) => a.t0 - b.t0 || a.t1 - b.t1);
+
+  if (o.claimed != null) rows = rows.filter((row) => row.claim === o.claimed);
+  if (o.used) rows = rows.filter((row) => row.used > 0);
+  const total = rows.length;
+  if (limit) rows = rows.slice(0, limit);
+
+  const next = [];
+  if (total > rows.length) next.push(`${ctx.run} breakdown ranges ${file.path} --limit ${limit * 2} --json`);
+  const unbounded = rows.find((row) => row.boundary == null);
+  if (unbounded) next.push(`${ctx.run} breakdown probe ${file.path} --cap range.boundary --range ${unbounded.t0}:${unbounded.t1} --json`);
+
+  const warnings = book.corrupt ? ['proposals-rebuilt'] : [];
+
+  if (ctx.json) {
+    /** @type {Envelope} */
+    const value = {
+      schema: ENVELOPE_SCHEMA,
+      ok: true,
+      command: 'ranges',
+      cached: true,
+      costMs: Date.now() - ctx.started,
+      media: { path: file.path, sha256: String(source.sha256).toLowerCase(), duration: source.duration },
+      ranges: rows,
+      proposals,
+      derived,
+      warnings,
+      next,
+    };
+    return { code: /** @type {const} */ (0), lines: [JSON.stringify(value, null, 2)] };
+  }
+
+  const lines = [`ranges  ${file.path}  ${rows.length}${total > rows.length ? ` of ${total}` : ''}  ·  used ${[...filmUsage.byRange].filter(([entry]) => entry.startsWith(`${file.path}#`)).reduce((sum, [, count]) => sum + count, 0)}`];
+  for (const row of rows) {
+    lines.push(`${seconds(row.t0)}–${seconds(row.t1)}  ${row.claim ?? '-'}  ${row.confidence ?? '-'}  ${row.boundary ?? '-'}  used ${row.used}`);
+    for (const warning of row.warnings) lines.push(`! ${warning}`);
+  }
+  for (const proposal of proposals) lines.push(`proposal  ${proposal.id}  ${proposal.status}  ${proposal.claim}  ${seconds(proposal.range.t0)}–${seconds(proposal.range.t1)}`);
+  for (const asset of derived) lines.push(`derived  ${asset.id}  ${asset.path}  gen ${asset.generation}`);
+  for (const warning of warnings) lines.push(`! ${warning}`);
+  for (const suggestion of next) lines.push(`next  ${suggestion}`);
+  return { code: /** @type {const} */ (0), lines };
+}
+
+/** @param {Context} ctx @param {string[]} words */
+async function proposeCommand(ctx, words) {
+  const parsed = wordsOf(ctx, 'propose', words, {
+    from: { type: 'string' },
+    to: { type: 'string' },
+    claim: { type: 'string' },
+    because: { type: 'string' },
+    evidence: { type: 'string', multiple: true },
+    competing: { type: 'string', multiple: true },
+    confidence: { type: 'string' },
+    by: { type: 'string' },
+  }, { positionals: true });
+  if (parsed.error) return parsed.error;
+  if (parsed.done) return parsed.done;
+  ctx.json = Boolean(parsed.json);
+  const o = parsed.values ?? {};
+  const key = parsed.positionals?.[0];
+  if (!key) return usage(ctx, 'propose', 'which file? give a project path or the start of a sha256');
+  if (parsed.positionals.length > 1) return usage(ctx, 'propose', 'one file at a time');
+  if (o.from == null || o.to == null) return usage(ctx, 'propose', 'which part of the file? give --from and --to in seconds');
+  const span = { lo: Number(o.from), hi: Number(o.to) };
+  if (!Number.isFinite(span.lo) || !Number.isFinite(span.hi)) return usage(ctx, 'propose', `--from and --to are seconds, not ${o.from} and ${o.to}`);
+  if (o.claim == null) return usage(ctx, 'propose', 'what is claimed? --claim takes usable, contains-subject, has-watermark, has-logo, contains-speech, silent, clean-edges, stable or shaky');
+  const lib = await loadBreakdown();
+  if (!lib.RANGE_CLAIMS.includes(String(o.claim))) return usage(ctx, 'propose', `--claim takes ${lib.RANGE_CLAIMS.join(', ')}, not ${o.claim}`);
+  if (o.because == null || !String(o.because).trim()) return usage(ctx, 'propose', '--because says why; a claim with no reason is not worth keeping');
+  const confidence = o.confidence == null ? 'estimated' : String(o.confidence);
+  if (!['exact', 'estimated', 'model', 'hypothesis'].includes(confidence)) {
+    return usage(ctx, 'propose', `--confidence is exact, estimated, model or hypothesis, not ${confidence}`);
+  }
+  const createdBy = o.by == null ? 'llm' : String(o.by);
+  if (!['llm', 'human', 'tool'].includes(createdBy)) return usage(ctx, 'propose', `--by is llm, human or tool, not ${createdBy}`);
+
+  const project = lookProject([], ctx.cwd);
+  if (!project) return noProject(ctx, 'propose');
+
+  const host = await ctx.makeHost({ project });
+  /** @type {any} */
+  let file;
+  /** @type {any} */
+  let source;
+  /** @type {{ t0: number, t1: number }} */
+  let range;
+  try {
+    file = await host.lookup(key);
+    const known = (await openCards(host.project)).get(file.path);
+    const unchanged = known != null && known.size === file.size && known.mtime === file.mtime;
+    source = await host.sourceOf(file, { sha256: unchanged && typeof known.sha256 === 'string' ? known.sha256 : undefined });
+    range = spanOf(span, '--from/--to', source.duration);
+  } catch (error) {
+    return failed(ctx, 'propose', error, error instanceof HostError ? error.code : 'invalid-range');
+  }
+
+  const proposal = {
+    schema: 'range-proposal/0',
+    id: proposalId(),
+    source: { sha256: String(source.sha256).toLowerCase(), path: file.path },
+    range,
+    claim: String(o.claim),
+    confidence,
+    because: String(o.because).trim(),
+    evidenceIds: [...(o.evidence ?? [])].map(String),
+    competing: [...(o.competing ?? [])].map(String),
+    createdBy,
+    createdAt: new Date().toISOString(),
+  };
+
+  try {
+    await withAnalysisLock(host.project, async () => {
+      await writeProposalEvidence(host.project, source, proposal);
+      const book = await openProposals(host.project);
+      book.set(proposal.id, { status: 'proposed', updatedAt: proposal.createdAt });
+      await book.flush();
+      await refreshRangeSummaries(host.project);
+    });
+  } catch (error) {
+    return failed(ctx, 'propose', error);
+  }
+
+  const next = [`${ctx.run} breakdown confirm ${proposal.id} --json`];
+  if (ctx.json) {
+    /** @type {Envelope} */
+    const value = {
+      schema: ENVELOPE_SCHEMA,
+      ok: true,
+      command: 'propose',
+      costMs: Date.now() - ctx.started,
+      media: { path: file.path, sha256: String(source.sha256).toLowerCase() },
+      proposal: { ...proposal, status: 'proposed' },
+      warnings: [],
+      next,
+    };
+    return { code: /** @type {const} */ (0), lines: [JSON.stringify(value, null, 2)] };
+  }
+  const lines = [
+    `proposal  ${proposal.id}  ${seconds(range.t0)}–${seconds(range.t1)}  ${proposal.claim}  ${proposal.confidence}  proposed`,
+    `because  ${proposal.because}`,
+    `next  ${next[0]}`,
+  ];
+  return { code: /** @type {const} */ (0), lines };
+}
+
+/**
+ * `confirm` and `reject`: move one proposal's status, nothing else. Neither materializes a file.
+ * @param {Context} ctx @param {'confirm' | 'reject'} action @param {string[]} words
+ */
+async function decideCommand(ctx, action, words) {
+  const parsed = wordsOf(ctx, action, words, { because: { type: 'string' } }, { positionals: true });
+  if (parsed.error) return parsed.error;
+  if (parsed.done) return parsed.done;
+  ctx.json = Boolean(parsed.json);
+  const id = parsed.positionals?.[0];
+  if (!id) return usage(ctx, action, 'which proposal? give its id (prop_…)');
+  if (parsed.positionals.length > 1) return usage(ctx, action, 'one proposal at a time');
+  const target = action === 'confirm' ? 'confirmed' : 'rejected';
+
+  const project = lookProject([], ctx.cwd);
+  if (!project) return noProject(ctx, action);
+
+  /** @type {any} */
+  let proposal = null;
+  /** @type {string} */
+  let status;
+  try {
+    status = await withAnalysisLock(project, async () => {
+      const book = await openProposals(project);
+      proposal = await findProposalEvidence(project, id);
+      const entry = book.get(id);
+      if (!entry && !proposal) throw new HostError('not-found', `no proposal ${id}`);
+      const from = entry?.status ?? 'proposed';
+      const allowed = TRANSITIONS[from] ?? [];
+      if (!allowed.includes(target)) {
+        throw new HostError('invalid-transition', `proposal ${id} is ${from}; it cannot become ${target} (${from} allows ${allowed.join(', ') || 'nothing'})`);
+      }
+      const now = new Date().toISOString();
+      book.set(id, {
+        status: target,
+        decidedBy: 'human',
+        decidedAt: now,
+        ...(parsed.values?.because ? { because: String(parsed.values.because) } : {}),
+        updatedAt: now,
+      });
+      await book.flush();
+      await refreshRangeSummaries(project);
+      return target;
+    });
+  } catch (error) {
+    return failed(ctx, action, error);
+  }
+
+  const shown = proposal ? { ...proposal, status } : { id, status };
+  const next = [];
+  if (status === 'confirmed' && proposal?.source?.path) {
+    next.push(`${ctx.run} breakdown derive ${proposal.source.path} --from ${seconds(proposal.range.t0)} --to ${seconds(proposal.range.t1)} --recipe trim --confirm --json`);
+  }
+  if (ctx.json) {
+    /** @type {Envelope} */
+    const value = {
+      schema: ENVELOPE_SCHEMA,
+      ok: true,
+      command: action,
+      costMs: Date.now() - ctx.started,
+      proposalId: id,
+      proposal: shown,
+      warnings: [],
+      next,
+    };
+    return { code: /** @type {const} */ (0), lines: [JSON.stringify(value, null, 2)] };
+  }
+  const lines = [`proposal  ${id}  ${status}`];
+  if (proposal) lines.push(`range  ${seconds(proposal.range.t0)}–${seconds(proposal.range.t1)}  ${proposal.claim}  ${proposal.confidence}`);
+  for (const suggestion of next) lines.push(`next  ${suggestion}`);
+  return { code: /** @type {const} */ (0), lines };
+}
+
+/**
+ * `derive`: the only command that turns a range into a file. `--list/--show/--rm/--gc` read or collect; the bare
+ * form derives one span with one recipe, idempotent by derivation key.
+ * @param {Context} ctx @param {string[]} words
+ */
+async function deriveCommand(ctx, words) {
+  const parsed = wordsOf(ctx, 'derive', words, {
+    list: { type: 'boolean' },
+    show: { type: 'string' },
+    rm: { type: 'string' },
+    gc: { type: 'boolean' },
+    'dry-run': { type: 'boolean' },
+    from: { type: 'string' },
+    to: { type: 'string' },
+    recipe: { type: 'string' },
+    mode: { type: 'string' },
+    confirm: { type: 'boolean' },
+    'allow-generation': { type: 'boolean' },
+    proposal: { type: 'string' },
+  }, { positionals: true });
+  if (parsed.error) return parsed.error;
+  if (parsed.done) return parsed.done;
+  ctx.json = Boolean(parsed.json);
+  const o = parsed.values ?? {};
+  const readings = [Boolean(o.list), o.show != null, o.rm != null, Boolean(o.gc)].filter(Boolean).length;
+  if (readings > 1) return usage(ctx, 'derive', 'one of --list, --show, --rm or --gc at a time');
+
+  const project = lookProject([], ctx.cwd);
+  if (!project) return noProject(ctx, 'derive');
+
+  if (o.list) {
+    const assets = await deriveList(project);
+    if (ctx.json) {
+      /** @type {Envelope} */
+      const value = {
+        schema: ENVELOPE_SCHEMA, ok: true, command: 'derive', costMs: Date.now() - ctx.started,
+        derived: assets, total: assets.length, warnings: [], next: [],
+      };
+      return { code: /** @type {const} */ (0), lines: [JSON.stringify(value, null, 2)] };
+    }
+    const lines = [`derived  ${assets.length}`];
+    for (const asset of assets) {
+      lines.push(`${asset.id}  ${asset.path}  ${seconds(asset.derivedFrom.range.t0)}–${seconds(asset.derivedFrom.range.t1)}  gen ${asset.generation}  ${asset.bytes} B`);
+    }
+    return { code: /** @type {const} */ (0), lines };
+  }
+
+  if (o.show != null) {
+    const asset = await deriveShow(project, String(o.show));
+    if (!asset) return failed(ctx, 'derive', new HostError('not-found', `no derived asset ${o.show}`), 'not-found');
+    if (ctx.json) {
+      /** @type {Envelope} */
+      const value = { schema: ENVELOPE_SCHEMA, ok: true, command: 'derive', costMs: Date.now() - ctx.started, asset, warnings: [], next: [] };
+      return { code: /** @type {const} */ (0), lines: [JSON.stringify(value, null, 2)] };
+    }
+    return {
+      code: /** @type {const} */ (0),
+      lines: [
+        `${asset.id}  ${asset.path}  ${asset.bytes} B  sha256 ${asset.sha256}`,
+        `from  ${asset.derivedFrom.path}  ${seconds(asset.derivedFrom.range.t0)}–${seconds(asset.derivedFrom.range.t1)}  gen ${asset.generation}`,
+        `recipe  ${asset.recipe.id}@${asset.recipe.version}  ${asset.recipe.class}  ${JSON.stringify(asset.recipe.params)}`,
+      ],
+    };
+  }
+
+  if (o.rm != null) {
+    /** @type {{ removed: boolean, path?: string }} */
+    let removed;
+    try {
+      removed = await withAnalysisLock(project, () => removeDerived(project, String(o.rm)));
+    } catch (error) {
+      return failed(ctx, 'derive', error, error instanceof DeriveError ? error.code : undefined);
+    }
+    if (!removed.removed) return failed(ctx, 'derive', new HostError('not-found', `no derived asset ${o.rm}`), 'not-found');
+    if (ctx.json) {
+      /** @type {Envelope} */
+      const value = { schema: ENVELOPE_SCHEMA, ok: true, command: 'derive', costMs: Date.now() - ctx.started, removed: { id: o.rm, path: removed.path }, warnings: [], next: [] };
+      return { code: /** @type {const} */ (0), lines: [JSON.stringify(value, null, 2)] };
+    }
+    return { code: /** @type {const} */ (0), lines: [`removed  ${o.rm}  ${removed.path}`] };
+  }
+
+  if (o.gc) {
+    const dryRun = Boolean(o['dry-run']);
+    /** @type {{ keep: string[], collect: string[], deleted: string[] }} */
+    let collected;
+    try {
+      collected = await withAnalysisLock(project, () => collectGarbage(project, { dryRun }));
+    } catch (error) {
+      return failed(ctx, 'derive', error);
+    }
+    if (ctx.json) {
+      /** @type {Envelope} */
+      const value = { schema: ENVELOPE_SCHEMA, ok: true, command: 'derive', costMs: Date.now() - ctx.started, dryRun, derived: collected, warnings: [], next: [] };
+      return { code: /** @type {const} */ (0), lines: [JSON.stringify(value, null, 2)] };
+    }
+    const lines = [`gc  ${dryRun ? 'would collect' : 'collected'} ${collected.collect.length}  ·  keep ${collected.keep.length}`];
+    for (const id of collected.collect) lines.push(`${dryRun ? 'would delete' : 'deleted'}  ${id}`);
+    return { code: /** @type {const} */ (0), lines };
+  }
+
+  const key = parsed.positionals?.[0];
+  if (!key) return usage(ctx, 'derive', 'which file? give a project path or the start of a sha256');
+  if (parsed.positionals.length > 1) return usage(ctx, 'derive', 'one file at a time');
+  if (o.from == null || o.to == null) return usage(ctx, 'derive', 'which part of the file? give --from and --to in seconds');
+  const asked = { lo: Number(o.from), hi: Number(o.to) };
+  if (!Number.isFinite(asked.lo) || !Number.isFinite(asked.hi)) return usage(ctx, 'derive', `--from and --to are seconds, not ${o.from} and ${o.to}`);
+  if (o.recipe == null) return usage(ctx, 'derive', `--recipe takes ${Object.keys(RECIPES).join(' or ')}`);
+  if (!RECIPES[String(o.recipe)]) return usage(ctx, 'derive', `--recipe takes ${Object.keys(RECIPES).join(' or ')}, not ${o.recipe}`);
+  const mode = o.mode == null ? undefined : String(o.mode);
+  if (mode != null && mode !== 'copy' && mode !== 'exact') return usage(ctx, 'derive', `--mode is copy or exact, not ${mode}`);
+
+  const host = await ctx.makeHost({ project });
+  /** @type {any} */
+  let file;
+  /** @type {any} */
+  let source;
+  /** @type {{ t0: number, t1: number }} */
+  let range;
+  try {
+    file = await host.lookup(key);
+    const known = (await openCards(host.project)).get(file.path);
+    const unchanged = known != null && known.size === file.size && known.mtime === file.mtime;
+    source = await host.sourceOf(file, { sha256: unchanged && typeof known.sha256 === 'string' ? known.sha256 : undefined });
+    range = spanOf(asked, '--from/--to', source.duration);
+  } catch (error) {
+    return failed(ctx, 'derive', error, error instanceof HostError ? error.code : 'invalid-range');
+  }
+
+  const proposalIdAsked = o.proposal == null ? null : String(o.proposal);
+  if (proposalIdAsked) {
+    const book = await openProposals(project);
+    const status = book.get(proposalIdAsked)?.status;
+    if (status !== 'confirmed') {
+      return failed(ctx, 'derive', new HostError('proposal-not-confirmed', `proposal ${proposalIdAsked} is ${status ?? 'unknown'}; confirm it first`), 'proposal-not-confirmed');
+    }
+  }
+
+  /** @type {{ asset: any, cached: boolean }} */
+  let result;
+  try {
+    result = await withAnalysisLock(project, async () => {
+      const derived = await deriveAsset({
+        project, input: file.abs, source: { ...source, path: file.path }, range, recipe: String(o.recipe), mode,
+        confirm: Boolean(o.confirm),
+        allowGeneration: Boolean(o['allow-generation']),
+        createdBy: { kind: 'human', id: 'cli' },
+        run: ctx.deriveRun,
+      });
+      if (proposalIdAsked && !derived.cached) {
+        const book = await openProposals(project);
+        const entry = book.get(proposalIdAsked) ?? { proposalId: proposalIdAsked };
+        book.set(proposalIdAsked, {
+          status: 'materialized',
+          derivedIds: [...new Set([...(entry.derivedIds ?? []), derived.asset.id])],
+          updatedAt: new Date().toISOString(),
+        });
+        await book.flush();
+      }
+      await refreshRangeSummaries(project);
+      return derived;
+    });
+  } catch (error) {
+    if (error instanceof DeriveError && error.code === 'needs-confirmation') return refused(ctx, 'derive', error.code, error.message);
+    return failed(ctx, 'derive', error, error instanceof DeriveError ? error.code : undefined);
+  }
+
+  const next = [];
+  if (proposalIdAsked) next.push(`${ctx.run} breakdown ranges ${file.path} --json`);
+  if (ctx.json) {
+    /** @type {Envelope} */
+    const value = {
+      schema: ENVELOPE_SCHEMA, ok: true, command: 'derive', cached: result.cached, costMs: Date.now() - ctx.started,
+      media: { path: file.path, sha256: String(source.sha256).toLowerCase() },
+      range,
+      asset: result.asset,
+      derived: await deriveList(project),
+      warnings: [],
+      next,
+    };
+    return { code: /** @type {const} */ (0), lines: [JSON.stringify(value, null, 2)] };
+  }
+  const lines = [`derived  ${result.asset.id}  ${result.asset.path}  ${seconds(range.t0)}–${seconds(range.t1)}  ${result.cached ? 'cached' : 'wrote'}  ${result.asset.bytes} B`];
+  for (const suggestion of next) lines.push(`next  ${suggestion}`);
+  return { code: /** @type {const} */ (0), lines };
 }
 
 /** @param {Context} ctx @param {string[]} words */
@@ -771,6 +1376,7 @@ async function indexCommand(ctx, words) {
       const state = processed < total ? 'paused' : 'done';
       cards.patch({ index: { state, done: processed, total, by: 'cli' } });
       await cards.flush();
+      await refreshRangeSummaries(host.project);
       return { cards, processed, cachedAll, state };
     });
   } catch (error) {
@@ -827,27 +1433,368 @@ async function indexCommand(ctx, words) {
 }
 
 /**
+ * One file with its source ref and its card, for the enrich commands. The card index says whether the bytes still
+ * match the sha it recorded, so unchanged files are not hashed again.
+ * @param {any} host @param {string} key
+ * @returns {Promise<{ file: any, source: any, tagCard: any }>}
+ */
+async function cardContext(host, key) {
+  const file = await host.lookup(key);
+  const cards = await openCards(host.project);
+  const known = cards.get(file.path);
+  const unchanged = known != null && known.size === file.size && known.mtime === file.mtime;
+  const sha256 = unchanged && typeof known.sha256 === 'string' ? known.sha256 : undefined;
+  const source = await host.sourceOf(file, { sha256 });
+  const tagCard = await host.tagCardOf(source);
+  return { file, source, tagCard };
+}
+
+/** Why this consent level is what it is, in one phrase. @param {string} consent */
+const consentWhy = (consent) => (consent === 'human' ? 'it uploads the source' : consent === 'confirm' ? 'it uses the network' : 'it reads local evidence');
+
+/** @param {any} plan */
+function planLines(plan) {
+  const p50 = (plan.cost.wallMs.p50 / 1000).toFixed(1);
+  const p95 = (plan.cost.wallMs.p95 / 1000).toFixed(1);
+  const effects = plan.cost.effects;
+  return [
+    `cost  ~${p50}–${p95} s  ·  money unknown`,
+    `touch network ${effects.network ? 'yes' : 'no'} · uploads source ${effects.uploadsSource ? 'yes' : 'no'} · writes evidence ${effects.writesEvidence ? 'yes' : 'no'}`,
+  ];
+}
+
+/** @param {Context} ctx @param {string[]} words */
+async function enrichPlanCommand(ctx, words) {
+  const parsed = wordsOf(ctx, 'enrich plan', words, {
+    gap: { type: 'string' },
+    tool: { type: 'string' },
+  }, { positionals: true });
+  if (parsed.error) return parsed.error;
+  if (parsed.done) return parsed.done;
+  ctx.json = Boolean(parsed.json);
+  const o = parsed.values ?? {};
+  const gap = typeof o.gap === 'string' ? o.gap : '';
+  if (!gap) return usage(ctx, 'enrich plan', '--gap <field> says which gap to fill');
+  const key = parsed.positionals?.[0];
+  if (!key) return usage(ctx, 'enrich plan', 'which file? give a project path or the start of a sha256');
+  if (parsed.positionals.length > 1) return usage(ctx, 'enrich plan', 'one file at a time');
+
+  const project = lookProject([], ctx.cwd);
+  if (!project) return noProject(ctx, 'enrich plan');
+  const host = await ctx.makeHost({ project });
+
+  /** @type {any} */
+  let file;
+  /** @type {any} */
+  let source;
+  /** @type {any} */
+  let tagCard;
+  try {
+    ({ file, source, tagCard } = await cardContext(host, key));
+  } catch (error) {
+    return failed(ctx, 'enrich plan', error);
+  }
+
+  if (!(gap in (tagCard.facts ?? {}))) {
+    return usage(ctx, 'enrich plan', `no field called ${gap}; fields: ${Object.keys(tagCard.facts).join(', ')}`);
+  }
+  const entry = tagCard.unknowns.find((/** @type {any} */ candidate) => candidate.field === gap);
+  if (!entry) return usage(ctx, 'enrich plan', `${gap} is ${tagCard.facts[gap].state}; there is no gap to fill`);
+  if (!entry.options.length) {
+    return failed(ctx, 'enrich plan', new HostError('tool-unavailable', `no tool in this environment can fill ${gap}`));
+  }
+
+  const toolId = typeof o.tool === 'string' ? o.tool : entry.options[0].tool;
+  if (!entry.options.some((/** @type {any} */ option) => option.tool === toolId)) {
+    return usage(ctx, 'enrich plan', `--tool ${toolId} cannot fill ${gap} here; options: ${entry.options.map((/** @type {any} */ option) => option.tool).join(', ')}`);
+  }
+
+  /** @type {any} */
+  let plan;
+  try {
+    plan = host.buildEnrichPlan({ tagCard, field: gap, toolId, source });
+  } catch (error) {
+    return failed(ctx, 'enrich plan', error);
+  }
+
+  const book = await openEnrich(host.project);
+  book.set(plan.planId, {
+    plan,
+    source: { sha256: String(source.sha256).toLowerCase(), id: file.path, duration: source.duration },
+    status: 'planned',
+    consent: plan.consent,
+    createdAt: plan.createdAt,
+  });
+  book.audit({ action: 'plan', planId: plan.planId, field: gap, tool: plan.tool.id });
+  await book.flush();
+  const budget = checkBudget(book.raw);
+  const warnings = book.corrupt ? ['enrich-plans-corrupt'] : [];
+  const run = `${ctx.run} breakdown enrich run ${plan.planId}${plan.consent === 'auto' ? '' : ' --confirm'}`;
+
+  if (ctx.json) {
+    /** @type {Envelope} */
+    const value = {
+      schema: ENVELOPE_SCHEMA,
+      ok: true,
+      command: 'enrich plan',
+      cached: false,
+      costMs: Date.now() - ctx.started,
+      media: { path: file.path, sha256: String(source.sha256).toLowerCase() },
+      field: gap,
+      plan,
+      budget,
+      warnings,
+      next: [run],
+    };
+    return { code: /** @type {const} */ (0), lines: [JSON.stringify(value, null, 2)] };
+  }
+
+  const lines = [
+    `plan  ${plan.planId}  ${gap} ← ${plan.tool.id} v${plan.tool.version}  ${plan.consent}`,
+    ...planLines(plan),
+    `card  revision ${tagCard.revision}  ·  ${gap} ${tagCard.facts[gap].state}  ${entry.reason}`,
+    `next  ${run}`,
+  ];
+  for (const warning of warnings) lines.push(`! ${warning}`);
+  return { code: /** @type {const} */ (0), lines };
+}
+
+/** @param {Context} ctx @param {string[]} words */
+async function enrichRunCommand(ctx, words) {
+  const parsed = wordsOf(ctx, 'enrich run', words, { confirm: { type: 'boolean' } }, { positionals: true });
+  if (parsed.error) return parsed.error;
+  if (parsed.done) return parsed.done;
+  ctx.json = Boolean(parsed.json);
+  const planId = parsed.positionals?.[0];
+  if (!planId) return usage(ctx, 'enrich run', 'which plan? give the planId `enrich plan` printed');
+  if (parsed.positionals.length > 1) return usage(ctx, 'enrich run', 'one plan at a time');
+  const confirm = Boolean(parsed.values?.confirm);
+
+  const project = lookProject([], ctx.cwd);
+  if (!project) return noProject(ctx, 'enrich run');
+  const host = await ctx.makeHost({ project });
+  const book = await openEnrich(host.project);
+  const record = book.get(planId);
+  if (!record) return failed(ctx, 'enrich run', new HostError('unknown-plan', `no plan ${planId} in ${book.file}`));
+  const plan = record.plan;
+
+  /** @type {any} */
+  let file;
+  /** @type {any} */
+  let source;
+  /** @type {any} */
+  let tagCard;
+  try {
+    file = await host.lookup(record.source?.id ?? plan.source?.id);
+    source = await host.sourceOf(file); // the bytes are hashed: a plan binds to them
+    tagCard = await host.tagCardOf(source);
+  } catch (error) {
+    return failed(ctx, 'enrich run', error);
+  }
+
+  const verdict = host.planStatus(plan, { tagCard, sourceSha: source.sha256 });
+  if (!verdict.ok) {
+    book.set(planId, { ...record, status: 'stale' });
+    await book.flush();
+    return failed(ctx, 'enrich run', new HostError('plan-stale', `${planId} no longer matches this card (${verdict.reason}); plan it again`));
+  }
+  if (plan.consent !== 'auto' && !confirm) {
+    book.audit({ action: 'refuse', planId, reason: 'needs-confirmation' });
+    await book.flush();
+    const message = `${planId} needs --confirm: ${consentWhy(plan.consent)}`;
+    if (ctx.json) {
+      return {
+        code: /** @type {const} */ (2),
+        lines: [JSON.stringify({ ...failure('enrich run', 'needs-confirmation', message), planId, consent: plan.consent }, null, 2)],
+      };
+    }
+    return { code: /** @type {const} */ (2), lines: [], stderr: [`${ctx.run} breakdown enrich run: ${message}`] };
+  }
+  const budget = checkBudget(book.raw);
+  if (!budget.ok) {
+    return failed(ctx, 'enrich run', new HostError('budget-exceeded', `${budget.used} runs on ${budget.day}; the limit is ${budget.limit}`));
+  }
+  if (!plan.tool.cap) {
+    return failed(ctx, 'enrich run', new HostError('tool-unavailable', `${plan.tool.id} has no runner in this build`));
+  }
+
+  /** @type {any} */
+  let result;
+  try {
+    result = await withAnalysisLock(host.project, () => host.probe(plan.tool.cap, { source }));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    book.set(planId, { ...record, status: 'failed', error: message });
+    book.audit({ action: 'run-failed', planId, error: message });
+    await book.flush();
+    return failed(ctx, 'enrich run', error);
+  }
+
+  const after = await host.tagCardOf(source).catch(() => tagCard);
+  noteRun(book.raw);
+  book.set(planId, { ...record, status: 'ran', runAt: new Date().toISOString(), actualCostMs: result.costMs });
+  book.audit({
+    action: 'run',
+    planId,
+    cap: plan.tool.cap,
+    costMs: result.costMs,
+    evidence: (result.records ?? []).map((/** @type {any} */ evidence) => evidence.evidenceId),
+  });
+  await book.flush();
+
+  const evidence = (result.records ?? []).map((/** @type {any} */ evidence) => ({
+    cap: evidence.cap,
+    version: evidence.method?.version ?? 1,
+    confidence: evidence.confidence,
+    ...(evidence.m !== undefined ? { m: evidence.m } : {}),
+    ...(evidence.md !== undefined ? { md: evidence.md } : {}),
+    ...(evidence.l !== undefined ? { l: evidence.l } : {}),
+  }));
+  const warnings = [...new Set((result.records ?? []).flatMap((/** @type {any} */ evidence) => evidence.warnings ?? []))].sort();
+  const published = { used: book.raw.budget.runs, limit: budget.limit, day: budget.day };
+
+  if (ctx.json) {
+    /** @type {Envelope} */
+    const value = {
+      schema: ENVELOPE_SCHEMA,
+      ok: true,
+      command: 'enrich run',
+      cached: false,
+      costMs: Date.now() - ctx.started,
+      planId,
+      field: plan.field,
+      tool: plan.tool,
+      consent: plan.consent,
+      media: { path: file.path, sha256: String(source.sha256).toLowerCase() },
+      evidence,
+      revision: { before: tagCard.revision, after: after.revision },
+      budget: published,
+      warnings,
+      next: [],
+    };
+    return { code: /** @type {const} */ (0), lines: [JSON.stringify(value, null, 2)] };
+  }
+
+  const lines = [
+    `run   ${planId}  ${plan.field} ← ${plan.tool.id}  ${Date.now() - ctx.started} ms`,
+    `card  revision ${tagCard.revision} → ${after.revision}  ·  ${plan.field} ${after.facts?.[plan.field]?.state ?? 'unknown'}`,
+  ];
+  for (const item of evidence) lines.push(`evidence  ${item.cap} v${item.version}  ${item.confidence}`);
+  for (const warning of warnings) lines.push(`! ${warning}`);
+  return { code: /** @type {const} */ (0), lines };
+}
+
+/** @param {Context} ctx @param {string[]} words */
+async function enrichStatusCommand(ctx, words) {
+  const parsed = wordsOf(ctx, 'enrich status', words, {}, { positionals: true });
+  if (parsed.error) return parsed.error;
+  if (parsed.done) return parsed.done;
+  ctx.json = Boolean(parsed.json);
+  const key = parsed.positionals?.[0];
+  if (!key) return usage(ctx, 'enrich status', 'which file? give a project path or the start of a sha256');
+  if (parsed.positionals.length > 1) return usage(ctx, 'enrich status', 'one file at a time');
+
+  const project = lookProject([], ctx.cwd);
+  if (!project) return noProject(ctx, 'enrich status');
+  const host = await ctx.makeHost({ project });
+
+  /** @type {any} */
+  let file;
+  /** @type {any} */
+  let source;
+  /** @type {any} */
+  let tagCard;
+  try {
+    ({ file, source, tagCard } = await cardContext(host, key));
+  } catch (error) {
+    return failed(ctx, 'enrich status', error);
+  }
+
+  const book = await openEnrich(host.project);
+  const sha = String(source.sha256).toLowerCase();
+  const plans = Object.entries(book.raw.plans)
+    .filter(([, record]) => String(record.plan?.binding?.sourceSha ?? '').toLowerCase() === sha)
+    .map(([planId, record]) => ({
+      planId,
+      field: record.plan.field,
+      tool: record.plan.tool.id,
+      status: record.status,
+      consent: record.consent,
+      createdAt: record.createdAt,
+      ...(record.runAt ? { runAt: record.runAt } : {}),
+    }))
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+  const summary = factsSummary(tagCard);
+  const warnings = book.corrupt ? ['enrich-plans-corrupt'] : [];
+
+  if (ctx.json) {
+    /** @type {Envelope} */
+    const value = {
+      schema: ENVELOPE_SCHEMA,
+      ok: true,
+      command: 'enrich status',
+      cached: true,
+      costMs: Date.now() - ctx.started,
+      media: { path: file.path, sha256: sha },
+      tagCard,
+      summary,
+      plans,
+      warnings,
+      next: [],
+    };
+    return { code: /** @type {const} */ (0), lines: [JSON.stringify(value, null, 2)] };
+  }
+
+  const lines = [
+    `card  ${file.path}  revision ${tagCard.revision}  ·  known ${summary.known}/${summary.total} · partial ${summary.partial} · unknown ${summary.unknown} · unsupported ${summary.unsupported}`,
+  ];
+  for (const gap of tagCard.unknowns) {
+    const options = gap.options.map((/** @type {any} */ option) => `${option.tool} (${option.consent})`).join(', ');
+    lines.push(`gap   ${gap.field}  ${gap.state}  ${gap.reason}${options ? `  → ${options}` : ''}`);
+  }
+  for (const plan of plans) lines.push(`plan  ${plan.planId}  ${plan.field} ← ${plan.tool}  ${plan.status}  ${plan.consent}`);
+  for (const warning of warnings) lines.push(`! ${warning}`);
+  return { code: /** @type {const} */ (0), lines };
+}
+
+/** @param {Context} ctx @param {string[]} words */
+async function enrichCommand(ctx, words) {
+  const sub = words[0];
+  if (!sub || sub === '--help' || sub === '-h') return { code: /** @type {const} */ (0), lines: [named(BREAKDOWN_HELP, ctx.run)] };
+  if (sub === 'plan') return enrichPlanCommand(ctx, words.slice(1));
+  if (sub === 'run') return enrichRunCommand(ctx, words.slice(1));
+  if (sub === 'status') return enrichStatusCommand(ctx, words.slice(1));
+  return usage(ctx, 'enrich', `unknown subcommand \`${sub}\`; use plan, run or status`);
+}
+
+/**
  * @param {string[]} argv what was typed after `breakdown`
  * @param {{ run?: string, cwd?: string, makeHost?: typeof createBreakdownHost }} [options]
  * @returns {Promise<{ code: 0 | 1 | 2, lines: string[], stderr?: string[] }>}
  */
-export async function breakdownCommand(argv, { run = 'openfilm', cwd = process.cwd(), makeHost = createBreakdownHost } = {}) {
+export async function breakdownCommand(argv, { run = 'openfilm', cwd = process.cwd(), makeHost = createBreakdownHost, deriveRun } = {}) {
   const sub = argv[0];
   const rest = argv.slice(1);
   if (!sub || sub === '--help' || sub === '-h') {
     return { code: sub ? 0 : 2, lines: [named(BREAKDOWN_HELP, run)] };
   }
-  if (!['open', 'status', 'find', 'card', 'probe', 'index'].includes(sub)) {
+  if (!['open', 'status', 'find', 'card', 'probe', 'index', 'enrich', 'ranges', 'propose', 'confirm', 'reject', 'derive'].includes(sub)) {
     const json = argv.includes('--json');
     return json
       ? { code: 2, lines: [JSON.stringify(failure(sub, 'usage', `unknown command: ${run} breakdown ${sub}`), null, 2)] }
       : { code: 2, lines: [], stderr: [`${run} breakdown: unknown command \`${sub}\``, '', named(BREAKDOWN_HELP, run)] };
   }
   /** @type {Context} */
-  const ctx = { run, cwd, json: argv.includes('--json'), started: Date.now(), makeHost };
+  const ctx = { run, cwd, json: argv.includes('--json'), started: Date.now(), makeHost, deriveRun };
   if (sub === 'open') return openCommand(ctx, rest);
   if (sub === 'status') return statusCommand(ctx, rest);
   if (sub === 'find') return findCommand(ctx, rest);
   if (sub === 'card') return cardCommand(ctx, rest);
-  return sub === 'probe' ? probeCommand(ctx, rest) : indexCommand(ctx, rest);
+  if (sub === 'probe') return probeCommand(ctx, rest);
+  if (sub === 'ranges') return rangesCommand(ctx, rest);
+  if (sub === 'propose') return proposeCommand(ctx, rest);
+  if (sub === 'confirm' || sub === 'reject') return decideCommand(ctx, sub, rest);
+  if (sub === 'derive') return deriveCommand(ctx, rest);
+  if (sub === 'index') return indexCommand(ctx, rest);
+  return enrichCommand(ctx, rest);
 }

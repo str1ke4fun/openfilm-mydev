@@ -2,6 +2,7 @@
 id: SPEC-015
 type: spec
 status: 草案
+implementation: 未实现
 date: 2026-11-23
 related: [R-516, RES-014, RES-013, SPEC-000]
 ---
@@ -9,6 +10,7 @@ related: [R-516, RES-014, RES-013, SPEC-000]
 # 色彩复刻：参考片模板与一键同款
 
 > 基线：`dev`，`ea6f0d0`（七个插件已默认打开）。
+> **实现进展（2026-11-27 回填）**：未实现。`docs/superpowers/plans/2026-11-23-color-replication.zh-CN.md` 的 22 项任务勾选 0；`dev` 3b2d3a2 与 R-511 d812ccc 均无 `src/color/look.mjs`、`look make|list|apply|check`、`/looks` 路由、ColorDesk 模板页或 `quality.mjs`。现有 `openfilm color look|balance|match|filter` 仍是测量与基线 CDL，不是模板提取/应用。
 > 关联：[RES-014](../research/2026-11-23-color-replication.zh-CN.md)、[RES-013](../research/2026-11-23-color-decomposition-survey.zh-CN.md)、R-516、SPEC-000 §8.11。
 > 范围：调色链、ColorDesk、color 插件 CLI/HTTP、评测工具；不改页面渲染器与成片编码器。
 > 不做什么：不训练神经网络，不做生成式重打光，不做颗粒/暗角等空间效果，不把 LUT 当作唯一模板内容。
