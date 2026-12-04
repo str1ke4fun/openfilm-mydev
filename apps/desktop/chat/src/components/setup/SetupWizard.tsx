@@ -14,6 +14,7 @@ import { createPortal } from 'react-dom';
 import { Loader2, X } from 'lucide-react';
 import { useT } from '@/i18n';
 import { desktopBridge } from '@/lib/desktop-bridge';
+import { syncChatFromSetup } from '@/lib/setup-agent-sync';
 import { closeSetupWizard, useSetupWizardOpen, useSetupWizardPreselect } from '@/state/setup-wizard';
 import {
   canSetUp, defaultApi, destinationNeedsKey, draftErrors, dshChoices, firstDestination, firstDshPick, isReady,
@@ -225,8 +226,10 @@ export function SetupWizard() {
     setStep('result');
   };
 
+  /* The agent and model just set up become the chat's: the composer starts on what Setup wrote. */
   const done = async () => {
     if (result?.ok) {
+      syncChatFromSetup(result);
       await desktopBridge()?.setup?.complete().catch(() => null);
       closeSetupWizard();
     } else dismiss();

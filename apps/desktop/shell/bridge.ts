@@ -411,6 +411,7 @@ function commandFor(ref: StudioRef): StudioCommand {
   agents: {
     list: native.agents.list,
     connect: native.agents.connect,
+    setShown: native.agents.setShown,
     onChange: native.agents.onChange,
     refreshModels: native.agents.refreshModels,
   },
