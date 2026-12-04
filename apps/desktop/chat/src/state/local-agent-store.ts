@@ -113,6 +113,18 @@ function ownModelPicked(models: OwnModel[], picked: unknown): OwnModel | null {
 const EFFORT_NAMES: Record<string, string> = { auto: 'Auto', off: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' };
 
 /**
+ * The model a pick names, before its agent reports the list: the DSH menu names a model by its provider and model ids
+ * (`["provider","model"]`), the others by the model's id.
+ */
+function pickedModelName(value: string): string | null {
+  try {
+    const pair = JSON.parse(value);
+    if (Array.isArray(pair) && pair.length === 2 && typeof pair[1] === 'string' && pair[1]) return pair[1];
+  } catch { /* a plain model id */ }
+  return value || null;
+}
+
+/**
  * An agent's option list, for the menu. The own key's is its models, and the efforts of the one picked when it offers
  * more than one, from Settings: no session has to start to know them (the app's own agent reports the same `model` and
  * `effort` options, apps/desktop/src/pi-config.mjs). The person's own agents' is the one a session last reported.
@@ -159,6 +171,15 @@ export function agentOptions(state: Pick<LocalAgentStore, 'options' | 'roster'> 
         const choices = orderedModels(o.options ?? [], settings ?? {}, (m) => m.value);
         return { ...o, options: choices, currentValue: choices.some((c) => c.value === o.currentValue) ? o.currentValue : choices.find((c) => c.value === settings?.model)?.value ?? choices[0]?.value };
       });
+    }
+    /* The agent has not reported its list yet (one switched on just now is probed in the background): the model just
+       set up is offered as its one choice, so the composer names it at once and a message sent meanwhile runs on it. */
+    if (!options && state.roster?.find((a) => a.id === agent)?.status === 'ready') {
+      const picked = state.prefs?.[agent]?.model;
+      const name = typeof picked === 'string' ? pickedModelName(picked) : null;
+      if (picked != null && name) {
+        return [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: picked, options: [{ value: picked, name }] }];
+      }
     }
     const model = options?.find((o) => o.category === 'model');
     const picked = model && state.prefs?.[agent]?.[model.id];
