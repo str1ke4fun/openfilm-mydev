@@ -11,6 +11,7 @@ function apply(over = {}) {
     modelPlatform: {
       saveProfile: (input) => { calls.modelPlatform.push(['save', input]); return { ok: true, profile: { id: 'of:claude:x' } }; },
       switchProfile: async (id, profileId) => { calls.modelPlatform.push(['switch', id, profileId]); return { ok: true, file: 'C:\\data\\platform\\settings.json', backup: 'C:\\data\\backups\\settings.json' }; },
+      switchDshProvider: async (profileId, providerId, model) => { calls.modelPlatform.push(['use-dsh', profileId, providerId, model]); return { ok: true, list: { version: 1, harnesses: [] } }; },
     },
     ...over,
   });
@@ -105,6 +106,33 @@ test('a built-in model destination on another harness is refused', async () => {
   assert.equal(result.ok, false);
   assert.equal(result.code, 'unsupported');
   assert.equal(calls.harness.length + calls.roster.length, 0);
+});
+
+test('a DSH provider the person already configured is applied without a key', async () => {
+  const { app, calls } = apply();
+  const result = await app.apply({
+    harnessId: 'deepseek', destination: 'dsh-existing',
+    provider: { id: 'grok-lt', profileId: 'desktop', model: 'grok-4.7' }, key: '',
+  });
+  assert.equal(result.ok, true, result.error);
+  assert.deepEqual(calls.modelPlatform, [['use-dsh', 'desktop', 'grok-lt', 'grok-4.7']]);
+  assert.equal(result.profileId, 'desktop');
+  assert.equal(result.providerId, 'grok-lt');
+  assert.equal(result.model, 'grok-4.7');
+  assert.equal(calls.harness.length + calls.roster.length, 0);
+});
+
+test('a DSH existing-provider request names a profile, a provider and a model', async () => {
+  const { app, calls } = apply();
+  for (const provider of [{}, { id: 'grok-lt', profileId: 'desktop' }, { id: 'grok-lt', model: 'grok-4.7' }]) {
+    const result = await app.apply({ harnessId: 'deepseek', destination: 'dsh-existing', provider, key: '' });
+    assert.equal(result.ok, false);
+    assert.equal(result.code, 'invalid-provider');
+  }
+  const wrong = await app.apply({ harnessId: 'claude', destination: 'dsh-existing', provider: { id: 'x', profileId: 'p', model: 'm' }, key: '' });
+  assert.equal(wrong.ok, false);
+  assert.equal(wrong.code, 'unsupported');
+  assert.equal(calls.modelPlatform.length, 0);
 });
 
 test('the model-platform destination saves the profile and makes it current', async () => {

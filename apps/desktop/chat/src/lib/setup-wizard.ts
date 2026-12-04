@@ -24,6 +24,16 @@ export interface HarnessDestination {
   recommended?: boolean;
 }
 
+/** One DSH profile, as the deep scan reports it: its providers and the models they serve, never a key. */
+export interface DshProfileChoice {
+  id: string;
+  name: string;
+  isCurrent?: boolean;
+  source?: string;
+  providers: HarnessProviderSummary[];
+  defaultModel?: { provider?: string; model?: string } | null;
+}
+
 /** One model WorkBuddy keeps for itself, as the scan reports it: no key value, only whether one is stored. */
 export interface WorkBuddyModelEntry {
   id: string;
@@ -49,14 +59,7 @@ export interface HarnessEntry {
     overlayPath?: string | null;
     providers?: HarnessProviderSummary[];
     /** Every DSH profile, not only the acp one the chat starts with (a deep scan only). */
-    profiles?: Array<{
-      id: string;
-      name: string;
-      isCurrent?: boolean;
-      source?: string;
-      providers: HarnessProviderSummary[];
-      defaultModel?: { provider?: string; model?: string } | null;
-    }>;
+    profiles?: DshProfileChoice[];
     defaultModel?: { provider?: string; model?: string } | null;
     present?: boolean;
     configured?: boolean;
@@ -87,6 +90,8 @@ export interface SetupProvider {
   /** For `workbuddy-builtin` the address and the model come from WorkBuddy's file, read in the main process. */
   baseURL?: string;
   model?: string;
+  /** For `dsh-existing`, the DSH profile the chosen provider belongs to. */
+  profileId?: string;
   /** Whether the model reads pictures; only the DSH overlay stores it (`input: ['text','image']`). */
   images?: boolean;
 }
@@ -151,6 +156,26 @@ export const firstDestination = (entry: HarnessEntry | null | undefined, reconfi
 export const stepFor = (entry: HarnessEntry, extra: {
   reconfigure?: boolean; startAnswered?: boolean; destination?: string | null; verifying?: boolean; saved?: boolean;
 } = {}): string => nextStep({ entry, ...extra });
+
+/** The DSH profiles that name at least one model: what the first-run wizard can apply as it is. */
+export const dshChoices = (entry: HarnessEntry | null | undefined): DshProfileChoice[] =>
+  (entry?.config?.profiles ?? []).filter((profile) => (profile.providers ?? []).some((provider) => (provider.models ?? []).length));
+
+/** One DSH provider and model the wizard may apply to the overlay. */
+export interface DshPick { profileId: string; providerId: string; model: string }
+
+/** The first DSH provider/model to offer: the current profile, its default model, else the first of each. */
+export function firstDshPick(entry: HarnessEntry | null | undefined): DshPick {
+  const profile = dshChoices(entry).find((item) => item.isCurrent) ?? dshChoices(entry)[0];
+  const providers = (profile?.providers ?? []).filter((provider) => provider.models.length);
+  const provider = providers.find((item) => item.id === profile?.defaultModel?.provider) ?? providers[0];
+  const wanted = profile?.defaultModel?.model ?? '';
+  return {
+    profileId: profile?.id ?? '',
+    providerId: provider?.id ?? '',
+    model: provider && provider.models.includes(wanted) ? wanted : provider?.models[0] ?? '',
+  };
+}
 
 /**
  * Whether a destination needs a key typed into the wizard. WorkBuddy's own models carry theirs in WorkBuddy's file,

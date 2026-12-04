@@ -21,7 +21,10 @@
    - 再实现 `importDshProviders`、`desktop:models:import-dsh`、页面按钮与计数。
 6. **向导 UI**（`SetupWizard.tsx`、`HarnessPicker.tsx`、`ProviderDestination.tsx`、`setup-wizard.ts`、i18n）
    - WorkBuddy 内置条目单选 + API 选择；DSH 行计数；`draftErrors` 在不需要 key 的目的地跳过 key。
-7. **验证**
+7. **首启使用 DSH 已配模型**（第二轮：`setup-wizard.ts`、`SetupWizard.tsx`、`provider-apply.mjs`、i18n）
+   - 先写测试：`dsh-existing` 只调 `switchDshProvider(profileId, providerId, model)`；缺参 `invalid-provider`；非 DSH `unsupported`。
+   - 再实现 `dshChoices`/`firstDshPick` 与向导 `source` 步骤（使用已配模型 / 配新模型），目的地与结果页的返回/重试改道。
+8. **验证**
    - `node --test apps/desktop/src/{bundled-agents,harness-discovery,provider-apply,setup-flow,model-platform}.test.mjs`
    - `pnpm typecheck`
    - `pnpm check:docs`

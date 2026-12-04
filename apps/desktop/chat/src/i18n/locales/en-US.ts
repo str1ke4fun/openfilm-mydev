@@ -500,6 +500,18 @@ export const enUS = {
       skip: 'Not now',
       failed: 'It did not start.',
     },
+    source: {
+      title: 'Which model should {name} use?',
+      subtitle: 'DSH already has providers OpenFilm can use as they are, or you can set up a new one.',
+      existing: 'Use a model DSH already has',
+      existingDetail: 'Applies that DSH profile to the overlay OpenFilm chat starts with; DSH\'s own files are not changed.',
+      new: 'Set up a new model',
+      newDetail: 'Enter an address and a key for a provider DSH does not have yet.',
+      current: 'In use',
+      choose: 'Choose a provider and one of its models.',
+      use: 'Use this model',
+      note: 'OpenFilm chat reads the overlay; DSH\'s own profiles and keys stay where they are.',
+    },
     destination: {
       title: 'Where should the key go?',
       body: 'The key is stored by OpenFilm, sealed. It is shown only as its last four characters, and never read back.',

@@ -14,9 +14,10 @@ import { redact } from './harness-profile.mjs';
 
 /**
  * The destinations a draft may be written to. WorkBuddy's and Qoder's own files are deliberately not among them;
- * `workbuddy-builtin` reads WorkBuddy's file and writes only OpenFilm's key store.
+ * `workbuddy-builtin` reads WorkBuddy's file and writes only OpenFilm's key store; `dsh-existing` applies one of
+ * DSH's own profiles to the ACP overlay, keeping DSH's `~/.dsh` files untouched.
  */
-export const APPLY_DESTINATIONS = Object.freeze(['openfilm-overlay', 'openfilm-byok', 'model-platform', 'workbuddy-builtin']);
+export const APPLY_DESTINATIONS = Object.freeze(['openfilm-overlay', 'openfilm-byok', 'model-platform', 'workbuddy-builtin', 'dsh-existing']);
 
 /** The API names a provider uses, and the BYOK formats the roster knows. */
 const BYOK_FORMAT = Object.freeze({ 'anthropic-messages': 'anthropic', 'openai-completions': 'chat', 'openai-responses': 'responses' });
@@ -70,6 +71,20 @@ export function createProviderApply({ harness = null, roster = null, modelPlatfo
       const result = await roster.saveOwnModel({ name, format: BYOK_FORMAT[api] ?? 'anthropic', baseUrl: baseURL, model, key });
       if (!result?.ok) return fromDestination(result);
       return { ok: true, destination, harnessId, providerId: entryId, model, modelId: result.id };
+    }
+
+    /* A DSH provider the person already configured: pick it, and the model platform applies it to the overlay */
+    if (destination === 'dsh-existing') {
+      if (harnessId !== 'deepseek') return fail('unsupported', 'Only DSH has profiles OpenFilm can apply.');
+      if (!modelPlatform?.switchDshProvider) return fail('unsupported', 'This build cannot apply a DSH profile.');
+      const profileId = String(provider.profileId ?? '').trim();
+      const providerId = String(provider.id ?? provider.providerId ?? '').trim();
+      const model = String(provider.model ?? '').trim();
+      if (!profileId || !providerId) return fail('invalid-provider', 'Choose a DSH profile and provider.');
+      if (!model) return fail('invalid-provider', 'Choose a model that provider serves.');
+      const applied = await modelPlatform.switchDshProvider(profileId, providerId, model);
+      if (!applied?.ok) return fail(applied?.code ?? 'failed', redact(applied?.error ?? 'That DSH provider was not applied.'));
+      return { ok: true, destination, harnessId, profileId, providerId, model };
     }
 
     const baseURL = String(provider.baseURL ?? '').trim();

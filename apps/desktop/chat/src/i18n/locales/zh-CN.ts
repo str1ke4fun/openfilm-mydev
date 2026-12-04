@@ -499,6 +499,18 @@ export const zhCN: Words = {
       skip: '暂不',
       failed: '没有启动成功。',
     },
+    source: {
+      title: '{name} 用哪个模型？',
+      subtitle: 'DSH 里已经配好的 provider 可以直接使用，也可以现在新配一个。',
+      existing: '使用 DSH 已配置好的模型',
+      existingDetail: '把选中的 DSH profile 应用到 OpenFilm 聊天启动时使用的 overlay；不修改 DSH 自己的文件。',
+      new: '配置一个新模型',
+      newDetail: '填写 DSH 里还没有的 provider 的地址和密钥。',
+      current: '正在使用',
+      choose: '选择 provider 和它的模型。',
+      use: '使用这个模型',
+      note: 'OpenFilm 聊天读取 overlay；DSH 自己的 profile 和密钥都留在原处。',
+    },
     destination: {
       title: '密钥要写到哪里？',
       body: '密钥由 OpenFilm 密封保存，只显示末四位，绝不会被读回。',

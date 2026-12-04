@@ -16,14 +16,14 @@ import { useT } from '@/i18n';
 import { desktopBridge } from '@/lib/desktop-bridge';
 import { closeSetupWizard, useSetupWizardOpen, useSetupWizardPreselect } from '@/state/setup-wizard';
 import {
-  canSetUp, defaultApi, destinationNeedsKey, draftErrors, firstDestination, isReady, providerIdFor,
-  type ApplyResult, type HarnessEntry, type ScanReport,
+  canSetUp, defaultApi, destinationNeedsKey, draftErrors, dshChoices, firstDestination, firstDshPick, isReady,
+  providerIdFor, type ApplyResult, type DshPick, type HarnessEntry, type ScanReport,
 } from '@/lib/setup-wizard';
 import { HarnessPicker } from './HarnessPicker';
 import { ProviderDestination } from './ProviderDestination';
 import { ProviderResult } from './ProviderResult';
 
-type Step = 'scan' | 'choose' | 'start' | 'destination' | 'credentials' | 'result';
+type Step = 'scan' | 'choose' | 'start' | 'source' | 'destination' | 'credentials' | 'result';
 
 interface DraftState { baseURL: string; model: string; api: string; key: string; providerId: string; displayName: string; images: boolean; entryId: string }
 const EMPTY_DRAFT: DraftState = { baseURL: '', model: '', api: 'openai-responses', key: '', providerId: '', displayName: '', images: true, entryId: '' };
@@ -49,6 +49,9 @@ export function SetupWizard() {
   const [chosen, setChosen] = React.useState<HarnessEntry | null>(null);
   const [reconfigure, setReconfigure] = React.useState(false);
   const [destination, setDestination] = React.useState<string | null>(null);
+  /* DSH: use a model it already has, or set up a new one */
+  const [source, setSource] = React.useState<'existing' | 'new'>('new');
+  const [dshPick, setDshPick] = React.useState<DshPick>({ profileId: '', providerId: '', model: '' });
   const [draft, setDraft] = React.useState<DraftState>(EMPTY_DRAFT);
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const [busy, setBusy] = React.useState(false);
@@ -91,6 +94,7 @@ export function SetupWizard() {
     preselectRef.current = preselect;
     setReport(null); setScanState('idle'); setScanError(null); setStep('scan');
     setChosen(null); setReconfigure(false); setDestination(null); setDraft(EMPTY_DRAFT);
+    setSource('new'); setDshPick({ profileId: '', providerId: '', model: '' });
     setErrors({}); setBusy(false); setResult(null); setStartError(null);
     setModels(null); setFetching(false); setModelsError(null);
     void scanNow().then((found) => {
@@ -124,8 +128,9 @@ export function SetupWizard() {
     const entries = entry.config?.models?.entries ?? [];
     const firstEntry = entries.find((model) => model.hasKey) ?? entries[0];
     setDraft({ ...EMPTY_DRAFT, api: defaultApi(entry.id), entryId: firstEntry?.id ?? '' });
+    setSource('new'); setDshPick(firstDshPick(entry));
     setModels(null); setModelsError(null);
-    setStep(entry.needsApp === true && entry.running === false ? 'start' : 'destination');
+    setStep(entry.needsApp === true && entry.running === false ? 'start' : entry.id === 'deepseek' && dshChoices(entry).length ? 'source' : 'destination');
   }
 
   const start = async () => {
@@ -133,9 +138,29 @@ export function SetupWizard() {
     setBusy(true); setStartError(null);
     const answer = await desktopBridge()?.setup?.start(chosen.id).catch(failure) ?? failure(t('wizard.start.failed'));
     setBusy(false);
-    if (answer.ok) setStep('destination');
+    if (answer.ok) setStep(chosen.id === 'deepseek' && dshChoices(chosen).length ? 'source' : 'destination');
     else setStartError(answer.error ?? t('wizard.start.failed'));
-  };
+  }
+
+  /* DSH: apply the chosen profile/provider/model to the overlay, or go on to enter a new provider */
+  const sourceNext = async () => {
+    if (!chosen) return;
+    if (source === 'new') { setStep('destination'); return; }
+    if (!dshPick.profileId || !dshPick.providerId || !dshPick.model) {
+      setErrors({ dshPick: t('wizard.source.choose') });
+      return;
+    }
+    setErrors({}); setBusy(true);
+    const answer = await desktopBridge()?.setup?.configure({
+      harnessId: chosen.id,
+      destination: 'dsh-existing',
+      provider: { id: dshPick.providerId, profileId: dshPick.profileId, model: dshPick.model },
+      key: '',
+    }).catch(failure) ?? failure(t('wizard.error.failed'));
+    setBusy(false);
+    setResult(answer as ApplyResult);
+    setStep('result');
+  };;
 
   /* ask the provider's own address for its models: the key, if typed, lets a service that requires one answer */
   const fetchModels = async () => {
@@ -211,16 +236,18 @@ export function SetupWizard() {
 
   if (!open) return null;
 
-  const title = step === 'credentials' && chosen ? t('wizard.credentials.title').replace('{name}', chosen.label)
-    : step === 'destination' && chosen ? t('wizard.destination.title')
-      : step === 'start' && chosen ? t('wizard.start.title').replace('{name}', chosen.label)
-        : t('wizard.title');
+  const title = step === 'source' && chosen ? t('wizard.source.title').replace('{name}', chosen.label)
+    : step === 'credentials' && chosen ? t('wizard.credentials.title').replace('{name}', chosen.label)
+      : step === 'destination' && chosen ? t('wizard.destination.title')
+        : step === 'start' && chosen ? t('wizard.start.title').replace('{name}', chosen.label)
+          : t('wizard.title');
   const subtitle = step === 'choose' ? t('wizard.chooseSubtitle')
-    : step === 'destination' ? t('wizard.destination.body')
-      : step === 'credentials' ? t('wizard.credentials.subtitle')
-        : step === 'result' ? t('wizard.result.subtitle')
-          : step === 'start' ? t('wizard.start.body').replace('{name}', chosen?.label ?? '')
-            : t('wizard.subtitle');
+    : step === 'source' ? t('wizard.source.subtitle')
+      : step === 'destination' ? t('wizard.destination.body')
+        : step === 'credentials' ? t('wizard.credentials.subtitle')
+          : step === 'result' ? t('wizard.result.subtitle')
+            : step === 'start' ? t('wizard.start.body').replace('{name}', chosen?.label ?? '')
+              : t('wizard.subtitle');
 
   return createPortal(
     <div className="fixed inset-0 z-[10060] grid place-items-center bg-black/45 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) dismiss(); }}>
@@ -269,6 +296,86 @@ export function SetupWizard() {
             </div>
           ) : null}
 
+          {step === 'source' && chosen ? (
+            <div className="flex flex-col gap-2">
+              {([
+                ['existing', 'wizard.source.existing', 'wizard.source.existingDetail'],
+                ['new', 'wizard.source.new', 'wizard.source.newDetail'],
+              ] as const).map(([id, label, detail]) => (
+                <button key={id} type="button" role="radio" aria-checked={source === id} onClick={() => setSource(id)}
+                  className={`flex items-start gap-2.5 rounded-[10px] border px-3 py-2.5 text-left transition ${source === id
+                    ? 'border-[var(--accent)] bg-[var(--bg-field)]'
+                    : 'border-[var(--border)] bg-[var(--bg-field)]/60 hover:bg-[var(--bg-hover)]'}`}>
+                  <span className={`mt-[2px] flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border ${source === id ? 'border-[var(--accent)]' : 'border-[var(--border-strong)]'}`}>
+                    {source === id ? <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" /> : null}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[13px] font-medium text-[var(--text)]">{t(label)}</span>
+                    <span className="mt-0.5 block text-[11.5px] leading-[17px] text-[var(--text-muted)]">{t(detail)}</span>
+                  </span>
+                </button>
+              ))}
+              {source === 'existing' ? (
+                <div className="flex flex-col gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--bg-field)]/40 p-2.5">
+                  {dshChoices(chosen).map((profile) => (
+                    <div key={profile.id}>
+                      <p className="flex flex-wrap items-center gap-1.5 text-[11.5px] text-[var(--text-muted)]">
+                        <span className="font-medium text-[var(--text)]">{profile.name}</span>
+                        <code className="text-[10.5px] text-[var(--text-faint)]">{profile.id}</code>
+                        {profile.isCurrent ? <span className="rounded-full bg-[var(--bg-raised)] px-1.5 py-0.5 text-[10.5px] text-[var(--text-muted)]">{t('wizard.source.current')}</span> : null}
+                      </p>
+                      <div className="mt-1 flex flex-col gap-1.5">
+                        {profile.providers.filter((provider) => provider.models.length).map((provider) => {
+                          const picked = dshPick.profileId === profile.id && dshPick.providerId === provider.id;
+                          const wanted = profile.defaultModel?.provider === provider.id ? profile.defaultModel.model ?? '' : '';
+                          const model = provider.models.includes(wanted) ? wanted : provider.models[0];
+                          return (
+                            <label key={provider.id} className={`flex items-start gap-2.5 rounded-[8px] border px-2.5 py-2 transition ${picked
+                              ? 'border-[var(--accent)] bg-[var(--bg-field)]'
+                              : 'border-[var(--border)] bg-[var(--bg-field)]/60 hover:bg-[var(--bg-hover)]'}`}>
+                              <input type="radio" name="setup-dsh-provider" checked={picked}
+                                onChange={() => setDshPick({ profileId: profile.id, providerId: provider.id, model })}
+                                className="mt-[3px] h-3.5 w-3.5 shrink-0 accent-[var(--accent)]" />
+                              <span className="min-w-0 flex-1">
+                                <span className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-[12.5px] font-medium text-[var(--text)]">{provider.displayName ?? provider.id}</span>
+                                  <code className="text-[10.5px] text-[var(--text-faint)]">{provider.id}</code>
+                                  {provider.hasKey ? null : (
+                                    <span className="rounded-full bg-[var(--warn-soft,rgba(180,120,0,.16))] px-1.5 py-0.5 text-[10.5px] text-[var(--warn,#d9a441)]">{t('wizard.credentials.workbuddyNoKey')}</span>
+                                  )}
+                                </span>
+                                {picked && provider.models.length > 1 ? (
+                                  <select value={dshPick.model} onChange={(event) => setDshPick((current) => ({ ...current, model: event.target.value }))}
+                                    className="mt-1 h-7 w-full min-w-0 rounded-[6px] border border-[var(--border)] bg-[var(--bg-raised)] px-2 text-[11.5px] text-[var(--text)] outline-none focus:border-[var(--border-strong)]">
+                                    {provider.models.map((name) => <option key={name} value={name}>{name}</option>)}
+                                  </select>
+                                ) : (
+                                  <span className="mt-0.5 block break-all text-[11px] text-[var(--text-faint)]">{provider.models.join(', ')}</span>
+                                )}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                  {errors.dshPick ? <span className="text-[11px] text-[var(--err,#e06666)]">{errors.dshPick}</span> : null}
+                  <p className="text-[11px] leading-[16px] text-[var(--text-faint)]">{t('wizard.source.note')}</p>
+                </div>
+              ) : null}
+              <div className="mt-1 flex items-center gap-2">
+                <button type="button" onClick={() => { void sourceNext(); }} disabled={busy}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--accent)] px-3 text-[12px] font-medium text-[var(--on-accent)] transition hover:opacity-90 disabled:opacity-50">
+                  {busy ? <Loader2 size={12} className="animate-spin" aria-hidden /> : null}
+                  {source === 'existing' ? t('wizard.source.use') : t('wizard.destination.continue')}
+                </button>
+                <button type="button" onClick={() => setStep('choose')} className="h-8 rounded-full px-2.5 text-[12px] text-[var(--text-muted)] transition hover:text-[var(--text)]">
+                  {t('wizard.back')}
+                </button>
+              </div>
+            </div>
+          ) : null}
+
           {step === 'destination' && chosen ? (
             <div>
               <ProviderDestination entry={chosen} value={destination} onChange={setDestination} />
@@ -278,7 +385,7 @@ export function SetupWizard() {
                   className="inline-flex h-8 items-center rounded-full bg-[var(--accent)] px-3 text-[12px] font-medium text-[var(--on-accent)] transition hover:opacity-90 disabled:opacity-50">
                   {t('wizard.destination.continue')}
                 </button>
-                <button type="button" onClick={() => setStep('choose')} className="h-8 rounded-full px-2.5 text-[12px] text-[var(--text-muted)] transition hover:text-[var(--text)]">
+                <button type="button" onClick={() => setStep(dshChoices(chosen).length ? 'source' : 'choose')} className="h-8 rounded-full px-2.5 text-[12px] text-[var(--text-muted)] transition hover:text-[var(--text)]">
                   {t('wizard.back')}
                 </button>
               </div>
@@ -382,7 +489,7 @@ export function SetupWizard() {
           ) : null}
 
           {step === 'result' && result && chosen ? (
-            <ProviderResult result={result} harness={chosen} onDone={() => { void done(); }} onRetry={() => setStep('credentials')} onRescan={rescan} />
+            <ProviderResult result={result} harness={chosen} onDone={() => { void done(); }} onRetry={() => setStep(result.destination === 'dsh-existing' ? 'source' : 'credentials')} onRescan={rescan} />
           ) : null}
         </div>
       </div>
