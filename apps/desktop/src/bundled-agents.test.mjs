@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findQoder, findWorkBuddy, workbuddyCliAt, newestBundledNode } from './bundled-agents.mjs';
+import { findQoder, findWorkBuddy, readWorkBuddyModel, workbuddyCliAt, newestBundledNode } from './bundled-agents.mjs';
 
 /** A tiny file system: `files` are paths that exist, `dirs` are folders whose listing can be asked for. */
 function fakeFs(files = [], folders = {}) {
@@ -69,7 +69,7 @@ test('the CLI is inside the app archive folder on every platform', () => {
   assert.equal(workbuddyCliAt('C:\\WorkBuddy'), `${'C:\\WorkBuddy'}\\resources\\app.asar.unpacked\\cli\\bin\\codebuddy`);
 });
 
-test('a WorkBuddy models file is reported by presence and provider count, never by value', () => {
+test('a WorkBuddy models file in object shape is reported by presence, count and entry, never by value', () => {
   const models = `${winHome}\\.workbuddy\\models.json`;
   const fs = {
     ...fakeFs([`${workbuddyRoot}\\WorkBuddy.exe`, models], { [`${winHome}\\AppData\\Local\\Programs`]: ['WorkBuddy'] }),
@@ -79,7 +79,30 @@ test('a WorkBuddy models file is reported by presence and provider count, never 
     },
   };
   const found = findWorkBuddy({ home: winHome, platform: 'win32', ...fs });
-  assert.deepEqual(found.models, { present: true, providers: 2 });
+  assert.equal(found.models.present, true);
+  assert.equal(found.models.providers, 2);
+  assert.deepEqual(found.models.entries, [
+    { id: 'one', name: 'one', baseURL: '', models: ['one'], hasKey: true },
+    { id: 'two', name: 'two', baseURL: '', models: ['two'], hasKey: true },
+  ]);
+  assert.equal(JSON.stringify(found).includes('sk-'), false);
+});
+
+test('a WorkBuddy models file in array shape names each built-in model, with no key value', () => {
+  const models = `${winHome}\\.workbuddy\\models.json`;
+  const fs = {
+    ...fakeFs([`${workbuddyRoot}\\WorkBuddy.exe`, models], { [`${winHome}\\AppData\\Local\\Programs`]: ['WorkBuddy'] }),
+    readFile: () => JSON.stringify([{
+      id: 'claude-opus-5-5', name: 'claude-opus-5-5', vendor: 'Custom', url: 'https://api.example.com',
+      apiKey: 'sk-workbuddy-never-shown', supportsToolCall: true, useCustomProtocol: false,
+    }]),
+  };
+  const found = findWorkBuddy({ home: winHome, platform: 'win32', ...fs });
+  assert.equal(found.models.present, true);
+  assert.equal(found.models.providers, 1);
+  assert.deepEqual(found.models.entries, [
+    { id: 'claude-opus-5-5', name: 'claude-opus-5-5', baseURL: 'https://api.example.com', models: ['claude-opus-5-5'], hasKey: true },
+  ]);
   assert.equal(JSON.stringify(found).includes('sk-'), false);
 });
 
@@ -89,7 +112,26 @@ test('a models file with an unknown shape is still only its presence', () => {
     ...fakeFs([`${workbuddyRoot}\\WorkBuddy.exe`, models], { [`${winHome}\\AppData\\Local\\Programs`]: ['WorkBuddy'] }),
     readFile: () => 'not json at all',
   };
-  assert.deepEqual(findWorkBuddy({ home: winHome, platform: 'win32', ...fs }).models, { present: true, providers: null });
+  assert.deepEqual(findWorkBuddy({ home: winHome, platform: 'win32', ...fs }).models, { present: true, providers: null, entries: [] });
+});
+
+test('one built-in WorkBuddy model is read for the main process only: address, model and its stored key', () => {
+  const fs = {
+    readFile: () => JSON.stringify([
+      { id: 'claude-opus-5-5', name: 'Claude Opus (custom)', url: 'https://api.example.com', apiKey: 'sk-main-only' },
+      { id: 'other', name: 'Other', url: 'https://other.example.com', apiKey: 'sk-other' },
+    ]),
+  };
+  const read = readWorkBuddyModel(`${winHome}\\.workbuddy`, 'claude-opus-5-5', fs);
+  assert.deepEqual(read, { ok: true, entry: { name: 'Claude Opus (custom)', baseURL: 'https://api.example.com', model: 'claude-opus-5-5', key: 'sk-main-only' } });
+  assert.deepEqual(readWorkBuddyModel(`${winHome}\\.workbuddy`, 'gone', fs), { ok: false, code: 'model-gone', error: 'That WorkBuddy model does not exist any more.' });
+});
+
+test('a built-in WorkBuddy model without a stored key is key-missing', () => {
+  const fs = { readFile: () => JSON.stringify([{ id: 'claude-opus-5-5', name: 'No key', url: 'https://api.example.com' }]) };
+  const read = readWorkBuddyModel(`${winHome}\\.workbuddy`, 'claude-opus-5-5', fs);
+  assert.equal(read.ok, false);
+  assert.equal(read.code, 'key-missing');
 });
 
 test('Qoder is found through its command names, and its config folder is reported, not required', () => {

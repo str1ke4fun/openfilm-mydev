@@ -3,7 +3,7 @@ id: SPEC-000
 type: spec
 status: 草案
 date: 2026-11-20
-related: [R-001, R-002, R-003, R-004, R-005, R-006, R-007, R-008, R-009, R-010, R-011, R-012, R-013, R-014, R-015, R-016, R-017, R-018, R-101, R-401, R-402, R-403, R-501, R-502, R-503, R-504, R-505, R-506, R-507, R-508, R-509, R-510, R-511, R-512, R-513, R-514, R-515, R-516, R-517, R-518, R-519, R-520, R-521, R-522]
+related: [R-001, R-002, R-003, R-004, R-005, R-006, R-007, R-008, R-009, R-010, R-011, R-012, R-013, R-014, R-015, R-016, R-017, R-018, R-101, R-401, R-402, R-403, R-501, R-502, R-503, R-504, R-505, R-506, R-507, R-508, R-509, R-510, R-511, R-512, R-513, R-514, R-515, R-516, R-517, R-518, R-519, R-520, R-521, R-522, R-523]
 ---
 
 # 定制客户端设计文档（OpenFilm 二开）
@@ -519,6 +519,7 @@ node apps/desktop/scripts/release.mjs --platform=win
 | R-520 | 派生资产血统与回收 | P1 | 设计中 | 是 |
 | R-521 | 区间提案门与 Studio 物化 | P2 | 设计中 | 是 |
 | R-522 | Harness 自动连接与首启配置 | P0 | 已实现 | 是 |
+| R-523 | 首启模型可见性：WorkBuddy 内置模型与 DSH 全量模型 | P0 | 已实现 | 是 |
 
 ### 8.3 品牌与身份
 
@@ -537,6 +538,7 @@ node apps/desktop/scripts/release.mjs --platform=win
 | R-506 | 多 harness 连接与默认路由 | P0 | 待评估 | 交付包含多个 adapter；默认 Agent 持久化；可同时 ready |
 | R-507 | 内置 provider 目录与一键打通 | P0 | 待评估 | catalog 匹配 + overlay + 缺 key 才问；不改源码 |
 | R-522 | Harness 自动连接与首启配置 | P0 | 已实现 | 扫描 DSH、Claude Code、Codex、WorkBuddy、Qoder；DSH 走 OpenFilm overlay 的 `addProvider`，其余走 OpenFilm BYOK（Claude Code / Codex 另可写各自配置）；WorkBuddy / Qoder 只检测，不写它们的文件；见 `docs/superpowers/specs/2026-12-03-harness-autolink-design.zh-CN.md` |
+| R-523 | 首启模型可见性：WorkBuddy 内置模型与 DSH 全量模型 | P0 | 已实现 | 扫描报告 WorkBuddy 的 `models.json` 两种形状并列出条目，新增 `workbuddy-builtin` 目的地（key 只在主进程读取后写入 BYOK）；DSH 扫描列出全部 profile/providers，模型管理页可一键合并全部 provider 进 ACP overlay；见 `docs/superpowers/specs/2026-12-04-harness-model-visibility-design.zh-CN.md` |
 |  |  |  |  |  |
 
 ### 8.5 UI / 交互
@@ -547,6 +549,7 @@ node apps/desktop/scripts/release.mjs --platform=win
 | R-504 | 非专业用户就地引导与错误恢复 | P1 | 待评估 | 不做教程；见 `docs/superpowers/specs/2026-11-20-novice-onboarding-design.zh-CN.md` |
 | R-508 | 连接状态机与错误恢复 | P0 | 待评估 | `absent/found/cli-broken/needs-login/provider-missing/key-missing/model-invalid/testing/ready/failed` |
 | R-522 | 首启向导与启动器 AI 环境面板 | P0 | 已实现 | 空白安装自动打开一次、关闭后 7 天抑制；`OPENFILM_SETUP` / `--setup` / `openfilm://setup[/<id>]` 强制打开并预选；启动器只读扫描、失败不阻塞，并以 `OPENFILM_SETUP` 打开桌面向导；见 SPEC-020 |
+| R-523 | 首启向导显示 WorkBuddy 内置模型与 DSH 全量模型 | P0 | 已实现 | 目的地新增 `workbuddy-builtin`（条目单选 + API 选择）；DSH 行显示 profile/provider/聊天可用计数；模型管理页可一键把全部 DSH provider 合并进 overlay；见 SPEC-021 |
 |  |  |  |  |  |
 
 ### 8.6 工作流 / 默认值

@@ -35,6 +35,7 @@ export function defaultDestination(entry, { reconfigure = false } = {}) {
   const available = (entry.destinations ?? []).filter((destination) => destination && destination.available !== false);
   const find = (id) => available.find((destination) => destination.id === id)?.id ?? null;
   if (entry.id === 'deepseek') return find('openfilm-overlay') ?? find('openfilm-byok');
+  if (entry.id === 'workbuddy') return find('workbuddy-builtin') ?? find('openfilm-byok');
   return find('openfilm-byok') ?? available.find((destination) => destination.recommended)?.id ?? available[0]?.id ?? null;
 }
 

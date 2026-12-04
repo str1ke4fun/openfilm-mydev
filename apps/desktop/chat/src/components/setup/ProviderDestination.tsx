@@ -3,7 +3,8 @@
 /**
  * Where the baseURL + key should go for this harness. DSH's overlay keeps its own files untouched; OpenFilm's own
  * key never touches a harness at all; Claude Code's and Codex's configuration file is written through the model
- * platform's existing backup path. WorkBuddy's and Qoder's own files are not offered.
+ * platform's existing backup path. WorkBuddy's own models can be copied into OpenFilm's key store; its file is not
+ * written. Qoder's own file is not offered.
  */
 import { useT } from '@/i18n';
 import { destinationsOf, type HarnessEntry } from '@/lib/setup-wizard';
@@ -13,6 +14,7 @@ export function destinationWords(destinationId: string): { label: string; detail
   if (destinationId === 'openfilm-overlay') return { label: 'wizard.destination.openfilmOverlay', detail: 'wizard.destination.openfilmOverlayDetail' };
   if (destinationId === 'openfilm-byok') return { label: 'wizard.destination.openfilmByok', detail: 'wizard.destination.openfilmByokDetail' };
   if (destinationId === 'model-platform') return { label: 'wizard.destination.modelPlatform', detail: 'wizard.destination.modelPlatformDetail' };
+  if (destinationId === 'workbuddy-builtin') return { label: 'wizard.destination.workbuddyBuiltin', detail: 'wizard.destination.workbuddyBuiltinDetail' };
   return { label: '', detail: '' };
 }
 

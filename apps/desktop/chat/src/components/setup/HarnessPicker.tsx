@@ -23,6 +23,10 @@ function Row({ entry, onChoose }: { entry: HarnessEntry; onChoose: (entry: Harne
         ? { label: t('wizard.install'), run: () => window.open(entry.install!, '_blank', 'noopener,noreferrer') }
         : null;
   const problems = entry.problems?.filter(Boolean) ?? [];
+  /* DSH keeps more profiles than the acp one the chat starts with; say how many the chat cannot see yet */
+  const dshProfiles = entry.id === 'deepseek' ? entry.config?.profiles ?? [] : [];
+  const dshProviders = dshProfiles.reduce((count, profile) => count + (profile.providers?.length ?? 0), 0);
+  const dshChat = dshProfiles.find((profile) => profile.isCurrent)?.providers?.length ?? 0;
 
   return (
     <li className="rounded-[10px] border border-[var(--border)] bg-[var(--bg-field)]/60 px-3 py-2.5" data-harness-entry={entry.id}>
@@ -52,6 +56,11 @@ function Row({ entry, onChoose }: { entry: HarnessEntry; onChoose: (entry: Harne
           <span className="shrink-0 text-[11.5px] text-[var(--text-faint)]">{t('wizard.notAvailable')}</span>
         )}
       </div>
+      {dshProfiles.length ? (
+        <p className="mt-0.5 text-[11px] text-[var(--text-faint)]" data-dsh-count="">
+          {t('wizard.dshProfiles').replace('{profiles}', String(dshProfiles.length)).replace('{providers}', String(dshProviders)).replace('{chat}', String(dshChat))}
+        </p>
+      ) : null}
       {problems.length ? <p className="mt-1 break-words text-[11px] text-[var(--err,#e06666)]">{problems[0]}</p> : null}
       {entry.warnings?.length ? (
         <p className="mt-1 break-words text-[11px] text-[var(--text-faint)]">{entry.warnings.join(' ')}</p>

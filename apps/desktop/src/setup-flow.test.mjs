@@ -53,6 +53,14 @@ test('a person adding a provider to a ready harness is asked where it goes', () 
   assert.equal(defaultDestination(dsh(), { reconfigure: true }), 'openfilm-overlay');
 });
 
+test('WorkBuddy with built-in models starts on those, not on OpenFilm BYOK', () => {
+  const entry = { id: 'workbuddy', installed: true, state: 'found', destinations: [
+    { id: 'workbuddy-builtin', available: true }, { id: 'openfilm-byok', available: true },
+  ] };
+  assert.equal(defaultDestination(entry), 'workbuddy-builtin');
+  assert.equal(defaultDestination({ ...entry, destinations: [{ id: 'openfilm-byok', available: true }] }), 'openfilm-byok');
+});
+
 test('a missing harness cannot continue past choose', () => {
   const entry = dsh({ installed: false, state: 'absent' });
   assert.equal(nextStep({ entry }), 'choose');

@@ -40,7 +40,7 @@ import { AGENTS, checkAgentProgram, closeEverySession, diagnoseAgent, forgetAgen
 import { detectAgentInstallation } from './agent-installation.mjs';
 import { catalogFile, loadCatalog } from './harness-catalog.mjs';
 import { createHarnessRuntime, dshCredentialRefs, registerHarnessIpc } from './harness-ipc.mjs';
-import { findQoder, findWorkBuddy } from './bundled-agents.mjs';
+import { findQoder, findWorkBuddy, readWorkBuddyModel } from './bundled-agents.mjs';
 import { createDiscovery } from './harness-discovery.mjs';
 import { createProviderApply } from './provider-apply.mjs';
 import { listModels } from './model-list.mjs';
@@ -880,12 +880,22 @@ async function start() {
     detect: (id) => detectAgentInstallation(id),
     workbuddy: () => findWorkBuddy(),
     qoder: () => findQoder(),
+    /* every DSH profile, so the wizard can say how many models the chat does not see yet */
+    dshProfiles: () => modelPlatform.dshProfiles(),
   });
   /* the wizard's one write path: DSH's overlay, OpenFilm's own key, or Claude Code's / Codex's own file */
   const providerApply = createProviderApply({
     harness,
     modelPlatform,
     roster: { saveOwnModel: (config) => roster.saveOwnModel(config) },
+    /* WorkBuddy's stored key is read here, in the main process, and goes straight to the sealed key store */
+    workbuddyModels: {
+      read: (id) => {
+        const found = findWorkBuddy();
+        if (!found.installed || !found.configDir) return { ok: false, code: 'absent', error: 'WorkBuddy was not found on this computer.' };
+        return readWorkBuddyModel(found.configDir, id);
+      },
+    },
   });
   /* an installed but stopped application, only after the person said to start it */
   const startHarness = async (id) => {
@@ -936,7 +946,12 @@ async function start() {
   localAgents = registerLocalAgentIpc(ipcMain, {
     trusted: fromPage,
     log,
-    launchHarness: (id) => harness.launch(id),
+    launchHarness: async (id) => {
+      /* the first DSH session imports the profiles DSH already has, so its model menu lists them without a visit to
+         the models page; an overlay that exists is the person's own choice and `ensureDshOverlay` leaves it alone */
+      if (id === 'deepseek') { try { await modelPlatform.ensureDshOverlay(); } catch { /* launch as it was */ } }
+      return harness.launch(id);
+    },
     /* Studio refuses to delete a project an agent is working in */
     onWorking: tellWorking,
     /* a tab says when its agent waits for the person's answer */

@@ -22,6 +22,7 @@ const EN = {
   useProfile: 'Use this profile', profile: 'Profile', noProfiles: 'No providers here yet.', noBridge: 'This page is not in the desktop app.',
   loading: 'Reading the harnesses…', failed: 'That did not work.', imported: 'Imported', noCurrent: 'No current settings', setKey: 'Set key', keyPlaceholder: 'API key',
   clearKey: 'Clear the stored key', confirmDelete: 'Delete {name}? Its stored key goes with it.', refresh: 'Read again', useProvider: 'Use',
+  importDsh: 'Import all DSH models', dshCount: 'OpenFilm chat can use {chat} of DSH\'s {total} providers.',
 };
 
 const ZH: typeof EN = {
@@ -34,6 +35,7 @@ const ZH: typeof EN = {
   useProfile: '使用这个 profile', profile: 'Profile', noProfiles: '还没有 provider。', noBridge: '这个页面不在桌面应用里。',
   loading: '正在读取各 harness…', failed: '没有成功。', imported: '已导入', noCurrent: '没有当前设置', setKey: '设置密钥', keyPlaceholder: 'API Key',
   clearKey: '清除已存密钥', confirmDelete: '删除 {name}？它的已存密钥也会删除。', refresh: '重新读取', useProvider: '使用',
+  importDsh: '导入全部 DSH 模型', dshCount: 'OpenFilm 聊天可用 DSH 全部 {total} 个 provider 中的 {chat} 个。',
 };
 
 type Draft = {
@@ -202,6 +204,18 @@ export function ModelPlatform({ open, onClose, initialTab = 'claude' }: { open: 
     });
   };
 
+  /* Copy every DSH profile's providers into the ACP overlay the chat starts with. */
+  const importDsh = () => {
+    void run('import-dsh', async () => {
+      const result = await bridge!.models!.importDsh();
+      if (result.ok) setNote(`${L.imported}: ${result.count ?? 0}`);
+      return result;
+    });
+  };
+  const dshTotal = (dsh?.profiles ?? []).reduce((count, profile) => count + (profile.providers?.length ?? 0), 0);
+  const dshChat = (dsh?.profiles ?? []).filter((profile) => profile.isCurrent)
+    .reduce((count, profile) => count + (profile.providers?.length ?? 0), 0);
+
   return (
     <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/45 p-4" role="dialog" aria-modal="true" aria-label={L.title} data-model-platform="">
       <div className="flex max-h-[88vh] w-full max-w-[780px] flex-col overflow-hidden rounded-[14px] border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-[0_20px_70px_rgba(0,0,0,.45)]">
@@ -257,6 +271,13 @@ export function ModelPlatform({ open, onClose, initialTab = 'claude' }: { open: 
           ) : (
             <>
               <p className="mb-2 rounded-[8px] bg-[var(--bg-field)] px-3 py-2 text-[11.5px] leading-[17px] text-[var(--text-muted)]">{L.dshNote}</p>
+              <div className="mb-2 flex flex-wrap items-center gap-2">
+                <p className="min-w-0 flex-1 text-[11.5px] text-[var(--text-muted)]">{L.dshCount.replace('{chat}', String(dshChat)).replace('{total}', String(dshTotal))}</p>
+                <button type="button" onClick={importDsh} disabled={busy !== null || dshTotal === 0}
+                  className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full border border-[var(--border-strong)] px-2.5 text-[11.5px] text-[var(--text)] hover:bg-[var(--bg-hover)] disabled:opacity-40">
+                  {busy === 'import-dsh' ? <Loader2 size={11} className="animate-spin" aria-hidden /> : <Download size={11} aria-hidden />}{L.importDsh}
+                </button>
+              </div>
               <div className="mb-3 flex flex-wrap gap-1.5">
                 {(dsh?.profiles ?? []).map((profile) => (
                   <button key={profile.id} type="button" onClick={() => setDshId(profile.id)}

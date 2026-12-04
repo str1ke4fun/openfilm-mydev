@@ -474,10 +474,16 @@ export function createModelPlatform({
 
   // ── public API ──────────────────────────────────────────────────────────────
 
-  /** A DSH profile as the page gets it: model ids, not the full definitions the overlay writer needs. */
+  /**
+   * A DSH profile as the page and the first-run scan get it: model ids, not the full definitions the overlay writer
+   * needs, and no key suffix (the scan's contract forbids one; the page shows `keyStatus` only).
+   */
   function publicDshProfile(profile) {
     const { providers, ...rest } = profile;
-    return { ...rest, providers: (providers ?? []).map(({ modelDefs, ...provider }) => provider) };
+    return {
+      ...rest,
+      providers: (providers ?? []).map(({ modelDefs, last4, ...provider }) => ({ ...provider, last4: null })),
+    };
   }
 
   function list() {
@@ -505,6 +511,52 @@ export function createModelPlatform({
     const stored = storedFor(/** @type {'claude' | 'codex'} */ (harness)).find((profile) => profile.id === id);
     if (stored) return stored;
     return currentFor(harness)?.id === id ? currentFor(harness) : null;
+  }
+
+  /**
+   * Copy every provider of every DSH profile into the ACP overlay, so OpenFilm chat can reach them all. The effective
+   * acp profile's providers come first and win a duplicate id; each provider keeps its `apiKeyEnv` and model
+   * definitions, so the overlay does not narrow a model to text-only. The acp default model is kept when it names a
+   * merged provider and model; otherwise the first merged provider's first model becomes the default.
+   */
+  async function importDshProviders() {
+    if (!applyDsh) return { ok: false, code: 'unsupported', error: 'This build cannot apply a DSH profile.' };
+    const profiles = dshProfiles();
+    const acp = profiles.find((profile) => profile.id === 'acp');
+    const merged = [...(acp?.providers ?? [])];
+    const seen = new Set(merged.map((provider) => provider.id));
+    for (const profile of profiles) {
+      if (profile.id === 'acp') continue;
+      for (const provider of profile.providers ?? []) {
+        if (seen.has(provider.id)) continue;
+        seen.add(provider.id);
+        merged.push(provider);
+      }
+    }
+    if (!merged.length) return { ok: false, code: 'provider-missing', error: 'No DSH profile has a provider to import.' };
+    const keep = (model) => (model?.provider && merged.some((provider) => provider.id === model.provider && provider.models?.includes(model.model)) ? model : null);
+    const first = merged.find((provider) => provider.models?.length);
+    const defaultModel = keep(acp?.defaultModel) ?? (first ? { provider: first.id, model: first.models[0] } : null);
+    const applied = await applyDsh({
+      id: 'acp', name: acp?.name ?? 'ACP (OpenFilm)', providers: merged, defaultModel, acpModel: defaultModel,
+      source: 'openfilm-overlay',
+    });
+    if (!applied?.ok) return { ok: false, code: applied?.code ?? 'failed', error: applied?.error ?? 'The DSH providers were not imported.' };
+    const store = readStore();
+    store.active.deepseek = 'acp';
+    saveStore(store);
+    return { ok: true, count: merged.length, added: merged.length - (acp?.providers?.length ?? 0), list: list() };
+  }
+
+  /**
+   * Make the models DSH already has reachable from chat without a visit to the models page: when OpenFilm has not
+   * written an ACP overlay yet, copy every profile into one before the first DSH session starts. An overlay that
+   * already exists is a choice the person made (the wizard, the models page) and is left alone; the import button is
+   * the way to add to it. A failed import writes nothing, so the next launch tries again.
+   */
+  async function ensureDshOverlay() {
+    if (existsSync(overlay)) return { ok: true, skipped: true };
+    return importDshProviders();
   }
 
   /** Use one provider (and one of its models) of a DSH profile: apply that provider to the ACP overlay. */
@@ -648,6 +700,10 @@ export function createModelPlatform({
 
   return {
     list,
+    /** Every DSH profile, public-shaped: used by the first-run scan (never a key or its suffix). */
+    dshProfiles: () => dshProfiles().map(publicDshProfile),
+    importDshProviders,
+    ensureDshOverlay,
     switchProfile,
     switchDshProvider,
     saveProfile,

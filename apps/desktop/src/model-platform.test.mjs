@@ -201,6 +201,117 @@ test('DSH profiles are read with their providers, and switching one applies it t
   assert.deepEqual(applied.acpModel, { provider: 'web-main', model: 'web-model' });
 });
 
+test('every DSH profile is readable without model definitions or key suffixes', () => {
+  const platform = platformFor(fixture());
+  const profiles = platform.dshProfiles();
+  assert.deepEqual(profiles.map((profile) => profile.id), ['acp', 'web']);
+  const web = profiles.find((profile) => profile.id === 'web');
+  assert.deepEqual(web.providers.map((provider) => provider.id), ['web-main']);
+  assert.equal(web.providers[0].keyStatus, 'dsh');
+  assert.equal(web.providers[0].last4, null);
+  assert.equal('modelDefs' in web.providers[0], false);
+  assert.equal(JSON.stringify(profiles).includes('WEB_KEY'), true, 'the env name is not a key value');
+});
+
+test('importing every DSH profile merges the others into the ACP overlay, deduped and with capabilities kept', async () => {
+  const parts = fixture();
+  writeFileSync(join(parts.home, '.dsh', 'profiles', 'acp', 'cordis.patch.yml'), [
+    '- id: llm-pi-ai',
+    '  config:',
+    '    providers:',
+    '      acp-main:',
+    '        displayName: ACP Main',
+    '        api: openai-responses',
+    '        baseURL: https://acp.example/v1',
+    '        apiKeyEnv: ACP_KEY',
+    '        models:',
+    '          - id: acp-model',
+    '- id: agent-default-model',
+    '  config: { provider: acp-main, model: acp-model }',
+    '',
+  ].join('\n'));
+  mkdirSync(join(parts.home, '.dsh', 'profiles', 'desk'), { recursive: true });
+  writeFileSync(join(parts.home, '.dsh', 'profiles', 'desk', 'cordis.patch.yml'), [
+    '- id: llm-pi-ai',
+    '  config:',
+    '    providers:',
+    '      desk-main:',
+    '        displayName: Desk Main',
+    '        api: openai-completions',
+    '        baseURL: https://desk.example/v1',
+    '        apiKeyEnv: DESK_KEY',
+    '        models:',
+    '          - id: desk-model',
+    '            input: [text, image]',
+    '      acp-main:',
+    '        displayName: ACP Main (desk copy)',
+    '        api: openai-responses',
+    '        baseURL: https://acp-desk.example/v1',
+    '        apiKeyEnv: ACP_KEY',
+    '        models:',
+    '          - id: acp-model',
+    '',
+  ].join('\n'));
+  let applied = null;
+  const platform = platformFor(parts, { applyDsh: async (profile) => { applied = profile; return { ok: true }; } });
+  const imported = await platform.importDshProviders();
+  assert.equal(imported.ok, true, imported.error);
+  assert.equal(imported.count, 3);
+  assert.equal(imported.added, 2);
+  assert.deepEqual(applied.providers.map((provider) => provider.id), ['acp-main', 'desk-main', 'web-main']);
+  assert.equal(applied.providers[0].baseURL, 'https://acp.example/v1', 'the ACP copy wins a duplicate id');
+  assert.deepEqual(applied.providers[1].modelDefs, [{ id: 'desk-model', input: ['text', 'image'] }]);
+  assert.equal(applied.providers[2].apiKeyEnv, 'WEB_KEY');
+  assert.deepEqual(applied.defaultModel, { provider: 'acp-main', model: 'acp-model' });
+  assert.deepEqual(applied.acpModel, applied.defaultModel);
+  const dsh = imported.list.harnesses.find((harness) => harness.id === 'deepseek');
+  assert.equal(dsh.activeId, 'acp');
+});
+
+test('importing with no provider anywhere reports provider-missing', async () => {
+  const parts = fixture();
+  writeFileSync(join(parts.home, '.dsh', 'profiles', 'web', 'cordis.patch.yml'), '[]\n');
+  let applied = null;
+  const platform = platformFor(parts, { applyDsh: async (profile) => { applied = profile; return { ok: true }; } });
+  const imported = await platform.importDshProviders();
+  assert.equal(imported.ok, false);
+  assert.equal(imported.code, 'provider-missing');
+  assert.equal(applied, null);
+});
+
+test('the first DSH launch imports every profile when no overlay exists yet', async () => {
+  const parts = fixture();
+  const overlay = join(parts.dataDir, 'harness', 'dsh-acp.patch.yml');
+  let applied = 0;
+  const platform = platformFor(parts, {
+    applyDsh: async () => {
+      applied += 1;
+      mkdirSync(join(parts.dataDir, 'harness'), { recursive: true });
+      writeFileSync(overlay, '# overlay\n');
+      return { ok: true };
+    },
+  });
+  const first = await platform.ensureDshOverlay();
+  assert.equal(first.ok, true, first.error);
+  assert.equal(applied, 1);
+  const second = await platform.ensureDshOverlay();
+  assert.equal(second.ok, true);
+  assert.equal(second.skipped, true);
+  assert.equal(applied, 1, 'an overlay written earlier is left alone');
+});
+
+test('an overlay the wizard wrote is not replaced on launch', async () => {
+  const parts = fixture();
+  mkdirSync(join(parts.dataDir, 'harness'), { recursive: true });
+  writeFileSync(join(parts.dataDir, 'harness', 'dsh-acp.patch.yml'), '# chosen by the person\n');
+  let applied = 0;
+  const platform = platformFor(parts, { applyDsh: async () => { applied += 1; return { ok: true }; } });
+  const ensured = await platform.ensureDshOverlay();
+  assert.equal(ensured.ok, true);
+  assert.equal(ensured.skipped, true);
+  assert.equal(applied, 0);
+});
+
 test('the DSH apply payload keeps model capabilities and sends no page-only fields', () => {
   const payload = dshApplyPayload({
     id: 'web',

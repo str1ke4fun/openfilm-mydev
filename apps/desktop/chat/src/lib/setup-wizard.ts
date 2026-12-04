@@ -24,6 +24,25 @@ export interface HarnessDestination {
   recommended?: boolean;
 }
 
+/** One DSH profile, as the deep scan reports it: its providers and the models they serve, never a key. */
+export interface DshProfileChoice {
+  id: string;
+  name: string;
+  isCurrent?: boolean;
+  source?: string;
+  providers: HarnessProviderSummary[];
+  defaultModel?: { provider?: string; model?: string } | null;
+}
+
+/** One model WorkBuddy keeps for itself, as the scan reports it: no key value, only whether one is stored. */
+export interface WorkBuddyModelEntry {
+  id: string;
+  name: string;
+  baseURL: string;
+  models: string[];
+  hasKey: boolean;
+}
+
 /** One harness in the scan report (apps/desktop/src/harness-discovery.mjs). */
 export interface HarnessEntry {
   id: string;
@@ -39,10 +58,12 @@ export interface HarnessEntry {
     path?: string | null;
     overlayPath?: string | null;
     providers?: HarnessProviderSummary[];
+    /** Every DSH profile, not only the acp one the chat starts with (a deep scan only). */
+    profiles?: DshProfileChoice[];
     defaultModel?: { provider?: string; model?: string } | null;
     present?: boolean;
     configured?: boolean;
-    models?: { present?: boolean; providers?: string[] | null };
+    models?: { present?: boolean; providers?: number | string[] | null; entries?: WorkBuddyModelEntry[] };
   };
   destinations?: HarnessDestination[];
   acp?: { available: boolean; verified: boolean };
@@ -66,8 +87,11 @@ export interface SetupProvider {
   id: string;
   displayName?: string;
   api: string;
-  baseURL: string;
-  model: string;
+  /** For `workbuddy-builtin` the address and the model come from WorkBuddy's file, read in the main process. */
+  baseURL?: string;
+  model?: string;
+  /** For `dsh-existing`, the DSH profile the chosen provider belongs to. */
+  profileId?: string;
   /** Whether the model reads pictures; only the DSH overlay stores it (`input: ['text','image']`). */
   images?: boolean;
 }
@@ -75,6 +99,7 @@ export interface SetupRequest {
   harnessId: string;
   destination: string;
   provider: SetupProvider;
+  /** Empty for `workbuddy-builtin`: the main process reads WorkBuddy's own stored key. */
   key: string;
 }
 
@@ -132,12 +157,43 @@ export const stepFor = (entry: HarnessEntry, extra: {
   reconfigure?: boolean; startAnswered?: boolean; destination?: string | null; verifying?: boolean; saved?: boolean;
 } = {}): string => nextStep({ entry, ...extra });
 
-/** What a draft is missing, in the wizard's words: the main process's own rules (src/setup-flow.mjs). */
-export function draftErrors(draft: { providerId?: string; api?: string; baseURL?: string; model?: string; key?: string; images?: boolean }): Record<string, string> {
-  return validateDraft(draft).errors;
+/** The DSH profiles that name at least one model: what the first-run wizard can apply as it is. */
+export const dshChoices = (entry: HarnessEntry | null | undefined): DshProfileChoice[] =>
+  (entry?.config?.profiles ?? []).filter((profile) => (profile.providers ?? []).some((provider) => (provider.models ?? []).length));
+
+/** One DSH provider and model the wizard may apply to the overlay. */
+export interface DshPick { profileId: string; providerId: string; model: string }
+
+/** The first DSH provider/model to offer: the current profile, its default model, else the first of each. */
+export function firstDshPick(entry: HarnessEntry | null | undefined): DshPick {
+  const profile = dshChoices(entry).find((item) => item.isCurrent) ?? dshChoices(entry)[0];
+  const providers = (profile?.providers ?? []).filter((provider) => provider.models.length);
+  const provider = providers.find((item) => item.id === profile?.defaultModel?.provider) ?? providers[0];
+  const wanted = profile?.defaultModel?.model ?? '';
+  return {
+    profileId: profile?.id ?? '',
+    providerId: provider?.id ?? '',
+    model: provider && provider.models.includes(wanted) ? wanted : provider?.models[0] ?? '',
+  };
 }
 
-const API_BY_HARNESS: Record<string, string> = { claude: 'anthropic-messages', codex: 'openai-responses', deepseek: 'openai-responses' };
+/**
+ * Whether a destination needs a key typed into the wizard. WorkBuddy's own models carry theirs in WorkBuddy's file,
+ * which the main process reads; every other destination stores a key the person pastes.
+ */
+export const destinationNeedsKey = (destination: string | null): boolean => destination !== 'workbuddy-builtin';
+
+/** What a draft is missing, in the wizard's words: the main process's own rules (src/setup-flow.mjs). */
+export function draftErrors(
+  draft: { providerId?: string; api?: string; baseURL?: string; model?: string; key?: string; images?: boolean },
+  { requireKey = true }: { requireKey?: boolean } = {},
+): Record<string, string> {
+  return validateDraft(draft, { requireKey }).errors;
+}
+
+/* WorkBuddy's file names no protocol: its entries are custom Claude-compatible gateways, so the wizard starts on
+ * anthropic-messages (the credentials page still offers the other formats). */
+const API_BY_HARNESS: Record<string, string> = { claude: 'anthropic-messages', codex: 'openai-responses', deepseek: 'openai-responses', workbuddy: 'anthropic-messages' };
 
 /** The API format a harness's provider starts on. */
 export const defaultApi = (harnessId: string): string => API_BY_HARNESS[harnessId] ?? 'openai-responses';

@@ -55,6 +55,37 @@ test('a ready DSH reports its providers by id and model, with key status only', 
   assert.equal(JSON.stringify(entry).includes('1234'), false);
 });
 
+test('a deep DSH scan lists every DSH profile, by provider and model, with no key suffix', async () => {
+  const entry = (await discovery({
+    detect: () => dshInstalled,
+    harness: { read: async () => profile() },
+    dshProfiles: () => [
+      {
+        id: 'acp', name: 'ACP (OpenFilm)', isCurrent: true, source: 'openfilm-overlay',
+        providers: [{ id: 'gateway', name: 'Gateway', api: 'openai-responses', models: ['model-1'], keyStatus: 'openfilm', last4: null }],
+        defaultModel: { provider: 'gateway', model: 'model-1' },
+      },
+      {
+        id: 'desktop', name: 'Desktop (DSH NEXT)', isCurrent: false, source: 'dsh',
+        providers: [
+          { id: 'grok-lt', name: 'Grok LT', api: 'openai-completions', models: ['grok-1', 'grok-2'], keyStatus: 'dsh', last4: null },
+          { id: 'sonnet2deep', name: 'Sonnet2Deep', api: 'anthropic-messages', models: ['sonnet-x'], keyStatus: 'env', last4: '4321' },
+        ],
+        defaultModel: { provider: 'grok-lt', model: 'grok-1' },
+      },
+    ],
+  }).scan({ deep: true })).harnesses.find((item) => item.id === 'deepseek');
+  assert.deepEqual(entry.config.profiles.map((item) => item.id), ['acp', 'desktop']);
+  assert.equal(entry.config.profiles[0].providers[0].id, 'gateway');
+  assert.equal(entry.config.profiles[1].providers[0].displayName, 'Grok LT');
+  assert.deepEqual(entry.config.profiles[1].providers.map((item) => item.id), ['grok-lt', 'sonnet2deep']);
+  assert.deepEqual(entry.config.profiles[1].providers[0].models, ['grok-1', 'grok-2']);
+  assert.equal(entry.config.profiles[1].providers[0].hasKey, true);
+  assert.deepEqual(entry.config.profiles[1].defaultModel, { provider: 'grok-lt', model: 'grok-1' });
+  assert.equal(JSON.stringify(entry).includes('4321'), false);
+  assert.equal(JSON.stringify(entry).includes('last4'), false);
+});
+
 test('a DSH whose provider has no key is needs-key, not ready', async () => {
   const entry = (await discovery({
     detect: () => dshInstalled,
@@ -101,14 +132,26 @@ test('Claude Code and Codex are found as they are, with the key destination avai
   assert.equal(report.summary.found, 1);
 });
 
-test('WorkBuddy is found with only the OpenFilm key destination and its provider count', async () => {
+test('WorkBuddy without its own models offers only the OpenFilm key destination', async () => {
   const entry = (await discovery({
-    workbuddy: () => ({ id: 'workbuddy', installed: true, app: 'C:\\WB\\WorkBuddy.exe', cli: 'C:\\WB\\cli\\codebuddy', models: { present: true, providers: 2 } }),
+    workbuddy: () => ({ id: 'workbuddy', installed: true, app: 'C:\\WB\\WorkBuddy.exe', cli: 'C:\\WB\\cli\\codebuddy', models: { present: true, providers: 2, entries: [] } }),
   }).scan()).harnesses.find((item) => item.id === 'workbuddy');
   assert.equal(entry.state, 'found');
   assert.deepEqual(entry.destinations.map((d) => d.id), ['openfilm-byok']);
   assert.equal(entry.config.models.providers, 2);
   assert.equal(entry.acp.available, false);
+});
+
+test('WorkBuddy with its own models offers them first, by name and never by key', async () => {
+  const entry = (await discovery({
+    workbuddy: () => ({ id: 'workbuddy', installed: true, models: {
+      present: true, providers: 1,
+      entries: [{ id: 'claude-opus-5-5', name: 'claude-opus-5-5', baseURL: 'https://api.example.com', models: ['claude-opus-5-5'], hasKey: true }],
+    } }),
+  }).scan()).harnesses.find((item) => item.id === 'workbuddy');
+  assert.deepEqual(entry.destinations.map((d) => d.id), ['workbuddy-builtin', 'openfilm-byok']);
+  assert.equal(entry.config.models.entries[0].id, 'claude-opus-5-5');
+  assert.equal(JSON.stringify(entry).includes('sk-'), false);
 });
 
 test('Qoder is found but marks its ACP support unverified', async () => {

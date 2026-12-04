@@ -294,6 +294,8 @@ export interface DesktopBridge {
     setKey(harness: string, id: string, key: string): Promise<{ ok: boolean; list?: ModelList; code?: string; error?: string }>;
     probe(harness: string, id: string): Promise<{ ok: boolean; status?: number; latencyMs?: number; code?: string; error?: string }>;
     import(source: 'cc-switch' | 'current', harness?: string): Promise<{ ok: boolean; count?: number; profile?: ModelProfileView; code?: string; error?: string }>;
+    /** Copies every DSH profile's providers into the ACP overlay the chat starts with. */
+    importDsh(): Promise<{ ok: boolean; count?: number; added?: number; list?: ModelList; code?: string; error?: string }>;
   };
   /** Studio's language, whenever it changes (its <html lang>). */
   onLanguage?(listener: (language: string) => void): () => void;

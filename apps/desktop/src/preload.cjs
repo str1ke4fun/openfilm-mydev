@@ -113,6 +113,7 @@ contextBridge.exposeInMainWorld('openfilmNative', {
     setKey: (harness, id, key) => ipcRenderer.invoke('desktop:models:set-key', { harness, id, key }),
     probe: (harness, id) => ipcRenderer.invoke('desktop:models:probe', { harness, id }),
     import: (source, harness) => ipcRenderer.invoke('desktop:models:import', { source, harness }),
+    importDsh: () => ipcRenderer.invoke('desktop:models:import-dsh'),
   },
   /* the connectors: signed in here once for every agent (connectors.mjs) */
   connectors: {
