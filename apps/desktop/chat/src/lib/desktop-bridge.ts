@@ -244,6 +244,8 @@ export interface DesktopBridge {
   agents?: {
     list(): Promise<RosterAgent[]>;
     connect(id: LocalAgentId): Promise<{ ok: boolean; error?: string }>;
+    /** Switches an agent on in the chat's menu, or off (the same switch as Settings → Agents). Older shells lack it. */
+    setShown?(id: LocalAgentId, shown: boolean): Promise<unknown>;
     onChange(listener: (agents: RosterAgent[]) => void): () => void;
     refreshModels?(id: LocalAgentId, options?: { model?: string; fresh?: boolean }): Promise<{ ok: boolean }>;
     /** The diagnostic report (the computer, the last week's problems, the agents) on the clipboard. Older shells lack it. */
