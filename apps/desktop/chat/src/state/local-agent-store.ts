@@ -35,6 +35,13 @@ interface LocalAgentStore extends Persisted {
   /** The roster as the app last told it; null = not told yet (or not in the app). */
   roster: RosterAgent[] | null;
   /**
+   * The agent and model first-run setup last wrote, until the conversation on screen takes them (App.tsx): its own
+   * kept options stand over the ones picked last, so without that the chat would stay on the model it ran before.
+   */
+  setupChoice: { agent: LocalAgentId; model?: string } | null;
+  /** Setup wrote a provider (`setup-agent-sync`): handed to the conversation on screen, which clears it. */
+  noteSetupChoice(choice: { agent: LocalAgentId; model?: string } | null): void;
+  /**
    * Asking an agent for its option list failed (its adapter would not start): the menu says so, with what it said
    * (`text`) and why, when known (`code`: 'outdated', a Codex older than the chat needs).
    */
@@ -238,8 +245,12 @@ export const useLocalAgents = create<LocalAgentStore>((set, get) => ({
   options: {},
   hydrated: false,
   roster: null,
+  setupChoice: null,
   optionsError: {},
   reportedRevision: {},
+  noteSetupChoice(choice) {
+    set({ setupChoice: choice ? { ...choice } : null });
+  },
   hydrate() {
     if (get().hydrated) return;
     set({ ...load(), hydrated: true });

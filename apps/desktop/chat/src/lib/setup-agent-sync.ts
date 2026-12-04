@@ -17,6 +17,7 @@ export function syncChatFromSetup(answer: ApplyResult): void {
   agents.hydrate();
   agents.pick(selection.agent);
   if (selection.model) agents.setPref(selection.agent, 'model', selection.model);
+  agents.noteSetupChoice({ agent: selection.agent, ...(selection.model ? { model: selection.model } : {}) });
   const bridge = desktopBridge();
   /* switch it on in the menu; the person's own agents also need connecting here (Claude Code starts disconnected) */
   const shown = Promise.resolve(bridge?.agents?.setShown?.(selection.agent, true)).catch(() => null);

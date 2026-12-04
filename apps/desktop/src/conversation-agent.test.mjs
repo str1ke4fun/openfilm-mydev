@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { conversationAgent, conversationPrefs, keptPrefs } from '../chat/src/lib/conversation-agent.ts';
+import { conversationAgent, conversationPrefs, keptPrefs, withSetupChoice } from '../chat/src/lib/conversation-agent.ts';
 
 const roster = (...agents) => agents.map(([id, status, shown = true]) => ({ id, name: id, shown, status }));
 
@@ -40,3 +40,19 @@ test('a conversation keeps the model and effort a turn ran on, picked or the age
   assert.deepEqual(keptPrefs(options, { reasoning_effort: 'high', mode: 'agent-full-access' }), { model: 'gpt-6', reasoning_effort: 'high' });
   assert.deepEqual(keptPrefs(undefined, { model: 'gpt-6' }), {});
 });
+
+test('the model first-run setup wrote is the conversation\'s, over the model it kept before; a new model starts with its own effort', () => {
+  const own = { deepseek: { model: '["deepseek-official","deepseek-flash"]', reasoning_effort: 'high' }, claude: { model: 'opus' } };
+  assert.deepEqual(withSetupChoice(own, { agent: 'deepseek', model: '["sonnet2deep","claude-sonnet-5-5"]' }),
+    { deepseek: { model: '["sonnet2deep","claude-sonnet-5-5"]' }, claude: { model: 'opus' } });
+  /* a conversation that kept nothing for the agent takes the model alone */
+  assert.deepEqual(withSetupChoice(undefined, { agent: 'deepseek', model: '["sonnet2deep","claude-sonnet-5-5"]' }),
+    { deepseek: { model: '["sonnet2deep","claude-sonnet-5-5"]' } });
+});
+
+test('a setup that wrote an agent but no model leaves what the conversation kept for that agent', () => {
+  const own = { claude: { model: 'opus', reasoning_effort: 'high' } };
+  assert.deepEqual(withSetupChoice(own, { agent: 'claude' }), own);
+  assert.deepEqual(withSetupChoice(undefined, { agent: 'deepseek' }), { deepseek: {} });
+});
+
