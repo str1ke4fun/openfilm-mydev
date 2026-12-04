@@ -115,6 +115,10 @@ config.profiles: [
 
 **边界。** `config.profiles` 为空（浅扫描、DSH 未安装、旧报告）时不出现 `source` 步骤，流程与原来一致；「返回」从 `source` 回 `choose`。
 
+### 3.4 模型管理对话框的入口
+
+`ModelPlatformHost` 原先只挂在空项目的 `ProjectStarters` 里：会话有了第一条消息之后，任何 `openProvidersDialog` 调用都没有宿主渲染，模型管理根本打不开。现在它挂在聊天根节点（`App.tsx`，与首启向导并列），空状态、ReadinessPanel 和输入框的模型菜单都能打开；模型菜单底部新增「模型服务」一行（`ModelPopover.tsx`），会话进行中也能进入模型管理的 DSH 标签执行「导入全部 DSH 模型」。
+
 ## 4. 安全不变量
 
 1. 扫描报告、IPC 结果、日志、页面状态中不得出现任何 key 或 `last4`；WorkBuddy 只报 `hasKey`。
@@ -149,6 +153,9 @@ config.profiles: [
 | `apps/desktop/chat/src/lib/setup-wizard.ts` | 报告类型、`requireKey`、`dshChoices`/`firstDshPick` |
 | `apps/desktop/chat/src/components/setup/*` | 目的地、凭证页、DSH 计数、`source` 步骤（使用已配模型 / 新配模型） |
 | `apps/desktop/chat/src/components/ModelPlatform.tsx` | 导入全部 DSH 模型 |
+| `apps/desktop/chat/src/components/ProjectStarters.tsx` | 不再挂对话框；空状态入口保留 |
+| `apps/desktop/chat/src/App.tsx` | 模型管理对话框挂在聊天根节点，会话中也能打开 |
+| `apps/desktop/chat/src/components/ModelPopover.tsx` | 模型菜单新增「模型服务」入口 |
 | `apps/desktop/chat/src/lib/desktop-bridge.ts` | `importDsh` 类型 |
 | `apps/desktop/chat/src/i18n/locales/{en-US,zh-CN}.ts` | 新文案 |
 

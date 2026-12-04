@@ -11,7 +11,6 @@ import { LibraryBig, PlugZap, Shapes } from 'lucide-react';
 import { useT } from '@/i18n';
 import { app } from '../app-bridge';
 import { openProvidersDialog } from '../lib/providers-dialog';
-import { ModelPlatformHost } from './ModelPlatformHost';
 
 export function ProjectStarters() {
   const t = useT();
@@ -36,7 +35,6 @@ export function ProjectStarters() {
           </button>
         ))}
       </div>
-      <ModelPlatformHost />
     </div>
   );
 }

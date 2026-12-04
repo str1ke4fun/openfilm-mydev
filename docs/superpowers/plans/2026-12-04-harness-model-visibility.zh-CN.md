@@ -25,6 +25,7 @@
    - 先写测试：`dsh-existing` 只调 `switchDshProvider(profileId, providerId, model)`；缺参 `invalid-provider`；非 DSH `unsupported`。
    - 再实现 `dshChoices`/`firstDshPick` 与向导 `source` 步骤（使用已配模型 / 配新模型），目的地与结果页的返回/重试改道。
    - 聊天菜单：`ensureDshOverlay()` 在还没有 overlay 时自动导入全部 profile（已有 overlay 不覆盖），`launchHarness` 在 DSH 启动前 await 它；用真实的 DSH ACP 会话验证模型列表包含 desktop 的 grok。
+   - 入口：`ModelPlatformHost` 移到聊天根节点（会话中也能打开），模型菜单底部加「模型服务」一行。
 8. **验证**
    - `node --test apps/desktop/src/{bundled-agents,harness-discovery,provider-apply,setup-flow,model-platform}.test.mjs`
    - `pnpm typecheck`

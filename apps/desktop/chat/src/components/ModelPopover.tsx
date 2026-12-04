@@ -14,7 +14,7 @@
  */
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, ChevronRight, KeyRound, Settings } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, KeyRound, PlugZap, Settings } from 'lucide-react';
 import { keepFocus, Popover } from './Popover';
 import { useT } from '@/i18n';
 import { Tooltip } from '@/components/Tooltip';
@@ -22,6 +22,7 @@ import { AgentIcon } from '@/components/AgentIcons';
 import { BrandLogo } from '@/components/BrandLogo';
 import { POPOVER_CHROME } from '@/components/ComposerCard';
 import { desktopBridge, type LocalAgentId, type RosterAgent } from '@/lib/desktop-bridge';
+import { openProvidersDialog } from '@/lib/providers-dialog';
 import { agentModelSummary, agentOptions, currentAgent, effectivePrefs, offeredChoices, offeredOption, optionLabel, optionValue, shownAgents, useLocalAgents } from '@/state/local-agent-store';
 import { chatLayer } from '@/lib/chat-layer';
 import { isSpeed, menuOptions, type MenuOption } from '@/lib/agent-menu-rows';
@@ -169,6 +170,12 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
     desktopBridge()?.openSettings?.('agents');
   };
   const openSettings = () => { setOpen(false); desktopBridge()?.openSettings?.('agents'); };
+  /* the model-services dialog: the harness's own providers, every DSH profile and the import — where DSH's other
+     models become the chat's; opened on the tab of the agent in use */
+  const openServices = () => {
+    setOpen(false);
+    openProvidersDialog(agent === 'claude' || agent === 'codex' ? agent : 'deepseek');
+  };
   const current = shown.find((a) => a.id === agent);
   const choosing = side ? rows.find((o) => o.id === side) : undefined;
   const chosenValue = (o: Option) => (o.fixed ? o.options![0]!.value : optionValue(options, prefs, o.id));
@@ -340,6 +347,13 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
                 </button>
               </React.Fragment>
             ))}
+            {/* the harness's model services: every DSH profile and its import live here, reachable from a conversation */}
+            <div className="mx-1 my-1 h-px bg-[var(--border)]" />
+            <button type="button" onMouseDown={keepFocus} onClick={openServices} className={ROW}>
+              <span className="flex w-4 shrink-0 justify-center text-[var(--text-faint)]"><PlugZap size={13} aria-hidden /></span>
+              <span className="min-w-0 flex-1 truncate text-[var(--text)]">{t('starter.modelServices')}</span>
+              <ChevronRight size={12} className="shrink-0 text-[var(--text-faint)]" />
+            </button>
           </>
         )}
       </div>

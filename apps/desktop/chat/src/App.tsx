@@ -19,6 +19,7 @@ import { ModelPopover } from '@/components/ModelPopover';
 import { Popover } from '@/components/Popover';
 import { AddSkillDialog, type PickedSkill } from '@/components/AddSkill';
 import { SetupWizard } from '@/components/setup/SetupWizard';
+import { ModelPlatformHost } from '@/components/ModelPlatformHost';
 import { openSetupWizard } from '@/state/setup-wizard';
 import { SKILLS_CHANGED } from 'openfilm/studio-ui/lib/project-sources.ts';
 import { CardActions, CardButton, ComposerCard } from '@/components/ComposerCard';
@@ -170,6 +171,9 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
           onMake={onProject ? () => window.dispatchEvent(new Event(MAKE_SKILL)) : undefined} />
       ) : null}
       <SetupWizard />
+      {/* the model-services dialog is shared by the empty state, the readiness panel and the composer's model menu:
+          at the root so it opens in a conversation too, not only before the first message */}
+      <ModelPlatformHost />
       {/* shell.css owns the single line below the window's top bar. The seam on the right is the resize handle. */}
       <Divider />
       <div className="flex min-h-0 flex-1 flex-col">
