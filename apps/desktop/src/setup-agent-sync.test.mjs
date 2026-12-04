@@ -45,7 +45,7 @@ function harness(t) {
     },
     setup: { setDefaultAgent: (...args) => { calls.push(['setDefaultAgent', ...args]); return Promise.resolve(); } },
   };
-  useLocalAgents.setState({ picked: 'claude', prefs: {}, options: {}, hydrated: false, roster: null, optionsError: {}, reportedRevision: {} });
+  useLocalAgents.setState({ picked: 'claude', prefs: {}, options: {}, hydrated: false, roster: null, setupChoice: null, optionsError: {}, reportedRevision: {} });
   t.after(() => {
     globalThis.window = previousWindow;
     delete globalThis.setupSyncTestBridge;
@@ -89,6 +89,8 @@ test("a DSH profile selects the DSH agent and its model as the ACP menu names it
   await settle();
   assert.equal(h.store.getState().picked, 'deepseek');
   assert.deepEqual(h.store.getState().prefs, { deepseek: { model: '["fish","grok-4"]' } });
+  /* the conversation on screen takes the same agent and model (App.tsx), so the chat runs what was just set up */
+  assert.deepEqual(h.store.getState().setupChoice, { agent: 'deepseek', model: '["fish","grok-4"]' });
   assert.deepEqual(h.calls, [
     ['setShown', 'deepseek', true],
     ['connect', 'deepseek'],
@@ -103,6 +105,7 @@ test('a setup that wrote nothing the chat uses leaves the chat as it was', async
   const state = h.store.getState();
   assert.equal(state.picked, 'claude');
   assert.deepEqual(state.prefs, {});
+  assert.equal(state.setupChoice, null);
   assert.deepEqual(h.calls, []);
 });
 

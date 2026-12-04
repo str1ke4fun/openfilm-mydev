@@ -43,3 +43,12 @@ export function conversationPrefs(picked: Prefs, own: Prefs | undefined): Prefs 
   for (const [agent, values] of Object.entries(own) as Array<[LocalAgentId, Record<string, unknown>]>) out[agent] = { ...picked[agent], ...values };
   return out;
 }
+
+/**
+ * A conversation's kept options after first-run setup wrote a provider: the agent Setup chose runs the model it wrote,
+ * without the previous model's effort or speed (a new model starts with its own, as in the menu). One where Setup
+ * wrote an agent but no model keeps what the conversation had for it.
+ */
+export function withSetupChoice(own: Prefs | undefined, choice: { agent: LocalAgentId; model?: string }): Prefs {
+  return { ...own, [choice.agent]: choice.model ? { model: choice.model } : own?.[choice.agent] ?? {} };
+}

@@ -75,7 +75,7 @@ import { agentModelSummary, agentOptions, currentAgent, effectivePrefs, offeredO
 import { useLiveActivityFromStore } from '@/lib/live-activity';
 import { loadLastSession, loadSessions, newSession, saveLastSession, saveSessions } from '@/lib/local-sessions';
 import type { ProjectSessionItem } from '@/lib/project-sessions';
-import { conversationAgent, conversationPrefs, keptPrefs } from '@/lib/conversation-agent';
+import { conversationAgent, conversationPrefs, keptPrefs, withSetupChoice } from '@/lib/conversation-agent';
 import { AGENT_DEFINITIONS, isAgentId } from '../../src/agent-definitions.mjs';
 import type { TranscriptItem } from '@/lib/agent-transcript';
 import { app, type FfmpegState, type Project, type SkillListing, type StudioRef, type StudioSelection } from './app-bridge';
@@ -332,6 +332,16 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
       return out;
     });
   }, [projectKey, sessionId]);
+  /* first-run setup just wrote a provider: the conversation on screen runs it too. What it kept of its own stands over
+     the pick made last (lib/conversation-agent), so without this it would stay on the model it ran before the setup.
+     Taken once: a conversation opened later keeps its own. */
+  const setupChoice = la.setupChoice;
+  const noteSetupChoice = la.noteSetupChoice;
+  React.useEffect(() => {
+    if (!setupChoice) return;
+    noteSetupChoice(null);
+    keepOnSession((s) => ({ agent: setupChoice.agent, agentPrefs: withSetupChoice(s.agentPrefs, setupChoice) }));
+  }, [setupChoice, noteSetupChoice, keepOnSession]);
 
   /* what an agent's command asks before it spends: above the composer, as the agent's own questions are */
   const spendAsks = React.useSyncExternalStore((change) => app.asks.onChange(change), app.asks.get);
