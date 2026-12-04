@@ -47,8 +47,32 @@ function providersOf(profile) {
   }));
 }
 
-/** The destinations a harness may send a provider to, in order. */
-function destinationsOf(id) {
+/**
+ * Every DSH profile as the report keeps it: profile and provider names, model ids and a yes/no for a key. The
+ * `last4` and model definitions the model platform keeps are dropped here, so the report cannot carry a key suffix.
+ */
+function profilesOf(profiles) {
+  return (profiles ?? []).map((profile) => ({
+    id: String(profile.id),
+    name: String(profile.name ?? profile.id),
+    isCurrent: Boolean(profile.isCurrent),
+    source: String(profile.source ?? 'dsh'),
+    providers: (profile.providers ?? []).map((provider) => ({
+      id: String(provider.id),
+      ...(provider.name || provider.displayName ? { displayName: String(provider.name ?? provider.displayName) } : {}),
+      ...(provider.api ? { api: String(provider.api) } : {}),
+      models: (provider.models ?? []).map((model) => String(model?.id ?? model)),
+      hasKey: hasKeyOf(provider),
+    })),
+    ...(profile.defaultModel ? { defaultModel: profile.defaultModel } : {}),
+  }));
+}
+
+/**
+ * The destinations a harness may send a provider to, in order. WorkBuddy's own file is never written; when it holds
+ * models, its entries are offered for copying into OpenFilm's own key store.
+ */
+function destinationsOf(id, models = null) {
   if (id === 'deepseek') {
     return [
       { id: 'openfilm-overlay', label: 'OpenFilm overlay for DSH', available: true },
@@ -61,7 +85,13 @@ function destinationsOf(id) {
       { id: 'model-platform', label: `${LABELS[id]}'s own configuration`, available: true },
     ];
   }
-  /* WorkBuddy's and Qoder's own files are not written: only OpenFilm's own key */
+  if (id === 'workbuddy' && Array.isArray(models?.entries) && models.entries.length) {
+    return [
+      { id: 'workbuddy-builtin', label: "WorkBuddy's own models (copied to OpenFilm)", available: true },
+      { id: 'openfilm-byok', label: "OpenFilm's own key (BYOK)", available: true },
+    ];
+  }
+  /* Qoder's own file is not written: only OpenFilm's own key */
   return [{ id: 'openfilm-byok', label: "OpenFilm's own key (BYOK)", available: true }];
 }
 
@@ -74,7 +104,7 @@ function acpOf(id) {
 /** The warnings a harness carries into the report. */
 function warningsOf(id) {
   if (id === 'qoder') return ['Qoder ACP support is unverified on this computer; OpenFilm can use its own key (BYOK).'];
-  if (id === 'workbuddy') return ['WorkBuddy\'s bundled CLI needs the WorkBuddy app\'s own sign-in; OpenFilm uses its own key (BYOK).'];
+  if (id === 'workbuddy') return ['WorkBuddy\'s bundled CLI needs the WorkBuddy app\'s own sign-in; OpenFilm can copy one of WorkBuddy\'s own models, or use its own key (BYOK).'];
   return [];
 }
 
@@ -84,7 +114,7 @@ function warningsOf(id) {
  */
 export function createDiscovery({
   home = homedir(), platform = process.platform, now = () => new Date(),
-  detect = () => ({ installed: false, cli: null }), harness = null,
+  detect = () => ({ installed: false, cli: null }), harness = null, dshProfiles = null,
   workbuddy = () => ({ installed: false }), qoder = () => ({ installed: false }),
   exists = existsSync, findQoder = null, findWorkBuddy = null, windowsApps = undefined,
 } = {}) {
@@ -100,7 +130,7 @@ export function createDiscovery({
       needsApp: false,
       canStart: false,
       state: installed ? 'found' : 'absent',
-      config: { path: found.cli?.path ?? null, providers: [] },
+      config: { path: found.cli?.path ?? null, providers: [], profiles: [] },
       destinations: destinationsOf('deepseek'),
       acp: acpOf('deepseek'),
       warnings: warningsOf('deepseek'),
@@ -117,6 +147,10 @@ export function createDiscovery({
     }
     const profile = read.profile ?? {};
     const providers = providersOf(profile);
+    let profiles = [];
+    if (typeof dshProfiles === 'function') {
+      try { profiles = profilesOf(dshProfiles()); } catch { profiles = []; }
+    }
     const state = aggregateState({
       found: true,
       providers: profile.providers ?? [],
@@ -130,6 +164,7 @@ export function createDiscovery({
         path: profile.path ?? null,
         overlayPath: read.overlayPath ?? null,
         providers,
+        profiles,
         defaultModel: profile.defaultModel ?? null,
         ...(profile.acpModel ? { acpModel: profile.acpModel } : {}),
       },
@@ -160,7 +195,10 @@ export function createDiscovery({
   const workbuddyEntry = () => {
     const found = workbuddy() ?? { installed: false };
     const installed = Boolean(found.installed);
-    const models = found.models ?? { present: false, providers: null };
+    const models = {
+      ...(found.models ?? { present: false, providers: null }),
+      entries: Array.isArray(found.models?.entries) ? found.models.entries : [],
+    };
     return {
       id: 'workbuddy',
       label: LABELS.workbuddy,
@@ -172,7 +210,7 @@ export function createDiscovery({
       canStart: false,
       state: installed ? 'found' : 'absent',
       config: { path: found.configDir ? `${found.configDir}${platform === 'win32' ? '\\' : '/'}models.json` : null, models },
-      destinations: destinationsOf('workbuddy'),
+      destinations: destinationsOf('workbuddy', models),
       acp: acpOf('workbuddy'),
       warnings: warningsOf('workbuddy'),
       problems: [],

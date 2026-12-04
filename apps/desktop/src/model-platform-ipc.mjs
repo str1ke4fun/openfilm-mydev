@@ -9,6 +9,7 @@
  *   desktop:models:set-key { harness, id, key } → { ok, list? }
  *   desktop:models:probe   { harness, id }  → { ok, status?, latencyMs?, error? }
  *   desktop:models:import  { source: 'cc-switch' | 'current', harness? } → { ok, count?, profile? }
+ *   desktop:models:import-dsh                              → { ok, count?, added?, list? }
  */
 export function registerModelPlatformIpc(ipcMain, { models, trusted }) {
   const handle = (channel, fn) => ipcMain.handle(channel, async (event, options) => {
@@ -29,4 +30,5 @@ export function registerModelPlatformIpc(ipcMain, { models, trusted }) {
   handle('desktop:models:set-key', (opts) => models.setKey(opts.harness, opts.id, opts.key));
   handle('desktop:models:probe', (opts) => models.probe(opts.harness, opts.id));
   handle('desktop:models:import', (opts) => (opts.source === 'current' ? models.importCurrent(opts.harness) : models.importCcSwitch()));
+  handle('desktop:models:import-dsh', () => models.importDshProviders());
 }

@@ -16,7 +16,7 @@ import { useT } from '@/i18n';
 import { desktopBridge } from '@/lib/desktop-bridge';
 import { closeSetupWizard, useSetupWizardOpen, useSetupWizardPreselect } from '@/state/setup-wizard';
 import {
-  canSetUp, defaultApi, draftErrors, firstDestination, isReady, providerIdFor,
+  canSetUp, defaultApi, destinationNeedsKey, draftErrors, firstDestination, isReady, providerIdFor,
   type ApplyResult, type HarnessEntry, type ScanReport,
 } from '@/lib/setup-wizard';
 import { HarnessPicker } from './HarnessPicker';
@@ -25,8 +25,8 @@ import { ProviderResult } from './ProviderResult';
 
 type Step = 'scan' | 'choose' | 'start' | 'destination' | 'credentials' | 'result';
 
-interface DraftState { baseURL: string; model: string; api: string; key: string; providerId: string; displayName: string; images: boolean }
-const EMPTY_DRAFT: DraftState = { baseURL: '', model: '', api: 'openai-responses', key: '', providerId: '', displayName: '', images: true };
+interface DraftState { baseURL: string; model: string; api: string; key: string; providerId: string; displayName: string; images: boolean; entryId: string }
+const EMPTY_DRAFT: DraftState = { baseURL: '', model: '', api: 'openai-responses', key: '', providerId: '', displayName: '', images: true, entryId: '' };
 
 const APIs = [
   ['openai-responses', 'wizard.api.responses'],
@@ -120,7 +120,10 @@ export function SetupWizard() {
   function pick(entry: HarnessEntry, add: boolean) {
     setChosen(entry); setReconfigure(add); setStartError(null); setResult(null); setErrors({});
     setDestination(firstDestination(entry, add));
-    setDraft({ ...EMPTY_DRAFT, api: defaultApi(entry.id) });
+    /* a WorkBuddy model with a stored key first: that is the one that can be copied as it is */
+    const entries = entry.config?.models?.entries ?? [];
+    const firstEntry = entries.find((model) => model.hasKey) ?? entries[0];
+    setDraft({ ...EMPTY_DRAFT, api: defaultApi(entry.id), entryId: firstEntry?.id ?? '' });
     setModels(null); setModelsError(null);
     setStep(entry.needsApp === true && entry.running === false ? 'start' : 'destination');
   }
@@ -158,6 +161,21 @@ export function SetupWizard() {
 
   const save = async () => {
     if (!chosen || !destination) return;
+    /* WorkBuddy's own model: the entry alone is sent; the main process reads its address and key */
+    if (!destinationNeedsKey(destination)) {
+      if (!draft.entryId) { setErrors({ entryId: t('wizard.credentials.workbuddyChoose') }); return; }
+      setErrors({}); setBusy(true);
+      const answer = await desktopBridge()?.setup?.configure({
+        harnessId: chosen.id,
+        destination,
+        provider: { id: draft.entryId, api: draft.api },
+        key: '',
+      }).catch(failure) ?? failure(t('wizard.error.failed'));
+      setBusy(false);
+      setResult(answer as ApplyResult);
+      setStep('result');
+      return;
+    }
     const providerId = destination === 'openfilm-overlay'
       ? (draft.providerId.trim() || providerIdFor(draft.baseURL, chosen.id))
       : providerIdFor(draft.baseURL, chosen.id);
@@ -269,6 +287,8 @@ export function SetupWizard() {
 
           {step === 'credentials' && chosen ? (
             <form className="flex flex-col gap-2.5" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+              {destinationNeedsKey(destination) ? (
+                <>
               {destination === 'openfilm-overlay' ? (
                 <div className="grid grid-cols-2 gap-2">
                   <Field label={t('wizard.credentials.providerId')} hint={t('wizard.credentials.providerIdHint')}
@@ -313,6 +333,42 @@ export function SetupWizard() {
               ) : destination === 'openfilm-byok' ? (
                 <p className="text-[11px] text-[var(--text-faint)]">{t('wizard.credentials.byokImages')}</p>
               ) : null}
+                </>
+              ) : (
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-[11.5px] text-[var(--text-muted)]">{t('wizard.credentials.workbuddyModels')}</span>
+                  {(chosen.config?.models?.entries ?? []).map((model) => {
+                    const picked = draft.entryId === model.id;
+                    return (
+                      <label key={model.id}
+                        className={`flex items-start gap-2.5 rounded-[10px] border px-3 py-2 text-left transition ${picked
+                          ? 'border-[var(--accent)] bg-[var(--bg-field)]'
+                          : 'border-[var(--border)] bg-[var(--bg-field)]/60 hover:bg-[var(--bg-hover)]'}`}>
+                        <input type="radio" name="setup-workbuddy-model" checked={picked} onChange={() => setDraft((current) => ({ ...current, entryId: model.id }))}
+                          className="mt-[3px] h-3.5 w-3.5 shrink-0 accent-[var(--accent)]" />
+                        <span className="min-w-0 flex-1">
+                          <span className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[13px] font-medium text-[var(--text)]">{model.name}</span>
+                            {model.hasKey ? null : (
+                              <span className="rounded-full bg-[var(--warn-soft,rgba(180,120,0,.16))] px-1.5 py-0.5 text-[10.5px] text-[var(--warn,#d9a441)]">{t('wizard.credentials.workbuddyNoKey')}</span>
+                            )}
+                          </span>
+                          <span className="mt-0.5 block break-all text-[11px] text-[var(--text-faint)]">{model.baseURL || '—'} · {model.models.join(', ')}</span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                  {errors.entryId ? <span className="text-[11px] text-[var(--err,#e06666)]">{errors.entryId}</span> : null}
+                  <label className="flex min-w-0 flex-col gap-1 pt-1 text-[11.5px] text-[var(--text-muted)]">
+                    <span>{t('wizard.credentials.api')}</span>
+                    <select value={draft.api} onChange={set('api')}
+                      className="h-8 rounded-[6px] border border-[var(--border)] bg-[var(--bg-raised)] px-2 text-[12px] text-[var(--text)] outline-none focus:border-[var(--border-strong)]">
+                      {APIs.map(([id, words]) => <option key={id} value={id}>{t(words)}</option>)}
+                    </select>
+                  </label>
+                  <p className="text-[11px] leading-[16px] text-[var(--text-faint)]">{t('wizard.credentials.workbuddyCopy')}</p>
+                </div>
+              )}
               <div className="mt-1 flex items-center gap-2">
                 <button type="submit" disabled={busy}
                   className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--accent)] px-3 text-[12px] font-medium text-[var(--on-accent)] transition hover:opacity-90 disabled:opacity-50">

@@ -472,6 +472,7 @@ export const zhCN: Words = {
     scanAgain: '重新扫描',
     noBridge: '当前页面不在桌面应用中。',
     foundSummary: '在这台电脑上找到 {n} 个。',
+    dshProfiles: 'DSH 共 {profiles} 个 profile、{providers} 个 provider；OpenFilm 聊天可用 {chat} 个。',
     chooseSubtitle: '选择要连接的对象。已就绪的智能体可以再加一个 provider。',
     setUp: '设置',
     addProvider: '添加 provider',
@@ -509,6 +510,8 @@ export const zhCN: Words = {
       openfilmByokDetail: '只供 OpenFilm 自己的智能体使用；不碰这台电脑上的其他任何东西。',
       modelPlatform: '{name} 自己的配置',
       modelPlatformDetail: '经 OpenFilm 的备份路径写入 {name} 的配置文件。',
+      workbuddyBuiltin: 'WorkBuddy 自带的模型',
+      workbuddyBuiltinDetail: '复制进 OpenFilm 的密封密钥库，聊天里即可使用；不修改 WorkBuddy 自己的文件。',
     },
     credentials: {
       title: '连接 {name}',
@@ -528,6 +531,10 @@ export const zhCN: Words = {
       images: '该模型支持读图（图片输入）',
       imagesHint: 'DSH 据此决定是否接受图片，并在 ACP 握手中声明。',
       byokImages: '保存时会用一张图片测试模型；不能读图的模型会被拒绝。',
+      workbuddyModels: 'WorkBuddy 的模型',
+      workbuddyNoKey: '没有已存密钥',
+      workbuddyChoose: '请选择 WorkBuddy 的一个模型。',
+      workbuddyCopy: 'WorkBuddy 已存的地址和密钥会被复制进 OpenFilm 的密封密钥库；WorkBuddy 自己的文件不会被修改。',
       save: '保存并连接',
     },
     api: {

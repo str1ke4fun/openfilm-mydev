@@ -5,8 +5,9 @@
  * a gateway secret that exists only in the app's memory, so OpenFilm detects it and offers its own key (BYOK)
  * instead of starting it as an agent.
  *
- * `models.json` — WorkBuddy's own provider file, plain text on disk — is read only for its presence and how many
- * providers it lists. No key, address or other value is returned, logged or copied.
+ * `models.json` — WorkBuddy's own provider file, plain text on disk — is read for its presence, how many providers
+ * it lists, and each entry's id, name, address, models and whether a key is stored. No key value is ever part of
+ * what the scan returns; `readWorkBuddyModel` hands one key to the main process only, for an explicit import.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -79,15 +80,68 @@ function workbuddyAppAt(root, platform) {
   return path.join(root, 'workbuddy');
 }
 
-/** The provider count of WorkBuddy's models file, or null when its shape is not one OpenFilm recognizes. */
-function modelProviderCount(text) {
-  try {
-    const parsed = JSON.parse(text);
-    const map = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? (parsed.providers && typeof parsed.providers === 'object' ? parsed.providers : parsed.models && typeof parsed.models === 'object' ? parsed.models : null)
-      : null;
-    return map ? Object.keys(map).length : null;
-  } catch { return null; }
+/** A trimmed string from anything a models file may hold, or ''. */
+const text = (value) => (typeof value === 'string' ? value.trim() : typeof value === 'number' ? String(value) : '');
+
+/** The raw entries of WorkBuddy's models file, in either shape it writes: an array, or a providers/models map. */
+function modelEntries(parsed) {
+  if (Array.isArray(parsed)) return parsed.filter((entry) => entry && typeof entry === 'object');
+  const map = parsed && typeof parsed === 'object'
+    ? (parsed.providers && typeof parsed.providers === 'object' && !Array.isArray(parsed.providers) ? parsed.providers
+      : parsed.models && typeof parsed.models === 'object' && !Array.isArray(parsed.models) ? parsed.models : null)
+    : null;
+  if (!map) return null;
+  return Object.entries(map).map(([id, value]) => ({ id, ...(value && typeof value === 'object' && !Array.isArray(value) ? value : {}) }));
+}
+
+/** The models a raw entry names: its `models` list, its `model`, or its own id. */
+function modelsOfEntry(entry) {
+  const id = text(entry.id);
+  const listed = Array.isArray(entry.models)
+    ? entry.models.map((model) => (typeof model === 'string' ? text(model) : text(model?.id))).filter(Boolean)
+    : [];
+  const one = text(entry.model) || text(entry.modelId);
+  return [...new Set([...listed, ...(one ? [one] : []), ...(id ? [id] : [])])];
+}
+
+/** The page's view of one entry: ids, names and whether a key exists — never the key itself. */
+function publicModelEntry(entry) {
+  const id = text(entry.id);
+  return {
+    id,
+    name: text(entry.name) || id,
+    baseURL: text(entry.url) || text(entry.baseURL),
+    models: modelsOfEntry(entry),
+    hasKey: Boolean(text(entry.apiKey)),
+  };
+}
+
+/** WorkBuddy's models file as the scan reports it: a count and public entries, or null when its shape is unknown. */
+function readModels(text) {
+  let parsed;
+  try { parsed = JSON.parse(text); } catch { return { providers: null, entries: [] }; }
+  const entries = modelEntries(parsed);
+  if (!entries) return { providers: null, entries: [] };
+  return { providers: entries.length, entries: entries.map(publicModelEntry).filter((entry) => entry.id) };
+}
+
+/**
+ * One built-in WorkBuddy model with the key WorkBuddy already stores, for the main process to copy into OpenFilm's
+ * own sealed key store. The key is in this result and nowhere else: never in a scan report, an IPC result or a log.
+ * @param {string} configDir @param {string} id
+ * @param {{ readFile?: typeof readFileSync }} [options]
+ */
+export function readWorkBuddyModel(configDir, id, { readFile = readFileSync } = {}) {
+  const missing = { ok: false, code: 'model-gone', error: 'That WorkBuddy model does not exist any more.' };
+  let parsed;
+  try { parsed = JSON.parse(String(readFile(pathOf(configDir).join(configDir, 'models.json'), 'utf8'))); } catch { return missing; }
+  const entry = modelEntries(parsed)?.find((item) => text(item.id) === text(id));
+  if (!entry) return missing;
+  const model = text(entry.model) || text(entry.modelId) || text(entry.id);
+  const baseURL = text(entry.url) || text(entry.baseURL);
+  const key = text(entry.apiKey);
+  if (!key) return { ok: false, code: 'key-missing', error: 'That WorkBuddy model has no stored key.' };
+  return { ok: true, entry: { name: text(entry.name) || model, baseURL, model, key } };
 }
 
 /**
@@ -110,9 +164,9 @@ export function findWorkBuddy({ home = homedir(), platform = process.platform, e
   const node = newestBundledNode(configDir, { exists, readdir });
   const modelsFile = pathOf(configDir).join(configDir, 'models.json');
   const present = exists(modelsFile);
-  let providers = null;
+  let models = { providers: null, entries: [] };
   if (present) {
-    try { providers = modelProviderCount(String(readFile(modelsFile, 'utf8'))); } catch { /* unreadable: only presence */ }
+    try { models = readModels(String(readFile(modelsFile, 'utf8'))); } catch { /* unreadable: only presence */ }
   }
   return {
     id: 'workbuddy',
@@ -122,7 +176,7 @@ export function findWorkBuddy({ home = homedir(), platform = process.platform, e
     cli: cliFound,
     node,
     configDir,
-    models: { present, providers },
+    models: { present, ...models },
     /* its CLI needs the app's own gateway secret, so OpenFilm never starts it on its own */
     bundled: true,
   };

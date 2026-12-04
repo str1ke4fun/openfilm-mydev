@@ -473,6 +473,7 @@ export const enUS = {
     scanAgain: 'Scan again',
     noBridge: 'This page is not in the desktop app.',
     foundSummary: '{n} found on this computer.',
+    dshProfiles: 'DSH has {profiles} profiles / {providers} providers; OpenFilm chat can use {chat}.',
     chooseSubtitle: 'Pick what to connect. A ready agent can take another provider.',
     setUp: 'Set up',
     addProvider: 'Add provider',
@@ -510,6 +511,8 @@ export const enUS = {
       openfilmByokDetail: 'Used by OpenFilm\'s own agent only; nothing else on this computer is touched.',
       modelPlatform: '{name}\'s own configuration',
       modelPlatformDetail: 'Written to {name}\'s configuration file through OpenFilm\'s backup path.',
+      workbuddyBuiltin: 'WorkBuddy\'s own models',
+      workbuddyBuiltinDetail: 'Copied into OpenFilm\'s sealed key store, so the chat can use them; WorkBuddy\'s file is not changed.',
     },
     credentials: {
       title: 'Connect {name}',
@@ -529,6 +532,10 @@ export const enUS = {
       images: 'This model can read pictures',
       imagesHint: 'DSH decides from this whether to accept pictures, and says so over ACP.',
       byokImages: 'Saving tests the model with a picture; a model that cannot read pictures is refused.',
+      workbuddyModels: 'WorkBuddy\'s models',
+      workbuddyNoKey: 'No stored key',
+      workbuddyChoose: 'Choose one of WorkBuddy\'s models.',
+      workbuddyCopy: 'The address and the key WorkBuddy already stores are copied into OpenFilm\'s sealed key store. WorkBuddy\'s own file is not changed.',
       save: 'Save and connect',
     },
     api: {

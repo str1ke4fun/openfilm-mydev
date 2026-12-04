@@ -5,12 +5,18 @@
  *
  * The draft is checked once here — address, model and key — before any destination is called. A failure comes back
  * with its code and a redacted message; the key never appears in a result.
+ *
+ * `workbuddy-builtin` is the one destination whose key the person does not type: the main process reads the key
+ * WorkBuddy already stores for that entry and hands it straight to the OpenFilm key store.
  */
 import { validBaseURL } from './harness-ipc.mjs';
 import { redact } from './harness-profile.mjs';
 
-/** The destinations a draft may be written to. WorkBuddy's and Qoder's own files are deliberately not among them. */
-export const APPLY_DESTINATIONS = Object.freeze(['openfilm-overlay', 'openfilm-byok', 'model-platform']);
+/**
+ * The destinations a draft may be written to. WorkBuddy's and Qoder's own files are deliberately not among them;
+ * `workbuddy-builtin` reads WorkBuddy's file and writes only OpenFilm's key store.
+ */
+export const APPLY_DESTINATIONS = Object.freeze(['openfilm-overlay', 'openfilm-byok', 'model-platform', 'workbuddy-builtin']);
 
 /** The API names a provider uses, and the BYOK formats the roster knows. */
 const BYOK_FORMAT = Object.freeze({ 'anthropic-messages': 'anthropic', 'openai-completions': 'chat', 'openai-responses': 'responses' });
@@ -20,9 +26,10 @@ const fail = (code, error, extra = {}) => ({ ok: false, code, error, ...extra })
 /**
  * @param {{ harness?: { addProvider(options: any): Promise<any> } | null,
  *           roster?: { saveOwnModel(config: any): Promise<any> } | null,
- *           modelPlatform?: { saveProfile(input: any): any, switchProfile(id: string, profileId: string): Promise<any> } | null }} options
+ *           modelPlatform?: { saveProfile(input: any): any, switchProfile(id: string, profileId: string): Promise<any> } | null,
+ *           workbuddyModels?: { read(id: string): any } | null }} options
  */
-export function createProviderApply({ harness = null, roster = null, modelPlatform = null } = {}) {
+export function createProviderApply({ harness = null, roster = null, modelPlatform = null, workbuddyModels = null } = {}) {
   /** A destination's own failure, with its code and no secret. */
   const fromDestination = (result) => {
     const error = result?.error ?? 'The provider was not saved.';
@@ -37,6 +44,34 @@ export function createProviderApply({ harness = null, roster = null, modelPlatfo
       return fail('unsupported', `OpenFilm does not write a provider to ${destination || 'that destination'}. Use OpenFilm's own key (BYOK).`);
     }
     const provider = request.provider && typeof request.provider === 'object' ? request.provider : {};
+    const api = String(provider.api ?? '').trim();
+
+    /* WorkBuddy's own entry: the person picks it, the main process reads it, and no key crosses the page */
+    if (destination === 'workbuddy-builtin') {
+      if (harnessId !== 'workbuddy') return fail('unsupported', 'Only WorkBuddy has built-in models OpenFilm can copy.');
+      if (!workbuddyModels) return fail('unsupported', 'This build cannot read WorkBuddy models.');
+      if (!roster) return fail('unsupported', 'This build cannot store an OpenFilm key.');
+      const entryId = String(provider.id ?? '').trim();
+      if (!entryId) return fail('invalid-provider', 'Choose a WorkBuddy model.');
+      let read;
+      try { read = await workbuddyModels.read(entryId); } catch (e) {
+        return fail(e?.code ?? 'failed', redact(e instanceof Error ? e.message : String(e)));
+      }
+      if (!read?.ok) return fail(read?.code ?? 'failed', redact(read?.error ?? 'That WorkBuddy model was not read.'));
+      const entry = read.entry ?? {};
+      const baseURL = String(entry.baseURL ?? '').trim();
+      if (!baseURL || !validBaseURL(baseURL)) return fail('invalid-provider', 'That WorkBuddy model has no usable address.');
+      const model = String(entry.model ?? '').trim();
+      if (!model) return fail('invalid-provider', 'That WorkBuddy model names no model.');
+      const key = String(entry.key ?? '').trim();
+      if (!key) return fail('key-missing', 'That WorkBuddy model has no stored key.');
+      if (!/^[\x21-\x7e]+$/.test(key)) return fail('invalid-key', 'The stored key has characters an HTTP header cannot carry.');
+      const name = String(entry.name ?? '').trim() || model;
+      const result = await roster.saveOwnModel({ name, format: BYOK_FORMAT[api] ?? 'anthropic', baseUrl: baseURL, model, key });
+      if (!result?.ok) return fromDestination(result);
+      return { ok: true, destination, harnessId, providerId: entryId, model, modelId: result.id };
+    }
+
     const baseURL = String(provider.baseURL ?? '').trim();
     if (!validBaseURL(baseURL)) return fail('invalid-provider', 'The address must be https, or plain http only for this computer.');
     const model = String(provider.model ?? provider.models?.[0]?.id ?? provider.models?.[0] ?? '').trim();
@@ -45,7 +80,6 @@ export function createProviderApply({ harness = null, roster = null, modelPlatfo
     if (!key) return fail('invalid-key', 'Paste the key.');
     if (!/^[\x21-\x7e]+$/.test(key)) return fail('invalid-key', 'An API key is printable ASCII with no spaces.');
     const name = String(provider.displayName ?? provider.name ?? provider.id ?? model).trim() || model;
-    const api = String(provider.api ?? '').trim();
     /* whether the model reads pictures, as the wizard's checkbox says; a draft without the field keeps DSH's own default */
     if (provider.images !== undefined && typeof provider.images !== 'boolean') return fail('invalid-provider', 'The picture support of the model is a yes or no.');
     const images = typeof provider.images === 'boolean' ? provider.images : null;
