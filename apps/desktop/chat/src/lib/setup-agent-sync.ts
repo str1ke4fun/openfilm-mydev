@@ -19,8 +19,10 @@ export function syncChatFromSetup(answer: ApplyResult): void {
   if (selection.model) agents.setPref(selection.agent, 'model', selection.model);
   const bridge = desktopBridge();
   /* switch it on in the menu; the person's own agents also need connecting here (Claude Code starts disconnected) */
-  void Promise.resolve(bridge?.agents?.setShown?.(selection.agent, true)).catch(() => null);
+  const shown = Promise.resolve(bridge?.agents?.setShown?.(selection.agent, true)).catch(() => null);
   if (selection.agent !== 'byok') void Promise.resolve(bridge?.agents?.connect?.(selection.agent)).catch(() => null);
+  /* once it is on, its catalogue reports that model first: the menu's own names replace the placeholder sooner */
+  if (selection.model) void shown.then(() => bridge?.agents?.refreshModels?.(selection.agent, { model: selection.model })).catch(() => null);
   void agents.refresh();
   if (selection.harnessId) void Promise.resolve(bridge?.setup?.setDefaultAgent?.(selection.harnessId)).catch(() => null);
 }
