@@ -2,12 +2,15 @@
 id: SPEC-001
 type: spec
 status: 待审
+implementation: 已实现（核心；SPEC-020/021 落地）
 date: 2026-11-20
 related: [R-501, R-403, R-506, R-507, R-508]
 ---
 
 # 安装与首次运行流程（定制 OpenFilm）
 
+> **实现进展（2026-12-04 回填）**：核心链路已实现。空安装首启扫描、多 harness 连接、DSH overlay、内置 provider、Claude Code / Codex 自有配置写入和 `ready` 状态机由 [SPEC-020](2026-12-03-harness-autolink-design.zh-CN.md)、[SPEC-021](2026-12-04-harness-model-visibility-design.zh-CN.md) 落地；`setup/preflight.ps1` 提供企业预检。未做：本文 §P1 的 Claude/Codex provider 反向读取（没有稳定 CLI 配置接口时仍只写不读）。
+>
 > 状态：设计草案 v0.2（待审）  
 > 关联：R-501、R-403、R-506、R-507、R-508、ADR-006、ADR-008、ADR-011、ADR-012、ADR-013  
 > 日期：2026-11-20  

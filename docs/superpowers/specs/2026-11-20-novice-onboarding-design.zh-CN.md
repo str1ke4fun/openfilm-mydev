@@ -2,12 +2,15 @@
 id: SPEC-006
 type: spec
 status: 待审
+implementation: 部分实现
 date: 2026-11-20
 related: [R-504, R-501, R-507, R-508]
 ---
 
 # 非专业用户引导：嵌入状态、模型选择与剪辑风险
 
+> **实现进展（2026-12-04 回填）**：部分实现。首启向导、聊天空状态的下一步、ReadinessPanel、就地错误恢复与破坏性操作确认已由 [SPEC-020](2026-12-03-harness-autolink-design.zh-CN.md)、[SPEC-021](2026-12-04-harness-model-visibility-design.zh-CN.md) 及既有 Studio 组件覆盖。未做：首次导入/删原声/批量 compose/导出时的剪辑风险检查清单，“能力 + 成本 + 隐私”的模型选择卡，统一的“环境准备”入口，以及完成后回来修改的单一入口。
+>
 > 状态：设计草案 v0.2（待审）  
 > 关联：R-504、R-501、R-507、R-508  
 > 日期：2026-11-20  

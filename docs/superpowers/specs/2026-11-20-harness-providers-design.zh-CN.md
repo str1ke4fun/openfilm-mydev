@@ -2,12 +2,15 @@
 id: SPEC-002
 type: spec
 status: 待审
+implementation: 部分实现（P0 已实现；P1 未做）
 date: 2026-11-20
 related: [R-502, R-506, R-507, R-508]
 ---
 
 # Harness Provider 配置（多 harness；DSH 为首个实现）
 
+> **实现进展（2026-12-04 回填）**：P0 已实现。DSH 的读取 / overlay 写入 / 默认模型 / 密钥注入 / 探测、内置 provider 一键应用和分阶段连接状态由 `apps/desktop/src/model-platform.mjs` 与 [SPEC-020](2026-12-03-harness-autolink-design.zh-CN.md)、[SPEC-021](2026-12-04-harness-model-visibility-design.zh-CN.md) 落地（`~/.dsh` 文件不被改写，key 只注入子进程）。未做：P1 的“同步到 DSH 桌面 profile”与多 harness provider 表单；旧面板 `HarnessProviders.tsx` 已被模型管理页取代，属遗留组件。
+>
 > 状态：设计草案 v0.2（待审）  
 > 关联：R-502、R-506、R-507、R-508、ADR-007、ADR-011、ADR-012  
 > 日期：2026-11-20  

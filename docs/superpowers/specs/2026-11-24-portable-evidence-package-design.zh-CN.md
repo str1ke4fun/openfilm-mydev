@@ -2,11 +2,14 @@
 id: SPEC-013
 type: spec
 status: 已定
+implementation: 已实现（M0–M2；M3/M4 未做）
 date: 2026-11-24
 related: [SPEC-010, SPEC-011, SPEC-012, R-511, R-512, R-513, RES-006, RES-007, RES-008]
 ---
 
 # 可移植证据能力包（Node）：契约、能力库与宿主适配
+
+> **实现进展（2026-12-04 回填）**：M0–M2 已实现并合入 `dev`（schema、能力注册表、色彩迁移、音频 T0/T1 DSP、`materialize`、Directory Store、端口契约与可移植性测试）。M3（Silero ONNX VAD、section/chords/melody、`stems`/`events` 占位）与 M4（`breakdown-host`、CLI、`createAnalysisIndexer`、`.film/analysis/` 索引）仍是后续阶段——注意 M4 的宿主适配后来由 SPEC-014 的 `breakdown-host` 与 CLI 以另一条路径落地，但本文的 `createAnalysisIndexer` / `.film/analysis/` 索引未做。
 
 > 关联：[SPEC-010](2026-11-23-reference-breakdown-design.zh-CN.md) 的参考片拆解、[SPEC-011](2026-11-24-audio-evidence-model-design.zh-CN.md) 的音频证据模型、[SPEC-012](2026-11-24-color-evidence-model-design.zh-CN.md) 的色彩证据模型、[RES-006](../research/2026-11-24-audio-as-readable-tree.zh-CN.md) 的音频树、[RES-007](../research/2026-11-24-color-as-readable-tree.zh-CN.md) 的 `openfilm.look` 树、[RES-008](../research/2026-11-24-color-tree-on-real-clips.zh-CN.md) 的真实片段实测；R-511、R-512、R-513。
 > 日期：2026-11-24

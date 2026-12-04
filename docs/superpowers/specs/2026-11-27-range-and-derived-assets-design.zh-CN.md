@@ -13,7 +13,7 @@ related: [SPEC-005, SPEC-010, SPEC-011, SPEC-013, SPEC-014, SPEC-015, SPEC-017, 
 > 基线：`dev` 3b2d3a2 + `feat/R-511-rea-capability-transfer`（SPEC-017/018 落地于 7420458）；本文所有实现引用以该分支为准。
 > 范围：设计。本文不直接改代码；实现落在 `feat/R-511-rea-capability-transfer` 上，与 SPEC-016/017/018 一起作为机械层大版本发布。
 > 关联：证据模型 [SPEC-013]、有效性门 [SPEC-017]、完整卡增强 [SPEC-018]、素材卡 UI [SPEC-014]；成片流总图见 `docs/superpowers/research/2026-11-27-film-workflow-graph.zh-CN.md`（RES-020）。
-> **实现进展（2026-11-27 回填）**：M1–M2 已落在 `feat/R-511-rea-capability-transfer`，随机械层大版本（0.4.0 → 0.5.0）发布。已实现：`range-ref/0`/`range-proposal/0`/`derived-asset/0`/`derived-index/0` schema 与 `normalizeRange`/`derivationKey`/`derivedId`；`range.boundary`/`range.loudness`/`range.speech`/`range.shots` cap；`probe --cap … --range t0:t1`（含区间缓存与 `cached`/`target`）；`ranges`/`propose`/`confirm`/`reject`/`derive`（`--list/--show/--rm/--gc`）；`.film/proposals.json`、`.film/derived.json`、`assets/derived/`；`byRange` 使用统计与卡摘要 `ranges{confirmed,used,proposed,derived}`。顺延：M3 Studio 面、`copy` 容器级精切、B 类配方、6 个 `look` 警告全量接入（见实施计划 §4）。
+> **实现进展（2026-12-04 回填）**：M1–M2 已随 R-511 合入 `dev`；changeset 为 `openfilm` minor（0.4.0 → 0.5.0），但当前版本仍是 `0.4.0-custom.1`，尚未发版。已实现：`range-ref/0`/`range-proposal/0`/`derived-asset/0`/`derived-index/0` schema 与 `normalizeRange`/`derivationKey`/`derivedId`；`range.boundary`/`range.loudness`/`range.speech`/`range.shots` cap；`probe --cap … --range t0:t1`（含区间缓存与 `cached`/`target`）；`ranges`/`propose`/`confirm`/`reject`/`derive`（`--list/--show/--rm/--gc`）；`.film/proposals.json`、`.film/derived.json`、`assets/derived/`；`byRange` 使用统计与卡摘要 `ranges{confirmed,used,proposed,derived}`。顺延：M3 Studio 面、`copy` 容器级精切、B 类配方、6 个 `look` 警告全量接入（见实施计划 §4）。
 
 ## 0. 结论
 

@@ -2,12 +2,15 @@
 id: SPEC-003
 type: spec
 status: 待审
+implementation: 已实现（P0；P1/P2 未做）
 date: 2026-11-20
 related: [R-509, R-503, R-504, R-505, R-507, R-508]
 ---
 
 # 媒体 Provider / 模型多候选设计
 
+> **实现进展（2026-12-04 回填）**：P0 已实现。扁平 provider（`id + api + baseURL + apiKeyEnv + models[]`）、`openai-media` / `fal-queue` / `media-json` / `local` adapter、catalog、能力匹配、有序候选、可见回退与已接收任务不重提，落在 `packages/openfilm/studio/server/providers/media/`；用户侧入口见 [SPEC-009](2026-11-22-free-media-models-design.zh-CN.md)。未做：P1 的预算上限（`project.budget.maxUsd` / `route.when.maxCost`）与 P2 的用户自建 catalog、企业 catalog 签名/热更新；模型元数据（io/limits/cost/privacy）在设置 UI 中仍不可编辑。
+>
 > 状态：设计草案 v0.3（按 LLM 侧同构重写）  
 > 关联：R-509、R-503、R-504、R-505、R-507、R-508、ADR-015、ADR-016、ADR-017、ADR-018  
 > 日期：2026-11-20  

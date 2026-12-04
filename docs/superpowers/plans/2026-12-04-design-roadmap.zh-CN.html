@@ -1,0 +1,853 @@
+<title>OpenFilm 设计路线图</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&display=swap">
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #eef1f5;
+    --surface: #f9fafc;
+    --surface-2: #e4e9f0;
+    --ink: #17202b;
+    --muted: #5b6675;
+    --faint: #7c8898;
+    --line: #cfd7e2;
+    --line-strong: #aeb9c7;
+    --grid: rgba(23, 32, 43, .035);
+    --accent: #9a6a00;
+    --accent-ink: #6f4d00;
+    --accent-soft: #f1e3bf;
+    --cool: #0f6e7e;
+    --cool-soft: #dceef1;
+    --danger: #b42318;
+    --danger-soft: #f7dedb;
+    --warn: #8a5a00;
+    --warn-soft: #f4e7c6;
+    --ok: #1e7a45;
+    --ok-soft: #dcefe3;
+    --ref: #5b6675;
+    --ref-soft: #e3e8ee;
+    --shadow: 0 1px 0 rgba(23, 32, 43, .04), 0 8px 24px rgba(23, 32, 43, .06);
+    --radius: 7px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #0d1117;
+      --surface: #141a22;
+      --surface-2: #1b232d;
+      --ink: #e8edf4;
+      --muted: #9aa6b5;
+      --faint: #74808f;
+      --line: #2a3440;
+      --line-strong: #3b4755;
+      --grid: rgba(232, 237, 244, .035);
+      --accent: #e3a72f;
+      --accent-ink: #ffd27a;
+      --accent-soft: #3a2c0c;
+      --cool: #58c4d4;
+      --cool-soft: #123039;
+      --danger: #f97066;
+      --danger-soft: #3d1714;
+      --warn: #e3a72f;
+      --warn-soft: #3a2c0c;
+      --ok: #58c98a;
+      --ok-soft: #12301f;
+      --ref: #9aa6b5;
+      --ref-soft: #222a34;
+      --shadow: 0 1px 0 rgba(0, 0, 0, .25), 0 10px 28px rgba(0, 0, 0, .28);
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0d1117;
+    --surface: #141a22;
+    --surface-2: #1b232d;
+    --ink: #e8edf4;
+    --muted: #9aa6b5;
+    --faint: #74808f;
+    --line: #2a3440;
+    --line-strong: #3b4755;
+    --grid: rgba(232, 237, 244, .035);
+    --accent: #e3a72f;
+    --accent-ink: #ffd27a;
+    --accent-soft: #3a2c0c;
+    --cool: #58c4d4;
+    --cool-soft: #123039;
+    --danger: #f97066;
+    --danger-soft: #3d1714;
+    --warn: #e3a72f;
+    --warn-soft: #3a2c0c;
+    --ok: #58c98a;
+    --ok-soft: #12301f;
+    --ref: #9aa6b5;
+    --ref-soft: #222a34;
+    --shadow: 0 1px 0 rgba(0, 0, 0, .25), 0 10px 28px rgba(0, 0, 0, .28);
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background-color: var(--bg);
+    background-image:
+      linear-gradient(to right, var(--grid) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
+    background-size: 48px 48px;
+    color: var(--ink);
+    font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 14px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--cool); }
+  code, .mono {
+    font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: .92em;
+  }
+  .sprocket {
+    height: 8px;
+    background-image: repeating-linear-gradient(90deg, var(--line-strong) 0 12px, transparent 12px 30px);
+    opacity: .65;
+  }
+  .wrap { width: min(1180px, calc(100% - 40px)); margin: 0 auto; }
+
+  /* ---------- masthead ---------- */
+  .masthead { padding: 38px 0 26px; border-bottom: 1px solid var(--line); }
+  .eyebrow {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted);
+  }
+  .eyebrow .dot { width: 7px; height: 7px; background: var(--accent); display: inline-block; }
+  .masthead-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(280px, .75fr); gap: 38px; align-items: end; margin-top: 18px; }
+  h1 {
+    margin: 0; font-family: "Barlow Condensed", "Noto Sans SC", sans-serif;
+    font-size: clamp(40px, 5.6vw, 62px); line-height: 1; font-weight: 600;
+    letter-spacing: -.01em; text-wrap: balance;
+  }
+  h1 .thin { color: var(--accent); }
+  .lede { margin: 14px 0 0; max-width: 62ch; color: var(--muted); font-size: 15px; }
+  .lede strong { color: var(--ink); font-weight: 500; }
+  .overview { border-left: 1px solid var(--line); padding-left: 24px; }
+  .overview-label { font-family: "IBM Plex Mono", monospace; font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: var(--faint); }
+  .bar { display: flex; height: 12px; margin: 12px 0 10px; background: var(--surface-2); border-radius: 2px; overflow: hidden; }
+  .bar span { display: block; height: 100%; }
+  .bar .b-none { background: var(--danger); width: 15%; }
+  .bar .b-part { background: var(--warn); width: 59%; }
+  .bar .b-done { background: var(--ok); width: 18%; }
+  .bar .b-ref { background: var(--ref); width: 8%; }
+  .legend { display: grid; gap: 5px; font-size: 12px; color: var(--muted); }
+  .legend div { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+  .legend .k { display: flex; align-items: center; gap: 8px; }
+  .swatch { width: 8px; height: 8px; display: inline-block; }
+  .legend b { font-family: "Barlow Condensed", sans-serif; font-size: 16px; color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); margin-top: 30px; }
+  .stat { background: var(--surface); padding: 16px 18px 14px; }
+  .stat .n { font-family: "Barlow Condensed", sans-serif; font-size: 38px; line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .stat .n.red { color: var(--danger); } .stat .n.amber { color: var(--warn); } .stat .n.green { color: var(--ok); } .stat .n.cool { color: var(--cool); }
+  .stat .t { margin-top: 6px; font-size: 12px; color: var(--muted); }
+
+  .backfill {
+    display: flex; gap: 12px; align-items: flex-start; margin-top: 22px;
+    padding: 12px 16px; border: 1px solid var(--line); background: var(--surface);
+    border-left: 3px solid var(--ok);
+  }
+  .backfill .mark { color: var(--ok); font-weight: 700; }
+  .backfill p { margin: 0; font-size: 12.5px; color: var(--muted); }
+  .backfill b { color: var(--ink); font-weight: 500; }
+
+  /* ---------- sections ---------- */
+  section { padding: 44px 0 4px; }
+  .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 18px; border-bottom: 1px solid var(--line); padding-bottom: 10px; margin-bottom: 22px; }
+  .section-head h2 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -.01em; }
+  .section-head .note { font-family: "IBM Plex Mono", monospace; font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
+
+  /* ---------- phases ---------- */
+  .lanes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; align-items: start; }
+  .lane { background: var(--surface); border: 1px solid var(--line); border-top: 3px solid var(--line-strong); padding: 16px 15px 8px; }
+  .lane.now { border-top-color: var(--accent); }
+  .lane.next { border-top-color: var(--cool); }
+  .lane.later { border-top-color: var(--ref); }
+  .lane.hold { border-top-style: dashed; border-top-color: var(--line-strong); }
+  .lane-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 12px; }
+  .lane-code { font-family: "Barlow Condensed", sans-serif; font-size: 26px; font-weight: 600; line-height: 1; color: var(--ink); }
+  .lane.now .lane-code { color: var(--accent); } .lane.next .lane-code { color: var(--cool); } .lane.hold .lane-code { color: var(--faint); }
+  .lane-title { font-size: 12px; color: var(--muted); }
+  .lane-item { padding: 11px 0 10px; border-top: 1px solid var(--line); }
+  .lane-head + .lane-item { border-top: 0; padding-top: 0; }
+  .lane-spec { display: flex; align-items: center; gap: 7px; font-family: "IBM Plex Mono", monospace; font-size: 10.5px; letter-spacing: .04em; color: var(--accent-ink); }
+  .lane-item h3 { margin: 4px 0 3px; font-size: 13.5px; font-weight: 700; line-height: 1.4; }
+  .lane-item p { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.55; }
+  .effort { display: inline-block; margin-top: 7px; font-family: "IBM Plex Mono", monospace; font-size: 10px; padding: 1px 5px; border: 1px solid var(--line-strong); color: var(--muted); }
+
+  /* ---------- toolbar ---------- */
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 18px; }
+  .chip {
+    appearance: none; border: 1px solid var(--line-strong); background: var(--surface);
+    color: var(--muted); font: inherit; font-size: 12px; padding: 5px 11px; cursor: pointer;
+    border-radius: 999px; transition: background .15s, color .15s, border-color .15s;
+  }
+  .chip:hover { border-color: var(--accent); color: var(--ink); }
+  .chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+  .chip .c { font-family: "IBM Plex Mono", monospace; font-size: 10.5px; opacity: .7; margin-left: 4px; }
+  .toolbar .spacer { flex: 1 1 24px; }
+  .search {
+    background: var(--surface); border: 1px solid var(--line-strong); color: var(--ink);
+    padding: 6px 10px; font: inherit; font-size: 12px; width: 210px; border-radius: 3px;
+  }
+  .search:focus-visible, .chip:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  select {
+    background: var(--surface); border: 1px solid var(--line-strong); color: var(--muted);
+    padding: 6px 8px; font: inherit; font-size: 12px; border-radius: 3px;
+  }
+  .count { font-family: "IBM Plex Mono", monospace; font-size: 11px; color: var(--faint); margin-left: auto; }
+
+  /* ---------- spec cards ---------- */
+  .specs { display: grid; grid-template-columns: repeat(auto-fill, minmax(268px, 1fr)); gap: 12px; }
+  .spec {
+    position: relative; background: var(--surface); border: 1px solid var(--line);
+    border-top: 2px solid var(--line-strong); padding: 13px 14px 12px;
+    display: flex; flex-direction: column; gap: 7px; min-height: 178px;
+    transition: border-color .15s, box-shadow .15s, transform .15s;
+  }
+  .spec:hover { box-shadow: var(--shadow); border-color: var(--line-strong); }
+  .spec[data-status="none"] { border-top-color: var(--danger); }
+  .spec[data-status="partial"] { border-top-color: var(--warn); }
+  .spec[data-status="done"] { border-top-color: var(--ok); }
+  .spec[data-status="ref"] { border-top-color: var(--ref); }
+  .spec-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .spec-id { font-family: "IBM Plex Mono", monospace; font-size: 10.5px; letter-spacing: .05em; color: var(--muted); }
+  .pill { font-size: 10.5px; line-height: 1; padding: 3px 7px; border: 1px solid currentColor; border-radius: 999px; white-space: nowrap; }
+  .pill.none { color: var(--danger); background: var(--danger-soft); }
+  .pill.partial { color: var(--warn); background: var(--warn-soft); }
+  .pill.done { color: var(--ok); background: var(--ok-soft); }
+  .pill.ref { color: var(--ref); background: var(--ref-soft); }
+  .spec h3 { margin: 0; font-size: 14px; line-height: 1.4; font-weight: 700; text-wrap: balance; }
+  .spec .track { font-size: 10.5px; color: var(--faint); letter-spacing: .03em; }
+  .spec .progress { display: flex; align-items: center; gap: 8px; margin-top: 1px; }
+  .spec .trackbar { height: 4px; background: var(--surface-2); flex: 1; overflow: hidden; }
+  .spec .trackbar i { display: block; height: 100%; background: var(--line-strong); }
+  .spec[data-status="none"] .trackbar i { background: var(--danger); }
+  .spec[data-status="partial"] .trackbar i { background: var(--warn); }
+  .spec[data-status="done"] .trackbar i { background: var(--ok); }
+  .spec .progress span { font-family: "IBM Plex Mono", monospace; font-size: 10px; color: var(--faint); white-space: nowrap; }
+  .spec .line { margin: 0; font-size: 11.8px; color: var(--muted); line-height: 1.5; }
+  .spec .line b { color: var(--ink); font-weight: 500; }
+  .spec .next { color: var(--ink); }
+  .spec .conflict-flag {
+    align-self: flex-start; font-family: "IBM Plex Mono", monospace; font-size: 9.5px;
+    color: var(--danger); border: 1px solid var(--danger); padding: 1px 5px; margin-top: auto;
+  }
+  .spec[hidden] { display: none; }
+
+  /* ---------- conflicts ---------- */
+  .conflicts { display: grid; gap: 10px; }
+  .conflict {
+    background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--line-strong);
+    padding: 14px 16px 13px;
+  }
+  .conflict[data-sev="high"] { border-left-color: var(--danger); }
+  .conflict[data-sev="mid"] { border-left-color: var(--warn); }
+  .conflict[data-sev="low"] { border-left-color: var(--cool); }
+  .conflict-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .sev { font-family: "IBM Plex Mono", monospace; font-size: 10px; padding: 1px 6px; border: 1px solid currentColor; }
+  .conflict[data-sev="high"] .sev { color: var(--danger); }
+  .conflict[data-sev="mid"] .sev { color: var(--warn); }
+  .conflict[data-sev="low"] .sev { color: var(--cool); }
+  .cid { font-family: "IBM Plex Mono", monospace; font-size: 10.5px; color: var(--faint); }
+  .conflict h3 { margin: 0; font-size: 14px; font-weight: 700; }
+  .sides { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 10px 0 8px; }
+  .sides div { border-top: 1px solid var(--line); padding-top: 7px; }
+  .sides span { font-family: "IBM Plex Mono", monospace; font-size: 10px; letter-spacing: .06em; color: var(--faint); text-transform: uppercase; }
+  .sides p { margin: 3px 0 0; font-size: 12.3px; color: var(--muted); }
+  .verdict { margin: 0; font-size: 12.3px; color: var(--ink); }
+  .verdict b { font-family: "IBM Plex Mono", monospace; font-size: 10px; letter-spacing: .05em; color: var(--accent-ink); margin-right: 7px; text-transform: uppercase; }
+
+  /* ---------- scenarios ---------- */
+  .scenarios { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; align-items: stretch; }
+  .scenario { background: var(--surface); border: 1px solid var(--line); padding: 17px 17px 15px; display: flex; flex-direction: column; gap: 10px; }
+  .scenario.featured { border: 1px solid var(--accent); box-shadow: inset 0 3px 0 var(--accent); }
+  .scenario h3 { margin: 0; font-size: 15px; }
+  .scenario .tag { font-family: "IBM Plex Mono", monospace; font-size: 10px; letter-spacing: .06em; color: var(--accent-ink); }
+  .scenario ol { margin: 0; padding-left: 18px; display: grid; gap: 5px; }
+  .scenario li { font-size: 12.5px; color: var(--muted); }
+  .scenario li b { color: var(--ink); font-weight: 500; }
+  .scenario .out { margin-top: auto; border-top: 1px solid var(--line); padding-top: 9px; font-size: 12px; color: var(--muted); }
+  .scenario .out b { color: var(--ink); font-weight: 500; }
+
+  footer { margin-top: 48px; border-top: 1px solid var(--line); padding: 18px 0 42px; color: var(--faint); font-size: 11.5px; }
+  footer p { margin: 4px 0; }
+  footer code { color: var(--muted); }
+
+  @media (max-width: 980px) {
+    .masthead-grid { grid-template-columns: 1fr; gap: 24px; }
+    .overview { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 18px; }
+    .lanes { grid-template-columns: 1fr 1fr; }
+    .scenarios { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 640px) {
+    .wrap { width: min(100% - 26px, 1180px); }
+    .stats { grid-template-columns: 1fr 1fr; }
+    .lanes { grid-template-columns: 1fr; }
+    .sides { grid-template-columns: 1fr; gap: 8px; }
+    .search { width: 100%; }
+    .count { margin-left: 0; width: 100%; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    * { transition: none !important; }
+  }
+</style>
+
+<div class="sprocket" aria-hidden="true"></div>
+<header class="masthead">
+  <div class="wrap">
+    <div class="eyebrow"><span class="dot"></span> OpenFilm · Design ledger · dev @ 2026-12-04</div>
+    <div class="masthead-grid">
+      <div>
+        <h1>设计<span class="thin">路线图</span></h1>
+        <p class="lede">22 份 SPEC 的实现状态、相互冲突与排期建议。判定口径：文档 frontmatter 与「实现进展」、计划勾选，加上 <strong>dev 工作树的代码核实</strong>。已完成与参考文档保留在册，不作为待办。</p>
+      </div>
+      <div class="overview">
+        <div class="overview-label">实现状态 / 22 SPEC</div>
+        <div class="bar" role="img" aria-label="3 份未实现，13 份部分实现，4 份已实现，2 份参考或总纲">
+          <span class="b-none"></span><span class="b-part"></span><span class="b-done"></span><span class="b-ref"></span>
+        </div>
+        <div class="legend">
+          <div><span class="k"><i class="swatch" style="background:var(--danger)"></i>未实现</span><b>3</b></div>
+          <div><span class="k"><i class="swatch" style="background:var(--warn)"></i>部分实现</span><b>13</b></div>
+          <div><span class="k"><i class="swatch" style="background:var(--ok)"></i>已实现</span><b>4</b></div>
+          <div><span class="k"><i class="swatch" style="background:var(--ref)"></i>参考 / 总纲</span><b>2</b></div>
+        </div>
+      </div>
+    </div>
+    <div class="stats">
+      <div class="stat"><div class="n red">3</div><div class="t">完全未实现，其中 2 份有完整设计</div></div>
+      <div class="stat"><div class="n amber">13</div><div class="t">部分实现，剩余里程碑明确</div></div>
+      <div class="stat"><div class="n green">4</div><div class="t">已实现：001 核心、009、020、021</div></div>
+      <div class="stat"><div class="n cool">9</div><div class="t">跨文档口径冲突与漂移</div></div>
+    </div>
+    <div class="backfill">
+      <span class="mark">✓</span>
+      <p><b>本轮回填（2026-12-04）</b>：更新 17 份文档——README 索引、SPEC-000 §8 需求表、SPEC-001/002/003/004/006/008/011/012/013 的 <code>implementation</code> 与进展块、SPEC-010/016/019 的过期“未合并/0.5.0”表述、两份计划状态。<code>pnpm check:docs</code>：44 份文档 / 366 条链接 / 0 错误。</p>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section id="order" aria-labelledby="order-title">
+    <div class="section-head">
+      <h2 id="order-title">推进顺序</h2>
+      <span class="note">P0 → P1 → P2 → HOLD · 体量按计划任务与里程碑粗估</span>
+    </div>
+    <div class="lanes">
+      <div class="lane now">
+        <div class="lane-head"><span class="lane-code">P0</span><span class="lane-title">现在</span></div>
+        <div class="lane-item">
+          <div class="lane-spec">SPEC-015 · R-516</div>
+          <h3>色彩模板与一键复刻</h3>
+          <p>唯一“计划就绪、代码为零”的大特性（22 项任务）。开工前先裁决与 SPEC-012 的模板格式冲突。</p>
+          <span class="effort">L</span>
+        </div>
+        <div class="lane-item">
+          <div class="lane-spec">SPEC-016 · R-511</div>
+          <h3>真实语料评测门</h3>
+          <p>13 个 cap 已进 dev；G10 评测门与“失败能力不暴露”的 veto 还没做。它决定现有证据能不能信。</p>
+          <span class="effort">M</span>
+        </div>
+        <div class="lane-item">
+          <div class="lane-spec">SPEC-017 · R-517</div>
+          <h3>标定与消费门控 M2 / M5</h3>
+          <p>跨语料标定和联合置信；让 <code>gate()</code> 真正接进 CLI 与破坏性操作。</p>
+          <span class="effort">L</span>
+        </div>
+      </div>
+
+      <div class="lane next">
+        <div class="lane-head"><span class="lane-code">P1</span><span class="lane-title">下一批</span></div>
+        <div class="lane-item">
+          <div class="lane-spec">SPEC-018 · R-518</div>
+          <h3>增强协议 M3 / M4</h3>
+          <p>货币成本与真实 OCR / 人脸 / ASR provider，让 <code>enrich</code> 从骨架变成可用。</p>
+          <span class="effort">M</span>
+        </div>
+        <div class="lane-item">
+          <div class="lane-spec">SPEC-013 · R-513</div>
+          <h3>能力包 M3 模型档</h3>
+          <p>Silero VAD、section / chords / melody、stems / events 占位；音频从 DSP 走向语义。</p>
+          <span class="effort">M</span>
+        </div>
+        <div class="lane-item">
+          <div class="lane-spec">SPEC-010 · R-503 / R-511</div>
+          <h3>参考片拆解剩余面</h3>
+          <p>breakdown sheet、内容轴、Audio Map 产出、参考 look 应用与 P4 告警。先把两套卡的口径定下来。</p>
+          <span class="effort">L</span>
+        </div>
+      </div>
+
+      <div class="lane later">
+        <div class="lane-head"><span class="lane-code">P2</span><span class="lane-title">收尾</span></div>
+        <div class="lane-item">
+          <div class="lane-spec">SPEC-019 · R-519–521</div>
+          <h3>区间与派生的 Studio 面</h3>
+          <p>M1–M2 已进 dev；M3 的区间条、物化按钮、容器级精切与 B 类配方随 UI 决策一起做。</p>
+          <span class="effort">M</span>
+        </div>
+        <div class="lane-item">
+          <div class="lane-spec">SPEC-011 · R-512</div>
+          <h3>Audio Map 生产者</h3>
+          <p><code>audio-map/0</code> 目前只有 schema，从未产出；把 L0/L1 证据接成可查询的树。</p>
+          <span class="effort">M</span>
+        </div>
+        <div class="lane-item">
+          <div class="lane-spec">SPEC-008 · 文档基建</div>
+          <h3>迁移与路径收口</h3>
+          <p>releases / assets 迁移；修 CLAUDE.md 与 release workflow 的路径不一致。</p>
+          <span class="effort">S</span>
+        </div>
+      </div>
+
+      <div class="lane hold">
+        <div class="lane-head"><span class="lane-code">HOLD</span><span class="lane-title">暂缓 / 待定调</span></div>
+        <div class="lane-item">
+          <div class="lane-spec">SPEC-014 · R-514 / R-515</div>
+          <h3>素材卡 Studio 透传</h3>
+          <p>Agent CLI 已完成；UI 透传尚无产品定调，按你的决定先不做。</p>
+          <span class="effort">L</span>
+        </div>
+        <div class="lane-item">
+          <div class="lane-spec">SPEC-012 · R-511</div>
+          <h3>色彩证据模型</h3>
+          <p>依赖 SPEC-015 先裁决 <code>look.json</code> 与 <code>openfilm.look</code> 树的关系。</p>
+          <span class="effort">L</span>
+        </div>
+        <div class="lane-item">
+          <div class="lane-spec">SPEC-005 · R-503</div>
+          <h3>剪片感知（调研）</h3>
+          <p>文档明说“不锁定实现”；OBSERVE-C 由 010 / 018 的能力逐步补，暂不单独立项。</p>
+          <span class="effort">XL</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="specs" aria-labelledby="specs-title">
+    <div class="section-head">
+      <h2 id="specs-title">全部 SPEC</h2>
+      <span class="note">点状态筛选；搜索匹配 ID、标题、说明</span>
+    </div>
+    <div class="toolbar" role="group" aria-label="筛选">
+      <button class="chip" type="button" data-filter="all" aria-pressed="true">全部 <span class="c">22</span></button>
+      <button class="chip" type="button" data-filter="none" aria-pressed="false">未实现 <span class="c">3</span></button>
+      <button class="chip" type="button" data-filter="partial" aria-pressed="false">部分 <span class="c">13</span></button>
+      <button class="chip" type="button" data-filter="done" aria-pressed="false">已实现 <span class="c">4</span></button>
+      <button class="chip" type="button" data-filter="conflict" aria-pressed="false">有冲突 <span class="c">10</span></button>
+      <span class="spacer"></span>
+      <select id="track" aria-label="按主题筛选">
+        <option value="all">全部主题</option>
+        <option value="color">色彩</option>
+        <option value="evidence">拆解证据</option>
+        <option value="setup">首启与 Provider</option>
+        <option value="studio">Studio 面</option>
+        <option value="docs">文档基建</option>
+      </select>
+      <input class="search" id="search" type="search" placeholder="搜索 SPEC-015 / 色彩 / 标定…" aria-label="搜索设计文档">
+      <span class="count" id="count">22 / 22</span>
+    </div>
+
+    <div class="specs" id="spec-list">
+      <article class="spec" data-status="none" data-track="color" data-conflict="1">
+        <div class="spec-top"><span class="spec-id">SPEC-015</span><span class="pill none">未实现</span></div>
+        <h3>色彩复刻：模板与一键同款</h3>
+        <div class="track">色彩 · R-516</div>
+        <div class="progress"><div class="trackbar"><i style="width:0%"></i></div><span>0 / 22 任务</span></div>
+        <p class="line"><b>已落地：</b>仅现有测量与基线 CDL，无模板资产。</p>
+        <p class="line next"><b>下一步：</b>先裁 C1 格式冲突，再按计划做 look 模板 / CTF / CLI / ColorDesk。</p>
+        <span class="conflict-flag">C1 格式冲突</span>
+      </article>
+
+      <article class="spec" data-status="none" data-track="color" data-conflict="1">
+        <div class="spec-top"><span class="spec-id">SPEC-012</span><span class="pill none">未实现</span></div>
+        <h3>色彩证据模型与原子能力</h3>
+        <div class="track">色彩 · R-511</div>
+        <div class="progress"><div class="trackbar"><i style="width:0%"></i></div><span>0 / 5</span></div>
+        <p class="line"><b>已落地：</b>无色彩卡、锚 / 树、annotate、覆盖率。</p>
+        <p class="line next"><b>下一步：</b>等 015 的模板事实源定案，再写树与证据。</p>
+        <span class="conflict-flag">C1 格式冲突</span>
+      </article>
+
+      <article class="spec" data-status="none" data-track="evidence" data-conflict="0">
+        <div class="spec-top"><span class="spec-id">SPEC-005</span><span class="pill none">未实现</span></div>
+        <h3>剪片感知：全片盘点与二次观察</h3>
+        <div class="track">拆解证据 · R-503 · 调研中</div>
+        <div class="progress"><div class="trackbar"><i style="width:0%"></i></div><span>0 / 5</span></div>
+        <p class="line"><b>已落地：</b>只有既有 OBSERVE-S（时长 / 分辨率 / 响度 / 帧表）。</p>
+        <p class="line next"><b>下一步：</b>不单独立项；由 010 与 018 的内容轴逐步补。</p>
+      </article>
+
+      <article class="spec" data-status="partial" data-track="evidence" data-conflict="1">
+        <div class="spec-top"><span class="spec-id">SPEC-010</span><span class="pill partial">部分</span></div>
+        <h3>参考片拆解与同款复刻</h3>
+        <div class="track">拆解证据 · R-503 / R-511</div>
+        <div class="progress"><div class="trackbar"><i style="width:55%"></i></div><span>P1 已合入 · 剩 5 项</span></div>
+        <p class="line"><b>已落地：</b>schema、CLI、色彩 10 cap、音频 L0/L1、P1 视频 cap。</p>
+        <p class="line next"><b>下一步：</b>breakdown sheet、内容轴、Audio Map、look 应用、P4 告警。</p>
+        <span class="conflict-flag">C2 卡片口径</span>
+      </article>
+
+      <article class="spec" data-status="partial" data-track="evidence" data-conflict="0">
+        <div class="spec-top"><span class="spec-id">SPEC-011</span><span class="pill partial">部分</span></div>
+        <h3>音频证据模型与原子能力</h3>
+        <div class="track">拆解证据 · R-512</div>
+        <div class="progress"><div class="trackbar"><i style="width:40%"></i></div><span>schema + L0/L1</span></div>
+        <p class="line"><b>已落地：</b>音频 schema 与 10 个 L0/L1 原子能力。</p>
+        <p class="line next"><b>下一步：</b>Audio Map 生产者、M/L/R + intent、音乐结构。</p>
+      </article>
+
+      <article class="spec" data-status="partial" data-track="evidence" data-conflict="1">
+        <div class="spec-top"><span class="spec-id">SPEC-013</span><span class="pill partial">部分</span></div>
+        <h3>可移植证据能力包</h3>
+        <div class="track">拆解证据 · R-513</div>
+        <div class="progress"><div class="trackbar"><i style="width:60%"></i></div><span>M0–M2 / M4</span></div>
+        <p class="line"><b>已落地：</b>契约、注册表、色彩迁移、音频 T0/T1、materialize、Store。</p>
+        <p class="line next"><b>下一步：</b>M3 模型档；M4 拆成 host（已完成）与 analysis indexer（缺）。</p>
+        <span class="conflict-flag">C4 状态漂移</span>
+      </article>
+
+      <article class="spec" data-status="partial" data-track="evidence" data-conflict="0">
+        <div class="spec-top"><span class="spec-id">SPEC-016</span><span class="pill partial">部分</span></div>
+        <h3>REA 能力迁移</h3>
+        <div class="track">拆解证据 · R-511</div>
+        <div class="progress"><div class="trackbar"><i style="width:80%"></i></div><span>M1–M5 代码</span></div>
+        <p class="line"><b>已落地：</b>13 个 cap 注册、通用 <code>probe --cap</code>，已合入 dev。</p>
+        <p class="line next"><b>下一步：</b>G10 评测门、失败能力 veto、成本档位、bench 真值。</p>
+      </article>
+
+      <article class="spec" data-status="partial" data-track="evidence" data-conflict="0">
+        <div class="spec-top"><span class="spec-id">SPEC-017</span><span class="pill partial">部分</span></div>
+        <h3>证据有效性、弃权与消费门控</h3>
+        <div class="track">拆解证据 · R-517</div>
+        <div class="progress"><div class="trackbar"><i style="width:30%"></i></div><span>M1 / 5</span></div>
+        <p class="line"><b>已落地：</b>六态置信、<code>gate()</code>、12 个告警码、区域竞争。</p>
+        <p class="line next"><b>下一步：</b>M2 标定、M3 sections、M4 provider、M5 联合置信与 CLI 接入。</p>
+      </article>
+
+      <article class="spec" data-status="partial" data-track="evidence" data-conflict="1">
+        <div class="spec-top"><span class="spec-id">SPEC-018</span><span class="pill partial">部分</span></div>
+        <h3>完整素材卡与分层增强协议</h3>
+        <div class="track">拆解证据 · R-518</div>
+        <div class="progress"><div class="trackbar"><i style="width:45%"></i></div><span>M1–M2 / 5</span></div>
+        <p class="line"><b>已落地：</b><code>tag-card/1</code>、8 工具目录、enrich plan / run / status。</p>
+        <p class="line next"><b>下一步：</b>货币成本与实记成本、真实 OCR / 人脸 / ASR provider。</p>
+        <span class="conflict-flag">C2 · C6 里程碑</span>
+      </article>
+
+      <article class="spec" data-status="partial" data-track="evidence" data-conflict="1">
+        <div class="spec-top"><span class="spec-id">SPEC-019</span><span class="pill partial">部分</span></div>
+        <h3>素材范围与派生资产</h3>
+        <div class="track">拆解证据 · R-519–521</div>
+        <div class="progress"><div class="trackbar"><i style="width:70%"></i></div><span>M1–M2 / M3</span></div>
+        <p class="line"><b>已落地：</b>RangeRef、4 个 range cap、propose / confirm / derive、血统。</p>
+        <p class="line next"><b>下一步：</b>Studio 面、容器级精切、B 类配方、6 个 look 警告。</p>
+        <span class="conflict-flag">C3 面归属</span>
+      </article>
+
+      <article class="spec" data-status="partial" data-track="studio" data-conflict="1">
+        <div class="spec-top"><span class="spec-id">SPEC-014</span><span class="pill partial">部分</span></div>
+        <h3>素材卡透传与剪片闭环</h3>
+        <div class="track">Studio 面 · R-514 / R-515</div>
+        <div class="progress"><div class="trackbar"><i style="width:35%"></i></div><span>CLI 完成 · UI 0</span></div>
+        <p class="line"><b>已落地：</b>cards store、card / range summary、workspace、六命令与技能。</p>
+        <p class="line next"><b>下一步：</b>A / C / D 期 Studio 面；按你的定调暂缓，先不排期。</p>
+        <span class="conflict-flag">C2 · C3 面归属</span>
+      </article>
+
+      <article class="spec" data-status="done" data-track="setup" data-conflict="0">
+        <div class="spec-top"><span class="spec-id">SPEC-001</span><span class="pill done">已实现</span></div>
+        <h3>安装与首次运行流程</h3>
+        <div class="track">首启与 Provider · R-501</div>
+        <div class="progress"><div class="trackbar"><i style="width:90%"></i></div><span>核心 / P1</span></div>
+        <p class="line"><b>已落地：</b>首启扫描、连接、内置 provider、Claude / Codex 配置写入、ready。</p>
+        <p class="line next"><b>下一步：</b>Claude / Codex provider 反向读取（有稳定 CLI 接口才做）。</p>
+      </article>
+
+      <article class="spec" data-status="partial" data-track="setup" data-conflict="0">
+        <div class="spec-top"><span class="spec-id">SPEC-002</span><span class="pill partial">部分</span></div>
+        <h3>Harness Provider 配置</h3>
+        <div class="track">首启与 Provider · R-502</div>
+        <div class="progress"><div class="trackbar"><i style="width:75%"></i></div><span>P0 / P1</span></div>
+        <p class="line"><b>已落地：</b>DSH 读取、overlay、默认模型、密钥注入、探测、内置目录。</p>
+        <p class="line next"><b>下一步：</b>P1 同步 DSH desktop profile；清理遗留 <code>HarnessProviders.tsx</code>。</p>
+      </article>
+
+      <article class="spec" data-status="partial" data-track="setup" data-conflict="0">
+        <div class="spec-top"><span class="spec-id">SPEC-003</span><span class="pill partial">部分</span></div>
+        <h3>媒体 Provider 总览</h3>
+        <div class="track">首启与 Provider · R-509</div>
+        <div class="progress"><div class="trackbar"><i style="width:85%"></i></div><span>P0 / P2</span></div>
+        <p class="line"><b>已落地：</b>扁平 provider、能力匹配、有序候选、可见回退。</p>
+        <p class="line next"><b>下一步：</b>P1 预算；P2 用户 catalog；UI 模型元数据编辑。</p>
+      </article>
+
+      <article class="spec" data-status="partial" data-track="setup" data-conflict="1">
+        <div class="spec-top"><span class="spec-id">SPEC-004</span><span class="pill partial">部分</span></div>
+        <h3>媒体 Provider 实现契约</h3>
+        <div class="track">首启与 Provider · R-509</div>
+        <div class="progress"><div class="trackbar"><i style="width:85%"></i></div><span>P0 / P2</span></div>
+        <p class="line"><b>已落地：</b>契约、执行器、幂等键、错误词表、catalog 合并。</p>
+        <p class="line next"><b>下一步：</b>P1 diarization / 预算；P2 命名路线与企业签名。</p>
+        <span class="conflict-flag">C8 路径漂移</span>
+      </article>
+
+      <article class="spec" data-status="partial" data-track="setup" data-conflict="0">
+        <div class="spec-top"><span class="spec-id">SPEC-006</span><span class="pill partial">部分</span></div>
+        <h3>非专业用户引导</h3>
+        <div class="track">首启与 Provider · R-504</div>
+        <div class="progress"><div class="trackbar"><i style="width:60%"></i></div><span>5 / 7 场景</span></div>
+        <p class="line"><b>已落地：</b>首启向导、空状态下一步、ReadinessPanel、就地恢复。</p>
+        <p class="line next"><b>下一步：</b>剪辑风险清单、能力 / 成本 / 隐私模型卡、环境准备入口。</p>
+      </article>
+
+      <article class="spec" data-status="done" data-track="setup" data-conflict="0">
+        <div class="spec-top"><span class="spec-id">SPEC-009</span><span class="pill done">已实现</span></div>
+        <h3>自由的媒体模型管理</h3>
+        <div class="track">首启与 Provider · R-510</div>
+        <div class="progress"><div class="trackbar"><i style="width:100%"></i></div><span>已交付</span></div>
+        <p class="line"><b>已落地：</b>自建媒体服务、模型 / 声音声明、密钥封装与清理。</p>
+        <p class="line next"><b>下一步：</b>无；引用路径需随 C8 更新。</p>
+        <span class="conflict-flag">C8 路径漂移</span>
+      </article>
+
+      <article class="spec" data-status="done" data-track="setup" data-conflict="0">
+        <div class="spec-top"><span class="spec-id">SPEC-020</span><span class="pill done">已实现</span></div>
+        <h3>Harness 自动连接与首启向导</h3>
+        <div class="track">首启与 Provider · R-522</div>
+        <div class="progress"><div class="trackbar"><i style="width:100%"></i></div><span>已交付</span></div>
+        <p class="line"><b>已落地：</b>扫描、7 天抑制、深链、BYOK、启动器面板与预检。</p>
+        <p class="line next"><b>下一步：</b>无。</p>
+      </article>
+
+      <article class="spec" data-status="done" data-track="setup" data-conflict="0">
+        <div class="spec-top"><span class="spec-id">SPEC-021</span><span class="pill done">已实现</span></div>
+        <h3>首启模型可见性</h3>
+        <div class="track">首启与 Provider · R-523</div>
+        <div class="progress"><div class="trackbar"><i style="width:100%"></i></div><span>已交付</span></div>
+        <p class="line"><b>已落地：</b>WorkBuddy 内置模型、DSH 全量 profile、合并导入。</p>
+        <p class="line next"><b>下一步：</b>无。</p>
+      </article>
+
+      <article class="spec" data-status="partial" data-track="docs" data-conflict="1">
+        <div class="spec-top"><span class="spec-id">SPEC-008</span><span class="pill partial">部分</span></div>
+        <h3>工作区整理（Superpowers 约定）</h3>
+        <div class="track">文档基建</div>
+        <div class="progress"><div class="trackbar"><i style="width:60%"></i></div><span>4 / 6</span></div>
+        <p class="line"><b>已落地：</b>docs/superpowers、稳定 ID、check-docs、CLAUDE.md、worktrees 忽略。</p>
+        <p class="line next"><b>下一步：</b>releases / assets 迁移；修 CLAUDE.md 与 workflow 的路径冲突。</p>
+        <span class="conflict-flag">C5 路径冲突</span>
+      </article>
+
+      <article class="spec" data-status="ref" data-track="docs" data-conflict="0">
+        <div class="spec-top"><span class="spec-id">SPEC-000</span><span class="pill ref">总纲</span></div>
+        <h3>定制客户端总设计</h3>
+        <div class="track">文档基建 · 需求登记</div>
+        <div class="progress"><div class="trackbar"><i style="width:100%"></i></div><span>§8 已同步</span></div>
+        <p class="line"><b>已落地：</b>R-001…R-523 的登记与交付约束。</p>
+        <p class="line next"><b>下一步：</b>后续需求变更时同步 §8，不再当独立待办。</p>
+      </article>
+
+      <article class="spec" data-status="ref" data-track="docs" data-conflict="0">
+        <div class="spec-top"><span class="spec-id">SPEC-007</span><span class="pill ref">参考</span></div>
+        <h3>OpenFilm 路线图</h3>
+        <div class="track">文档基建 · 非承诺材料</div>
+        <div class="progress"><div class="trackbar"><i style="width:100%"></i></div><span>参考</span></div>
+        <p class="line"><b>说明：</b>方向性文档，不锁实现，不作为交付清单。</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="conflicts" aria-labelledby="conflicts-title">
+    <div class="section-head">
+      <h2 id="conflicts-title">口径冲突与漂移</h2>
+      <span class="note">高 = 会导致返工 · 中 = 状态/路径不一致 · 低 = 命名与引用</span>
+    </div>
+    <div class="conflicts">
+      <article class="conflict" data-sev="high">
+        <div class="conflict-head"><span class="sev">高</span><span class="cid">C1</span><h3>色彩模板的事实源分裂：<code>look.json</code> vs <code>openfilm.look</code> 树</h3></div>
+        <div class="sides">
+          <div><span>SPEC-015</span><p><code>look.json</code> 是唯一事实源，确定性编译为 CTF；模板只收内容无关色层与可选残差 LUT。</p></div>
+          <div><span>SPEC-012</span><p><code>grade-template.json</code> 收敛为 <code>openfilm.look</code> 树 + LUT 叶子；树是唯一可编辑真值，LUT 只是交付叶子。</p></div>
+        </div>
+        <p class="verdict"><b>建议裁决</b>在 015 的 <code>look.json</code> 内嵌 <code>openfilm.look</code> 树：树仍为语义与编辑真值，CTF / LUT 是编译产物。先把这个决定写进 015 计划与 012，再写代码；否则两条链会各自长出文件格式。</p>
+      </article>
+
+      <article class="conflict" data-sev="high">
+        <div class="conflict-head"><span class="sev">高</span><span class="cid">C2</span><h3>素材卡两套形状：breakdown sheet vs <code>tag-card/1</code></h3></div>
+        <div class="sides">
+          <div><span>SPEC-010 §5.1</span><p>卡是 <code>layers.technical / structure / content</code> 的分层 sheet，每层有 status 与缺失层。</p></div>
+          <div><span>SPEC-018</span><p>卡是 <code>tag-card/1</code>：<code>layers.base / enrichments</code> + 六态 <code>facts</code> + <code>unknowns</code> + <code>affordances</code>。</p></div>
+        </div>
+        <p class="verdict"><b>建议裁决</b>宣布 <code>tag-card/1</code> 为现行卡，SPEC-010 §5.1 的 breakdown sheet 标为已被取代；把 sheet 里独有的 content 轴需求并入 018 的字段表。否则 010 的“未落地”会永远和 018 的“已落地”并存。</p>
+      </article>
+
+      <article class="conflict" data-sev="high">
+        <div class="conflict-head"><span class="sev">高</span><span class="cid">C3</span><h3>Studio 面三处归属：014 A/C/D、018 M5、019 M3</h3></div>
+        <div class="sides">
+          <div><span>SPEC-014 / 019</span><p>014 设计了 MediaPool 卡片面、证据抽屉、聊天引用；019 又设计了区间条、物化按钮、证据抽屉。</p></div>
+          <div><span>SPEC-018 / 产品定调</span><p>018 把 Studio UI 顺延到 M5；你已明确素材卡 / 拆解证据暂不透传用户，透传方式尚未设计。</p></div>
+        </div>
+        <p class="verdict"><b>建议裁决</b>不要在 014 与 019 里各写一套 UI 契约。先维持 HOLD，等透传设计立项时写一份统一的 Studio 面 spec，引用 <code>tag-card/1</code> 与 range 契约；在此之前两处只保留数据接口。</p>
+      </article>
+
+      <article class="conflict" data-sev="mid">
+        <div class="conflict-head"><span class="sev">中</span><span class="cid">C4</span><h3>SPEC-013 的 M4 状态落后于代码</h3></div>
+        <div class="sides">
+          <div><span>SPEC-013</span><p>M4 未勾选，包含 <code>breakdown-host.mjs</code>、CLI、<code>createAnalysisIndexer</code>、<code>.film/analysis/</code> 索引。</p></div>
+          <div><span>实际</span><p><code>breakdown-host.mjs</code> 与 CLI 已由 SPEC-014 的工具侧计划落地并合入 dev；indexer 与 <code>.film/analysis/</code> 仍无。</p></div>
+        </div>
+        <p class="verdict"><b>建议裁决</b>把 013 M4 拆成 M4a（host + CLI，已完成）与 M4b（analysis indexer，未做），并在计划里回填。不要整条标“已完成”或整条标“未做”。</p>
+      </article>
+
+      <article class="conflict" data-sev="mid">
+        <div class="conflict-head"><span class="sev">中</span><span class="cid">C5</span><h3>发布文档路径三方不一致</h3></div>
+        <div class="sides">
+          <div><span>SPEC-008 / CLAUDE.md</span><p>SPEC-008 要求 `docs/releases/` 迁到 `docs/ops/releases/`；CLAUDE.md §6 已写成 workflow 读 `docs/ops/releases/`。</p></div>
+          <div><span>Workflow / 仓库</span><p><code>custom-release.yml</code> 仍读 <code>docs/releases/</code>；该目录也仍在原位，`docs/assets/` 尚不存在。</p></div>
+        </div>
+        <p class="verdict"><b>建议裁决</b>先改 CLAUDE.md 回到 `docs/releases/`（当前事实），把迁移留到一次同时改 workflow 的提交；不要让导航文档先于构建输入“迁移”。</p>
+      </article>
+
+      <article class="conflict" data-sev="mid">
+        <div class="conflict-head"><span class="sev">中</span><span class="cid">C6</span><h3>SPEC-018 的 M3 范围与进展块互相覆盖</h3></div>
+        <div class="sides">
+          <div><span>进展块</span><p>“工具目录”已在 M1–M2 落地；8 个工具、时间成本与 effects 已存在。</p></div>
+          <div><span>里程碑表</span><p>M3 仍写“工具目录、成本区间、实际成本记录、缓存键”；货币成本仍是 <code>money: null</code>。</p></div>
+        </div>
+        <p class="verdict"><b>建议裁决</b>把 M3 收窄为“货币成本 + 实际成本回看 + 预算授权”，工具目录标为已完成；否则无法判断 M3 到底还剩多少。</p>
+      </article>
+
+      <article class="conflict" data-sev="low">
+        <div class="conflict-head"><span class="sev">低</span><span class="cid">C7</span><h3><code>look</code> 一词三种含义</h3></div>
+        <div class="sides">
+          <div><span>现有</span><p>顶层 <code>openfilm look</code> 是成片检查命令（<code>look-json.mjs</code>）；<code>openfilm color look</code> 是现有测量动词。</p></div>
+          <div><span>SPEC-015</span><p>新增<code>color look make/apply</code> 与模板文件 <code>look.json</code>，与顶层命令、现有动词同名。</p></div>
+        </div>
+        <p class="verdict"><b>建议裁决</b>CLI 保持在 <code>openfilm color look</code> 命名空间，但模板文件改名 <code>look-template.json</code>，避免与顶层 <code>look</code> 的 JSON 输出混淆。</p>
+      </article>
+
+      <article class="conflict" data-sev="low">
+        <div class="conflict-head"><span class="sev">低</span><span class="cid">C8</span><h3>SPEC-009 引用了已不存在的模块路径</h3></div>
+        <div class="sides">
+          <div><span>SPEC-009</span><p>引用 <code>providers/media/{catalog,registry,runtime,route}.mjs</code>。</p></div>
+          <div><span>实际</span><p>现为 <code>builtin / capabilities / execute / errors / health / adapters</code>；<code>registry</code>、<code>runtime</code>、<code>route</code> 已拆分或改名。</p></div>
+        </div>
+        <p class="verdict"><b>建议裁决</b>更新 009 的路径引用；这是文档漂移，不影响实现，但会让下一个读文档的人找不到入口。</p>
+      </article>
+
+      <article class="conflict" data-sev="low">
+        <div class="conflict-head"><span class="sev">低</span><span class="cid">C9</span><h3>SPEC-019 的发布口径已修正，发布仍未发生</h3></div>
+        <div class="sides">
+          <div><span>原文</span><p>“随机械层大版本（0.4.0 → 0.5.0）发布”，但包版本仍是 <code>0.4.0-custom.1</code>，也没有 0.5.0 的 release notes。</p></div>
+          <div><span>本轮回填</span><p>已改成“changeset minor，尚未发版”；changeset 存在，版本未 bump。</p></div>
+        </div>
+        <p class="verdict"><b>建议裁决</b>保留现状，发版时再跑 changeset 与 release notes；不要把“有 changeset”当成“已发布”。</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="next" aria-labelledby="next-title">
+    <div class="section-head">
+      <h2 id="next-title">三种走法</h2>
+      <span class="note">按依赖关系排序 · 不含日期承诺</span>
+    </div>
+    <div class="scenarios">
+      <article class="scenario featured">
+        <span class="tag">RECOMMENDED · 质量线</span>
+        <h3>先把“证据能不能信”做完</h3>
+        <ol>
+          <li><b>SPEC-016</b> 真实语料评测门与失败 veto</li>
+          <li><b>SPEC-017</b> M2 标定 + M5 联合置信 / CLI 门控</li>
+          <li><b>SPEC-018</b> M3 货币成本 + M4 真实 provider</li>
+          <li><b>SPEC-013</b> M3 音频模型档</li>
+        </ol>
+        <p class="out"><b>产出：</b>拆解证据可被信任，破坏性操作不会放行未验证结论。代价是没有新的用户可见功能。</p>
+      </article>
+
+      <article class="scenario">
+        <span class="tag">USER VALUE · 色彩线</span>
+        <h3>先做一键同款</h3>
+        <ol>
+          <li><b>C1 裁决</b>：<code>look.json</code> 内嵌 look 树，CTF / LUT 为产物</li>
+          <li><b>SPEC-015</b> 22 项任务：模板 / 编译 / CLI / ColorDesk</li>
+          <li><b>SPEC-012</b> 色彩证据树与覆盖率</li>
+          <li><b>SPEC-019 M3</b> 区间物化随 UI 决策</li>
+        </ol>
+        <p class="out"><b>产出：</b>可见的“参考片同款”能力。风险是模板格式一旦返工，012 与 019 都要跟着改。</p>
+      </article>
+
+      <article class="scenario">
+        <span class="tag">CLEANUP · 收口线</span>
+        <h3>先把账本和技术债收干净</h3>
+        <ol>
+          <li><b>C5</b>：修 CLAUDE.md 发布路径，再决定是否迁移</li>
+          <li><b>SPEC-002 P1</b> + 删除遗留 <code>HarnessProviders.tsx</code></li>
+          <li><b>SPEC-003 / 004</b> P1 预算与 UI 模型元数据</li>
+          <li><b>SPEC-014</b> 透传决策文档（只定边界，不做 UI）</li>
+        </ol>
+        <p class="out"><b>产出：</b>后续任何一条线都少踩路径与状态坑。适合作为并行的小步，不适合单独占一个周期。</p>
+      </article>
+    </div>
+  </section>
+
+  <footer>
+    <p>数据来源：<code>docs/superpowers/README.zh-CN.md</code>、<code>docs/superpowers/specs/*.zh-CN.md</code>、<code>docs/superpowers/plans/*.zh-CN.md</code>，以及 <code>dev</code> 工作树的代码核实。进度条是里程碑粗估，不是工时承诺。</p>
+    <p>本轮文档回填尚未提交；HTML 源文件位于 <code>docs/superpowers/plans/2026-12-04-design-roadmap.zh-CN.html</code>。</p>
+  </footer>
+</main>
+
+<script>
+  (() => {
+    const list = document.getElementById('spec-list');
+    const cards = [...list.querySelectorAll('.spec')];
+    const chips = [...document.querySelectorAll('[data-filter]')];
+    const track = document.getElementById('track');
+    const search = document.getElementById('search');
+    const count = document.getElementById('count');
+    let filter = 'all';
+
+    const matches = (card) => {
+      if (filter === 'conflict') {
+        if (!card.hasAttribute('data-conflict')) return false;
+      } else if (filter !== 'all' && card.dataset.status !== filter) {
+        return false;
+      }
+      if (track.value !== 'all' && card.dataset.track !== track.value) return false;
+      const q = search.value.trim().toLowerCase();
+      if (q && !card.textContent.toLowerCase().includes(q)) return false;
+      return true;
+    };
+
+    const apply = () => {
+      let shown = 0;
+      for (const card of cards) {
+        const ok = matches(card);
+        card.hidden = !ok;
+        if (ok) shown += 1;
+      }
+      count.textContent = shown + ' / ' + cards.length;
+    };
+
+    for (const chip of chips) {
+      chip.addEventListener('click', () => {
+        filter = chip.dataset.filter;
+        for (const c of chips) c.setAttribute('aria-pressed', String(c === chip));
+        apply();
+      });
+    }
+    track.addEventListener('change', apply);
+    search.addEventListener('input', apply);
+    apply();
+  })();
+</script>

@@ -2,11 +2,14 @@
 id: SPEC-012
 type: spec
 status: 草案
+implementation: 未实现
 date: 2026-11-24
 related: [SPEC-010, SPEC-011, R-511, RES-002, RES-004, RES-007, RES-008]
 ---
 
 # 色彩证据模型与原子能力：粗打标 + LLM 按需拆解
+
+> **实现进展（2026-12-04 回填）**：未实现。色彩卡、锚/树、`annotate(tree)`、覆盖率（mean/p90/over5）、逐镜头拟合、两个任务视图与评测均无代码；仓库里没有 `color-tree`。现有 `caps/color/` 只是测量原子，不是本文的证据树。
 
 > 关联：[SPEC-010](2026-11-23-reference-breakdown-design.zh-CN.md) 的 P2 色彩拆解/复刻、[SPEC-011](2026-11-24-audio-evidence-model-design.zh-CN.md) 的音频证据模型（同构的姊妹设计）、[RES-007](../research/2026-11-24-color-as-readable-tree.zh-CN.md) 的 `openfilm.look` 树、[RES-008](../research/2026-11-24-color-tree-on-real-clips.zh-CN.md) 的两段真实片段实测、R-511。
 > 日期：2026-11-24

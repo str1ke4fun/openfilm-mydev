@@ -1,7 +1,7 @@
 ---
 id: PLAN-2026-11-27-rea-capability-transfer
 type: plan
-status: 待审
+status: 已实施
 date: 2026-11-27
 related: [RES-017, RES-018, SPEC-010, SPEC-013, SPEC-016, R-511, R-512, R-513]
 ---
@@ -11,6 +11,8 @@ related: [RES-017, RES-018, SPEC-010, SPEC-013, SPEC-016, R-511, R-512, R-513]
 设计依据：[SPEC-016](../specs/2026-11-27-rea-capability-transfer-design.zh-CN.md)（能力契约与算法）、[RES-018](../research/2026-11-26-rea-video-atomic-capabilities.zh-CN.md)（意图边界与迁移分级）、[SPEC-010](../specs/2026-11-23-reference-breakdown-design.zh-CN.md)（拆解单字段）、[SPEC-013](../specs/2026-11-24-portable-evidence-package-design.zh-CN.md)（证据包与 provider 契约）。
 
 > 分支：`feat/R-511-rea-capability-transfer`，基于本地 `dev`（`3b2d3a2`）。
+> **回填（2026-12-04）**：代码已随 R-511 合入 `dev`；只剩 §10 未决项的评审任务未关闭。
+>
 > 当前状态：**文档阶段**。本文件是可执行的实施方案，不代表代码已落地；代码按 §3 的任务顺序、先测试后实现。
 > 硬约束：不迁 11 类制作方式归因；不把模型权重打进包；不默认上传素材；不新增 `film.html` 协议；不重复实现色彩能力。
 

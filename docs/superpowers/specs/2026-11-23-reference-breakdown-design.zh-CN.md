@@ -10,9 +10,9 @@ related: [R-503, R-511, R-512, RES-001, RES-002, RES-003, RES-004, RES-005, RES-
 # 参考片拆解与同款复刻：视频粒度、色彩与音频
 
 > 状态：草案（下一轮意图；先做调研与粒度探针，不锁定实现）
-> **实现进展（2026-11-27 回填）**：部分实现；P1 视频能力在 R-511 上实现但未合并。
-> 已落地（`dev` 3b2d3a2）：证据 schema 与契约测试（`packages/breakdown/src/schema/index.mjs:15-27`）、`openfilm breakdown open|status|find|card|probe|index`（`packages/openfilm/src/breakdown-cli.mjs:22`）、色彩 10 个 cap（`caps/color/index.mjs`）、音频 L0/L1（`caps/audio/index.mjs`）。
-> 仅在 `feat/R-511-rea-capability-transfer`（d812ccc，相对 dev 32 个提交，未合并）：shots v2、rhythm、transitions、cadence、motion、kenburns、composition、overlays、embeddedAssets、beatGrid、sections，以及通用 `probe --cap`。
+> **实现进展（2026-12-04 回填）**：部分实现；P1 视频能力已随 R-511 合入 `dev`。
+> 已落地：证据 schema 与契约测试（`packages/breakdown/src/schema/index.mjs:15-27`）、`openfilm breakdown open|status|find|card|probe|index`（`packages/openfilm/src/breakdown-cli.mjs:22`）、色彩 10 个 cap（`caps/color/index.mjs`）、音频 L0/L1（`caps/audio/index.mjs`）。
+> 已合入 `dev`（R-511 / SPEC-016）：shots v2、rhythm、transitions、cadence、motion、kenburns、composition、overlays、embeddedAssets、beatGrid、sections，以及通用 `probe --cap`。
 > 未落地：§5.1 的 breakdown sheet（`layers.technical/structure/content/...`）没有文件或模块；内容轴（hook、scene/VLM、叙事、情绪）为空；`audio-map/0` 只有 schema，从未产出；参考 look 不能应用到新素材；§5.7 P4 的 Agent 消费告警与固定评测语料未做。
 > 关联：R-511、R-512、R-503、[RES-001](../research/2026-11-23-audio-breakdown-research.zh-CN.md)、[RES-002](../research/2026-11-23-color-breakdown-research.zh-CN.md)、[RES-003](../research/2026-11-23-audio-breakdown-measurement.zh-CN.md)、[SPEC-005](2026-11-20-clip-perception-design.zh-CN.md)、[SPEC-007](2026-11-20-roadmap.zh-CN.md)
 > 日期：2026-11-23

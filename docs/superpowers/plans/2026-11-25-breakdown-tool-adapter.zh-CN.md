@@ -1,7 +1,7 @@
 ---
 id: PLAN-2026-11-25-breakdown-tool-adapter
 type: plan
-status: 待审
+status: 已完成
 date: 2026-11-25
 related: [SPEC-014, SPEC-013, RES-010, R-515]
 ---
@@ -10,6 +10,8 @@ related: [SPEC-014, SPEC-013, RES-010, R-515]
 
 设计依据：[SPEC-014](../specs/2026-11-25-material-cards-ui-and-agent-loop-design.zh-CN.md) §4、§6、§7、§8，以及 [SPEC-013](../specs/2026-11-24-portable-evidence-package-design.zh-CN.md) §9.1/§9.4。
 
+> **回填（2026-12-04）**：工具侧已实现并合入 `dev`；原任务复选框未逐项维护，以 SPEC-014 的「实现进展」所列模块为准。
+>
 > 本文件只做**工具侧**：把 `packages/breakdown` 的卡与证据接进 `openfilm` CLI，让 Agent 能读、能筛、能按需建卡。**不做** Studio UI、`/files/cards`、素材库面板、聊天素材引用（SPEC-014 的 A 期与 D 期）。
 
 ## 0. 一句话

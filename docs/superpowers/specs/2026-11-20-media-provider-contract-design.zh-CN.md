@@ -2,12 +2,15 @@
 id: SPEC-004
 type: spec
 status: 待审
+implementation: 已实现（P0；P1/P2 未做）
 date: 2026-11-20
 related: [R-509, R-503, R-504, R-505, R-507, R-508]
 ---
 
 # 媒体 Provider / 模型实现契约
 
+> **实现进展（2026-12-04 回填）**：P0 契约已实现。`defined.mjs` 的扁平 provider 校验、`media/capabilities.mjs` 的能力匹配与诊断、`media/execute.mjs` 的候选链/回退/幂等键、`media/errors.mjs` 的统一错误词表与 `media/catalog.mjs` 的 catalog 合并均在 `packages/openfilm/studio/server/providers/media/`。未做：P1 的 diarization 与预算、P2 的用户 catalog / 命名路线 / 企业签名。
+>
 > 状态：设计草案 v0.2（按 LLM 侧同构重写）  
 > 关联：R-509、R-503、R-504、R-505、R-507、R-508、ADR-015、ADR-016、ADR-017、ADR-018  
 > 日期：2026-11-20  

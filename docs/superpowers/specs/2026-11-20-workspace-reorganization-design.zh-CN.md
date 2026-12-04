@@ -2,12 +2,15 @@
 id: SPEC-008
 type: spec
 status: 草案
+implementation: 部分实现
 date: 2026-11-20
 related: []
 ---
 
 # OpenFilm 工作区整理（Superpowers 约定）设计
 
+> **实现进展（2026-12-04 回填）**：部分实现。`docs/superpowers/`（specs / research / plans / templates）、稳定 ID 与总索引、`scripts/check-docs.mjs`、根 `CLAUDE.md` / `AGENTS.md`、`.gitignore` 的 `.worktrees/` 均已落地。未做：`docs/releases/` → `docs/ops/releases/`、图片 → `docs/assets/` 的迁移，以及根目录遗留调研文档（`docs/openfilm-*.md`）的归档；当前 `CLAUDE.md` §6 写的是 `docs/ops/releases/`，但 `.github/workflows/custom-release.yml` 仍读 `docs/releases/`，两者不一致。
+>
 > 状态：草案，待确认  
 > 范围：仓库文档结构、文档索引与交叉引用、根目录与 .gitignore、开发约定文件  
 > 不做：不改产品代码行为；不重写文档结论；不删除任何代码或缓存数据；不移动 `setup/`、`patches/`、`skills/`、`apps/`、`packages/`

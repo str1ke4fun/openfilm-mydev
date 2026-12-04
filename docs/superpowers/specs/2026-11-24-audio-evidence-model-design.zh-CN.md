@@ -2,11 +2,14 @@
 id: SPEC-011
 type: spec
 status: 草案
+implementation: 部分实现（schema 与 L0/L1）
 date: 2026-11-24
 related: [SPEC-010, RES-006, R-512]
 ---
 
 # 音频证据模型与原子能力：面向 LLM 的机械层拆解
+
+> **实现进展（2026-12-04 回填）**：部分实现。`packages/breakdown/src/schema/audio.mjs` 有音频证据 schema，`caps/audio/` 有 L0/L1 原子能力（响度、静音、立体声、HPSS、onset、tempo、music_activity、VAD、overlap、energy_curve）。未做：Audio Map 生产者（`audio-map/0` 只有 schema，从未产出）、M/L/R + intent 三层落地、音乐结构与事件、按原子评测。
 
 > 关联：[SPEC-010](2026-11-23-reference-breakdown-design.zh-CN.md) 的 Audio Map、[RES-006](../research/2026-11-24-audio-as-readable-tree.zh-CN.md) 的树表示与可逆边界、R-512。
 > 日期：2026-11-24
