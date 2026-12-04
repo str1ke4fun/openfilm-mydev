@@ -279,6 +279,39 @@ test('importing with no provider anywhere reports provider-missing', async () =>
   assert.equal(applied, null);
 });
 
+test('the first DSH launch imports every profile when no overlay exists yet', async () => {
+  const parts = fixture();
+  const overlay = join(parts.dataDir, 'harness', 'dsh-acp.patch.yml');
+  let applied = 0;
+  const platform = platformFor(parts, {
+    applyDsh: async () => {
+      applied += 1;
+      mkdirSync(join(parts.dataDir, 'harness'), { recursive: true });
+      writeFileSync(overlay, '# overlay\n');
+      return { ok: true };
+    },
+  });
+  const first = await platform.ensureDshOverlay();
+  assert.equal(first.ok, true, first.error);
+  assert.equal(applied, 1);
+  const second = await platform.ensureDshOverlay();
+  assert.equal(second.ok, true);
+  assert.equal(second.skipped, true);
+  assert.equal(applied, 1, 'an overlay written earlier is left alone');
+});
+
+test('an overlay the wizard wrote is not replaced on launch', async () => {
+  const parts = fixture();
+  mkdirSync(join(parts.dataDir, 'harness'), { recursive: true });
+  writeFileSync(join(parts.dataDir, 'harness', 'dsh-acp.patch.yml'), '# chosen by the person\n');
+  let applied = 0;
+  const platform = platformFor(parts, { applyDsh: async () => { applied += 1; return { ok: true }; } });
+  const ensured = await platform.ensureDshOverlay();
+  assert.equal(ensured.ok, true);
+  assert.equal(ensured.skipped, true);
+  assert.equal(applied, 0);
+});
+
 test('the DSH apply payload keeps model capabilities and sends no page-only fields', () => {
   const payload = dshApplyPayload({
     id: 'web',

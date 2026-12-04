@@ -946,7 +946,12 @@ async function start() {
   localAgents = registerLocalAgentIpc(ipcMain, {
     trusted: fromPage,
     log,
-    launchHarness: (id) => harness.launch(id),
+    launchHarness: async (id) => {
+      /* the first DSH session imports the profiles DSH already has, so its model menu lists them without a visit to
+         the models page; an overlay that exists is the person's own choice and `ensureDshOverlay` leaves it alone */
+      if (id === 'deepseek') { try { await modelPlatform.ensureDshOverlay(); } catch { /* launch as it was */ } }
+      return harness.launch(id);
+    },
     /* Studio refuses to delete a project an agent is working in */
     onWorking: tellWorking,
     /* a tab says when its agent waits for the person's answer */

@@ -548,6 +548,17 @@ export function createModelPlatform({
     return { ok: true, count: merged.length, added: merged.length - (acp?.providers?.length ?? 0), list: list() };
   }
 
+  /**
+   * Make the models DSH already has reachable from chat without a visit to the models page: when OpenFilm has not
+   * written an ACP overlay yet, copy every profile into one before the first DSH session starts. An overlay that
+   * already exists is a choice the person made (the wizard, the models page) and is left alone; the import button is
+   * the way to add to it. A failed import writes nothing, so the next launch tries again.
+   */
+  async function ensureDshOverlay() {
+    if (existsSync(overlay)) return { ok: true, skipped: true };
+    return importDshProviders();
+  }
+
   /** Use one provider (and one of its models) of a DSH profile: apply that provider to the ACP overlay. */
   async function switchDshProvider(profileId, providerId, modelId) {
     if (!applyDsh) return { ok: false, code: 'unsupported', error: 'This build cannot apply a DSH profile.' };
@@ -692,6 +703,7 @@ export function createModelPlatform({
     /** Every DSH profile, public-shaped: used by the first-run scan (never a key or its suffix). */
     dshProfiles: () => dshProfiles().map(publicDshProfile),
     importDshProviders,
+    ensureDshOverlay,
     switchProfile,
     switchDshProvider,
     saveProfile,

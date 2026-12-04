@@ -38,7 +38,7 @@ OpenFilm 聊天以 `--profile acp --patch <overlay>` 启动 DSH，因此聊天�
 
 - 不写 WorkBuddy 的 `models.json`，也不改 DSH 自己的 profile 文件。
 - 不复制 WorkBuddy 的 key 到扫描报告、IPC 返回值、日志或页面；页面只看到条目 id、名称、模型、地址和「有 key」。
-- 不做 profile 之间的自动同步；导入是显式的一次操作，之后 DSH 侧新增模型需要再点一次。
+- 不做 profile 之间的自动同步；首次使用 DSH 时若 OpenFilm 还没写过 overlay，会自动合成一次，之后 DSH 侧新增模型需要再点一次「导入全部 DSH 模型」。
 
 ## 3. 设计
 
@@ -96,6 +96,8 @@ config.profiles: [
 - 成功后把 `active.deepseek` 记为 `acp`（聊天读的就是 overlay），返回 `{ ok, count, added, list }`。
 - 没有任何 provider 时返回 `provider-missing`。
 
+**首次自动导入。** `ensureDshOverlay()`：`dataDir/harness/dsh-acp.patch.yml` 不存在时调用 `importDshProviders()`；已存在（向导或模型管理页写过）则返回 `{ ok, skipped: true }`，不覆盖。`main.mjs` 的 `launchHarness` 在 DSH 启动前 `await` 它，因此聊天第一次探测/开会话时模型菜单就包含全部 profile 的模型，不需要先打开模型管理页。导入失败不写文件，下一次启动重试。
+
 **IPC 与 UI。** 新通道 `desktop:models:import-dsh`；`desktop-bridge` 增加 `models.importDsh()`。模型管理页 DSH 标签下显示「OpenFilm 聊天当前 N 个 / DSH 共 M 个 provider」和「导入全部 DSH 模型」按钮；点击后刷新列表。首启向导的 DSH 行显示一行计数（profile 数 / provider 数 / 聊天可用数），让用户知道还有模型没进 OpenFilm。
 
 ### 3.3 首启向导：直接使用 DSH 已配好的模型
@@ -121,13 +123,14 @@ config.profiles: [
 4. 向导的 key 输入框行为不变：只在组件状态中，发送后清空。
 5. 不修改 `~/.workbuddy/models.json`、`~/.dsh/profiles/*`。
 6. `dsh-existing` 的请求只带 profile/provider/model id，`key` 为空；这条路径不新增任何密钥字段的传输。
+7. 首次自动导入只复制 provider 定义与 `apiKeyEnv` 名字，不读也不写任何 key 值。
 
 ## 5. 验收
 
 - `bundled-agents.test.mjs`：数组形状上报 1 个条目且不含 `sk-`；对象形状仍报数量；未知形状只报存在性。
 - `harness-discovery.test.mjs`：WorkBuddy 有条目时目的地含 `workbuddy-builtin`，`config.models.entries` 不含 key；DSH 深度扫描带 `config.profiles` 且无 `last4`。
 - `provider-apply.test.mjs`：`workbuddy-builtin` 不需要请求 key，调用 `workbuddyModels.read` 与 `roster.saveOwnModel`，结果不含 key；条目不存在时 `model-gone`。`dsh-existing` 只调用 `modelPlatform.switchDshProvider(profileId, providerId, model)`，缺少 profile/provider/model 时报 `invalid-provider`，非 DSH harness 报 `unsupported`。
-- `model-platform.test.mjs`：`importDshProviders` 合并两套 provider、去重、保留 `apiKeyEnv`、默认模型不变。
+- `model-platform.test.mjs`：`importDshProviders` 合并两套 provider、去重、保留 `apiKeyEnv`、默认模型不变；`ensureDshOverlay` 在没有 overlay 时导入一次，已有 overlay 时跳过。
 - `setup-flow.test.mjs`：WorkBuddy 有条目时默认目的地是 `workbuddy-builtin`。
 - 向导：`dshChoices` 只保留有模型的 profile，`firstDshPick` 取当前 profile 的默认模型；`source` 步骤仅在 DSH 有可选模型时出现。
 - `pnpm typecheck` 与 `pnpm check:docs` 通过。
@@ -140,9 +143,9 @@ config.profiles: [
 | `apps/desktop/src/harness-discovery.mjs` | WorkBuddy 目的地/条目、注入 `dshProfiles`、`config.profiles` |
 | `apps/desktop/src/provider-apply.mjs` | `workbuddy-builtin` 路由与 key 条件校验、`dsh-existing` 应用 DSH profile |
 | `apps/desktop/src/setup-flow.mjs` | WorkBuddy 默认目的地 |
-| `apps/desktop/src/model-platform.mjs` | 公开 `dshProfiles`、`importDshProviders`、`switchDshProvider` |
+| `apps/desktop/src/model-platform.mjs` | 公开 `dshProfiles`、`importDshProviders`、`ensureDshOverlay`、`switchDshProvider` |
 | `apps/desktop/src/model-platform-ipc.mjs` | `desktop:models:import-dsh` |
-| `apps/desktop/src/main.mjs` | 注入 `workbuddyModels` 与 `dshProfiles` |
+| `apps/desktop/src/main.mjs` | 注入 `workbuddyModels` 与 `dshProfiles`；DSH 启动前自动导入
 | `apps/desktop/chat/src/lib/setup-wizard.ts` | 报告类型、`requireKey`、`dshChoices`/`firstDshPick` |
 | `apps/desktop/chat/src/components/setup/*` | 目的地、凭证页、DSH 计数、`source` 步骤（使用已配模型 / 新配模型） |
 | `apps/desktop/chat/src/components/ModelPlatform.tsx` | 导入全部 DSH 模型 |
@@ -155,3 +158,4 @@ config.profiles: [
 - WorkBuddy 的 `models.json` 不声明 API 协议；默认 `anthropic-messages`，向导允许改选，选错时 provider 会拒绝请求。
 - 合并按 provider id 去重；同名不同配置时以 acp profile 为准，这是有意的确定性规则。
 - `dsh-existing` 把所选 profile 的**全部** provider 应用到 ACP overlay（与 DSH 切 profile 的语义一致），因此聊天菜单会列出该 profile 的所有模型，而不只是选中的那一个；选中的模型成为默认模型。
+- 首次自动导入只在还没有 overlay 时发生；之后 DSH 侧新增的 profile/provider 不会自动进入 overlay，需要在模型管理页再点一次「导入全部 DSH 模型」。
