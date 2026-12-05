@@ -207,9 +207,9 @@ test('probe runs one capability and stores it, and absent models stay unsupporte
   assert.deepEqual(vad.records[0].warnings, ['vad-model-missing']);
   assert.equal((await host.recordsOf(asset.sha256)).length, 0, 'nothing unsupported is stored');
 
-  const ocr = await host.probe('ocr', { source, level: 'L' });
-  assert.deepEqual(ocr.records.map((record) => record.confidence), ['unsupported']);
-  assert.deepEqual(ocr.records[0].warnings, ['no-ocr-provider']);
+  await assert.rejects(host.probe('composition', { source }), (error) => error.code === 'vetoed-capability' && /composition/.test(error.message) && /RES-019/.test(error.message));
+  await assert.rejects(host.probe('ocr', { source, level: 'L' }), (error) => error.code === 'vetoed-capability');
+  assert.equal((await host.recordsOf(asset.sha256)).length, 0, 'a vetoed capability runs no algorithm and stores nothing');
 
   const beats = await host.probe('beatGrid', { source });
   assert.equal(beats.records[0].cap, 'beatGrid');

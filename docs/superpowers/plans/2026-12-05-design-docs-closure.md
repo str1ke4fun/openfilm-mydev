@@ -84,6 +84,8 @@ pnpm --filter openfilm build:ui             # 只在本 SPEC 改到 UI 时
 
 ## L3 · SPEC-016 真实语料评测门
 
+> 状态：已完成（2026-12-05）。RES-019 的 14 段判定冻结为真值表；`expose` 6 / `candidate` 2 / `veto` 5，宿主与 CLI 在运行前拒绝 veto。逐项计划见 [2026-12-05-eval-gate.zh-CN.md](2026-12-05-eval-gate.zh-CN.md)，记录见闭环报告 §L3。
+
 1. 评测门 G10：固定语料、固定真值、固定阈值；失败能力写入 `vetoed` 清单。
 2. CLI/调度器读取 `vetoed`，失败能力不暴露给 LLM 请求。
 3. 成本档位与 bench 真值表；`probe --cap` 保持向后兼容。
@@ -148,4 +150,5 @@ pnpm --filter openfilm build:ui             # 只在本 SPEC 改到 UI 时
 | --- | --- | --- |
 | L1 SPEC-015 | 已完成（2026-12-05） | [closure report](2026-12-05-design-docs-closure-report.md) |
 | L2 SPEC-012 | 已完成（2026-12-05） | [closure report §L2](2026-12-05-design-docs-closure-report.md) |
-| L3–L10 | 待开始 | — |
+| L3 SPEC-016 | 已完成（2026-12-05） | [closure report §L3](2026-12-05-design-docs-closure-report.md) |
+| L4–L10 | 待开始 | — |

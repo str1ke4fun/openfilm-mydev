@@ -409,6 +409,9 @@ export async function createBreakdownHost({
      */
     async probe(id, { source, range, level = 'M', wallMs = 120_000 } = {}) {
       engine.registry.get(id); // an unknown id fails here, before any work
+      /* The G10 gate (SPEC-016 §10.3): a capability that failed its fixed real-corpus bar does not run at all. */
+      const refusal = lib.refusalFor(id);
+      if (refusal) throw new HostError('vetoed-capability', refusal);
       /** @type {import('../../breakdown/src/schema/evidence.mjs').EvidenceRecord['target'] | undefined} */
       let target;
       if (range) {

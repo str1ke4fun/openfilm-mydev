@@ -124,7 +124,7 @@ export const compositionCapability = {
   version: 1,
   inputs: ['frame'],
   outputs: ['composition'],
-  cost: /** @type {const} */ ('S'),
+  cost: /** @type {const} */ ('M'),
   confidenceCap: /** @type {const} */ ('hypothesis'),
   failureModes: ['no-frame-provider', 'missing-shots', 'no-face-provider', 'no-faces', 'no-frames'],
   deps: ['shots'],

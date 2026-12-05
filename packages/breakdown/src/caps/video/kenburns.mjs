@@ -126,7 +126,7 @@ export const kenburnsCapability = {
   version: 1,
   inputs: ['frame'],
   outputs: ['kenburns'],
-  cost: /** @type {const} */ ('S'),
+  cost: /** @type {const} */ ('M'),
   confidenceCap: /** @type {const} */ ('model'),
   failureModes: ['missing-motion', 'not-rigid', 'insufficient-motion'],
   deps: ['motion'],

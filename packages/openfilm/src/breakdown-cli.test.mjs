@@ -601,6 +601,26 @@ test('probe --cap runs any registered capability and keeps md and l', async (t) 
   assert.equal(JSON.parse(failed.lines.join('\n')).error.code, 'analysis-failed');
 });
 
+test('probe refuses a capability the G10 gate vetoed, before the host runs it', async (t) => {
+  const root = await project(t, { files: ['assets/a.mp4'] });
+  const host = cardHostOf([{ ...oneVideo[0], abs: join(root, 'assets/a.mp4') }], {
+    probe: () => ({ id: 'composition', caps: ['composition'], costMs: 1, records: [] }),
+  });
+
+  const result = await breakdownCommand(['probe', 'assets/a.mp4', '--cap', 'composition', '--json'], { cwd: root, makeHost: host.makeHost });
+  assert.equal(result.code, 1);
+  const value = JSON.parse(result.lines.join('\n'));
+  assert.equal(value.ok, false);
+  assert.equal(value.error.code, 'vetoed-capability');
+  assert.match(value.error.message, /composition/);
+  assert.match(value.error.message, /RES-019/);
+  assert.equal(host.probeCalls.length, 0, 'the refusal happens before the host is asked to run it');
+
+  const human = await breakdownCommand(['probe', 'assets/a.mp4', '--cap', 'sections'], { cwd: root, makeHost: host.makeHost });
+  assert.equal(human.code, 1);
+  assert.match((human.stderr ?? []).join('\n'), /sections is vetoed/);
+});
+
 test('a missing VAD model is an answer, not an error', async (t) => {
   const root = await project(t, { files: ['assets/a.mp4'] });
   const host = cardHostOf([{ ...oneVideo[0], abs: join(root, 'assets/a.mp4') }], {

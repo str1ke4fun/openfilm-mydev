@@ -1,9 +1,9 @@
-# 设计文档闭环报告（L1–L2）
+# 设计文档闭环报告（L1–L3）
 
 > 分支：`feat/design-docs-closure`（worktree `.worktrees/feat/design-docs-closure`），基线 `dev` `6c80deb`。
-> 日期：2026-12-05。计划：[总闭环计划](2026-12-05-design-docs-closure.md)、[SPEC-015 计划](2026-11-23-color-replication.zh-CN.md)（22/22 勾选）、[SPEC-012 计划](2026-12-05-color-evidence-model.zh-CN.md)（15/15 勾选）。
-> 覆盖：L1 SPEC-015（本文 §1–§5）、L2 SPEC-012（本文 §L2）。
-> 口径：只有本报告列出的命令实际跑过、输出如下，才把 SPEC-015 / SPEC-012 的 `implementation` 写成「已实现」。
+> 日期：2026-12-05。计划：[总闭环计划](2026-12-05-design-docs-closure.md)、[SPEC-015 计划](2026-11-23-color-replication.zh-CN.md)（22/22 勾选）、[SPEC-012 计划](2026-12-05-color-evidence-model.zh-CN.md)（15/15 勾选）、[G10 计划](2026-12-05-eval-gate.zh-CN.md)（10/10 勾选）。
+> 覆盖：L1 SPEC-015（本文 §1–§5）、L2 SPEC-012（本文 §L2）、L3 SPEC-016（本文 §L3）。
+> 口径：只有本报告列出的命令实际跑过、输出如下，才把 SPEC-015 / SPEC-012 / SPEC-016 的 `implementation` 写成「已实现」。
 
 ## 1. 落地项
 
@@ -123,4 +123,57 @@ pnpm check:docs                       # docs check ok: 44 documents, 380 interna
 - `178e15c` Color: a color card and its zone measurements (SPEC-012 M1)
 - `5cf4557` Color: a look tree carries its evidence (SPEC-012 M2)
 - `58475b3` Color: the breakdown and apply task views (SPEC-012 M3)
-- 本条提交：Color: the color evidence bench, and SPEC-012 closed
+- `0119d38` Color: the color evidence bench, and SPEC-012 closed
+
+---
+
+## L3 · SPEC-016 真实语料评测门（2026-12-05）
+
+### 1. 落地项
+
+| 里程碑 | 落地 | 位置 |
+| --- | --- | --- |
+| G10 真值表 | RES-019（project_wingman，14 段）的逐能力判定冻结为 `eval/truth-table.mjs`：13 行，每行 `cost`、`disposition`、可量化门槛的 `criteria`（有数值的带 `measured`，仅有抽样判定的为 `null`）、观测摘要与理由 | `packages/breakdown/src/eval/truth-table.mjs` |
+| 评测门 | `gateCaps()` 把表分为 `exposed` 6 / `candidates` 2 / `vetoed` 5；`refusalFor(cap)` 给出含语料来源与理由的拒绝文本，表外能力（colour、audio atoms）一律放行 | `packages/breakdown/src/eval-gate.mjs`、`src/index.mjs` |
+| 宿主 veto | `probe()` 在注册表查询后、运行算法前查门；veto 抛 `HostError('vetoed-capability', …)`，不产生记录、不落 Store | `packages/openfilm/src/breakdown-host.mjs` |
+| CLI veto | `probe --cap` 在调用宿主前用同一门拒绝，JSON `error.code = vetoed-capability`；`--shots/--vad/--music` 语义不变 | `packages/openfilm/src/breakdown-cli.mjs` |
+| 成本档 | `composition`、`kenburns` 的 cost 从 S 改为 SPEC-016 §8 规定的 M | `src/caps/video/composition.mjs`、`kenburns.mjs` |
+| 基准 | `bench/gate.mjs` 读真值表，写 corpus、每行 disposition、vetoed 清单与 counts；无媒体读取，输出确定 | `packages/breakdown/bench/gate.mjs`、`bench/results/2026-12-05-gate.json` |
+| 测试 | 门/表/基纯函数与一致性 5 例；宿主与 CLI 的 veto 路径替换原 `ocr` unsupported 断言 | `test/eval-gate.test.mjs`、`breakdown-host.test.mjs`、`breakdown-cli.test.mjs` |
+
+### 2. 验证输出
+
+```text
+node --test packages/breakdown/test/*.test.mjs
+  tests 199  pass 199  fail 0
+node packages/breakdown/bench/gate.mjs
+  gate RES-019: exposed 6 candidate 2 vetoed 5 -> composition, embeddedAssets, ocr, packaging, sections
+node packages/openfilm/scripts/sync-breakdown.mjs
+  breakdown vendor synced: 0 written, 0 removed
+node --test packages/openfilm/src/breakdown-host.test.mjs packages/openfilm/src/breakdown-cli.test.mjs
+  tests 46  pass 46  fail 0
+pnpm --filter breakdown typecheck     # 通过（无输出）
+pnpm --filter openfilm typecheck      # 通过（无输出）
+pnpm check:docs                       # docs check ok: 44 documents, 387 internal links, 0 errors
+```
+
+门的分级（`packages/breakdown/bench/results/2026-12-05-gate.json`；数字以 JSON 为准）：
+
+- `expose`（6）：shots、rhythm、cadence、motion、kenburns、beatGrid。
+- `candidate`（2）：transitions（位置可用，类型/时长不可信）、overlays（1 个确证水印、3 个误报）；显式探针仍可用，卡片与 LLM 工具不进入。
+- `veto`（5）：composition（letterbox 2 个误报，且无人脸 provider）、embeddedAssets、ocr、packaging、sections（边界仅 237/318 s 命中）。
+
+### 3. 未做项
+
+- 双标注真实语料的数值 F1：RES-019 只给出抽样判定；表内 `criteria` 保留阈值，`measured` 为 `null` 时不下结论，也不伪造指标。
+- `bench/wingman.mjs` 仍硬编码 `project_wingman` 真值，未改为读同一张表。
+- `candidate` 的消费门：本轮只解除显式探针限制；卡片/LLM 工具读取 `gateCaps().candidates` 的过滤尚未接线（SPEC-017 L4 的 `gate()` 一并做）。
+
+### 4. 已知缺口
+
+- 门是固定表的纯函数：重标定需要新增 RES 并升 `version`，代码不自行学习阈值。
+- 拒绝文案是英文（代码注释与错误信息按仓库约定用英文），CLI 人类可读输出因此也是英文。
+
+### 5. 提交
+
+- 本条提交：Eval: the G10 truth table, a veto at host and CLI, and SPEC-016 closed

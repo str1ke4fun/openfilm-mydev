@@ -703,6 +703,9 @@ async function probeCommand(ctx, words) {
   if (chosen.length > 1 || (o.cap != null && chosen.length)) return usage(ctx, 'probe', 'one probe at a time');
   if (!chosen.length && o.cap == null) return usage(ctx, 'probe', 'which probe? give --shots, --vad, --music or --cap <id>');
   const probe = o.cap == null ? chosen[0] : String(o.cap);
+  /* The G10 refusal is the same at the CLI and the host, so a scripted probe and a library call agree. */
+  const refusal = (await loadBreakdown()).refusalFor(probe);
+  if (refusal) return failed(ctx, 'probe', new HostError('vetoed-capability', refusal));
   /** @type {{ lo: number, hi: number } | null} */
   let asked = null;
   if (o.range != null) {

@@ -288,6 +288,8 @@ export { ColorCardSchema, parseColorCard } from './schema/color-card.mjs';
 export { colorCardOf } from './caps/color/card.mjs';
 export { colorTreeOf } from './caps/color/tree.mjs';
 export { verdictOf, planBreakdown, planApply, paletteDistance } from './color-tasks.mjs';
+export { gateCaps, refusalFor } from './eval-gate.mjs';
+export { GATE_TABLE } from './eval/truth-table.mjs';
 export { parseTagCard, TagCardSchema, FactSchema } from './schema/tag-card.mjs';
 export { projectTagCard } from './tag-card.mjs';
 export { WARNING_CODES, CONSUMER_ACTIONS, gate, stateOf, assertWarning, isWarning } from './validity.mjs';
