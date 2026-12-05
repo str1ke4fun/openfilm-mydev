@@ -12,6 +12,10 @@ import { overlapCapability } from './overlap.mjs';
 import { energyCurveCapability } from './energy-curve.mjs';
 import { beatGridCapability } from './beat-grid.mjs';
 import { sectionsCapability } from './sections.mjs';
+import { chordsCapability } from './chords.mjs';
+import { melodyCapability } from './melody.mjs';
+import { stemsCapability } from './stems.mjs';
+import { eventsCapability } from './events.mjs';
 import { rangeLoudnessCapability } from './range-loudness.mjs';
 import { rangeSpeechCapability } from './range-speech.mjs';
 
@@ -30,6 +34,10 @@ export const audioCapabilities = [
   energyCurveCapability,
   beatGridCapability,
   sectionsCapability,
+  chordsCapability,
+  melodyCapability,
+  stemsCapability,
+  eventsCapability,
   rangeLoudnessCapability,
   rangeSpeechCapability,
 ];

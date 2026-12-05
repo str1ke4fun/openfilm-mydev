@@ -9,6 +9,7 @@ import { isAbsolute, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { openCards } from './cards-store.mjs';
 import { inferRole, inspectFile } from './inspect.mjs';
+import { createAnalysisIndexer } from './analysis-index.mjs';
 import { FOUND, MADE, readMade } from '../studio/server/media-made.mjs';
 import { listFiles, readable } from '../studio/server/files.mjs';
 
@@ -219,6 +220,7 @@ async function removeLock(file) {
  *   lookup(key: string, options?: { sha256?: string }): Promise<MediaFile>,
  *   sourceOf(file: string | MediaFile, options?: { sha256?: string }): Promise<any>,
  *   recordsOf(sha256: string): Promise<any[]>,
+ *   indexAnalysis(): Promise<Record<string, any>>,
  *   tagCardOf(source: any): Promise<any>,
  *   buildEnrichPlan(parts: { tagCard: any, field: string, toolId: string, source: any }): Promise<any>,
  *   planStatus(plan: any, parts: { tagCard: any, sourceSha: string, now?: Date }): { ok: boolean, reason: string },
@@ -379,6 +381,20 @@ export async function createBreakdownHost({
     async recordsOf(sha256) {
       const sets = await store.list({ source: String(sha256).toLowerCase() });
       return sets.flatMap((set) => set.records);
+    },
+
+    /**
+     * Rebuild `.film/analysis/index.json` from the evidence on disk. The index is
+     * derived data: building it never measures anything, and the lock keeps a
+     * reader from seeing a half-written file.
+     */
+    async indexAnalysis() {
+      const indexer = createAnalysisIndexer({ project: root });
+      return withAnalysisLock(root, async () => {
+        const index = await indexer.build();
+        await indexer.write(index);
+        return index;
+      });
     },
 
     /**

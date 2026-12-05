@@ -277,3 +277,46 @@ pnpm check:docs                     # docs check ok: 44 documents, 399 internal 
 ### 5. 提交
 
 - 本条提交：Enrich: priced plans, a money budget, and visible conflicts (SPEC-018 closed)
+
+## L6 · SPEC-013 能力包（2026-12-05）
+
+### 1. 落地项
+
+- `chords`（`packages/breakdown/src/caps/audio/chords.mjs`）：STFT 4096/2048 @8 kHz，把 65–2000 Hz 折算为 12 音级，对 24 个大小三和弦模板做余弦相似度；5 帧多数平滑后合并区间。静音帧 `quality: 'none'`、`root: null`；整段无音调时带 `no-tonal-content`；置信 `estimated`，不做转位、调弦与七和弦。
+- `melody`（`caps/audio/melody.mjs`）：YIN 基频跟踪（1024/256 帧、80–1000 Hz、阈值 0.15、抛物线插值）；未发声帧 `f0: 0`，轮廓之外给出 `voicedRatio`、中位/最小/最大、音级；voiced 比例 < 0.2 带 `mostly-unvoiced`，无音高时中位与音级为 `null`。没有音符切分与谱面。
+- `stems`/`events` 占位（`caps/audio/stems.mjs`、`events.mjs`）：没有模型时返回 `unsupported` + `stems-model-missing` / `events-model-missing`，绝不返回空 stem 图或空标签冒充“测过且为空”；描述符 `confidenceCap: 'hypothesis'`（当前置信枚举没有 `approximate`）。
+- 注册与分类：`caps/audio/index.mjs` 注册四个能力；`index.mjs` 的 `AUDIO_CAPS` 纳入 `chords`/`melody`/`stems`/`events`，证据仍归为音频文件级。
+- 分析索引（`packages/openfilm/src/analysis-index.mjs`）：`createAnalysisIndexer({ project })` 只读 `.film/analysis/`，按 `<sha>/<cap>/` 取最新版本，输出 `analysis-index/0`（`version`、相对 `file`、`records` 证据 ID、`confidence` 计数、`paramsHashes`）；`digest` 覆盖除 `generatedAt`/`digest` 外的内容，重建同一证据得到同一摘要；`write` 先写临时文件再原子替换，`read` 缺失或损坏返回 `null`。
+- 宿主：`breakdown-host.mjs` 新增 `indexAnalysis()`，在 `withAnalysisLock` 内构建并写入索引；索引文件本身不会被误当成一个 source 目录。
+- 测试新增：`chords.test.mjs` 2 例（C major → A minor 顺序命名；静音为 `none`）、`melody.test.mjs` 2 例（440 Hz 为 A 且静音不发声；全静音带 `mostly-unvoiced`）、`audio-placeholders.test.mjs` 1 例、`analysis-index.test.mjs` 1 例（与 `recordsOf` 一致、重建摘要相同、写读一致、缺失/损坏为 `null`）。
+
+### 2. 验证输出
+
+```text
+node --test packages/breakdown/test/*.test.mjs
+  tests 232  pass 232  fail 0
+node packages/openfilm/scripts/sync-breakdown.mjs
+  breakdown vendor synced: 6 written, 0 removed
+node --test packages/openfilm/src/analysis-index.test.mjs packages/openfilm/src/breakdown-host.test.mjs packages/openfilm/src/breakdown-cli.test.mjs packages/openfilm/src/enrich-store.test.mjs
+  tests 58  pass 58  fail 0
+pnpm --filter breakdown typecheck   # 通过（无输出）
+pnpm --filter openfilm typecheck    # 通过（无输出）
+pnpm check:docs                     # docs check ok: 44 documents, 403 internal links, 0 errors
+```
+
+### 3. 未做项
+
+- Silero VAD / Demucs stems / AST events 的 ONNX 模型分发与推理：包内不分发模型，许可与体积未评估；`vad` 仍按注入式 provider 契约工作。
+- `section`（命名段落类型）与 `chords`/`melody` 的人工标注真值：只有合成信号基准，没有准确率声明。
+- `chords` 不识别转位、调弦漂移与七和弦；`melody` 不做音符切分、谱面与八度歧义校正。
+
+### 4. 已知缺口
+
+- 和弦模板是固定 12 平均律；乐器调弦偏 >50 cent 时会错标邻近音级，`tuning-drift` 只在失败模式里声明。
+- YIN 只检查单声道；复调或强伴奏下会跟到伴奏基频，`pitch-octave-error` 只是残余风险，不是自动纠正。
+- 索引只取每个 cap 的最新版本，历史版本保留在目录里但不在索引里；需要历史审计时要直接读 store。
+- 索引摘要只看内容，不看时间；同一证据两次构建相同，但证据变化必然改摘要，不能用来判断“是否刚跑过”。
+
+### 5. 提交
+
+- 本条提交：Audio: chroma chords, YIN melody, model placeholders, and an analysis index (SPEC-013 closed)

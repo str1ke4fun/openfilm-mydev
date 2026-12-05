@@ -114,7 +114,9 @@ pnpm --filter openfilm build:ui             # 只在本 SPEC 改到 UI 时
 
 ## L6 · SPEC-013 能力包
 
-1. M3：Silero VAD、section/chords/melody、stems/events 占位；音频从 DSP 走向语义。
+> 状态：已完成（2026-12-05；ONNX 模型未测）。M3 音频语义档补齐 `chords`（chroma 三和弦）、`melody`（YIN 轮廓）与 `stems`/`events` 占位；M4b 落地 `createAnalysisIndexer`、宿主 `indexAnalysis()` 与 `.film/analysis/index.json`（内容摘要可重建且稳定）。Silero/Demucs/AST 模型与真实推理未实现也未测。逐项计划见 [2026-12-05-audio-tiers-and-indexer.zh-CN.md](2026-12-05-audio-tiers-and-indexer.zh-CN.md)，记录见闭环报告 §L6。
+
+1. M3：`chords`、`melody` 纯 JS 估计器与 `stems`/`events` 占位；`vad` 维持注入式 provider 契约。
 2. M4b：`createAnalysisIndexer` 与 `.film/analysis/` 索引；M4a（host + CLI）已由 SPEC-014 工具侧落地。
 
 验收：包在无本机缓存时可重放；indexer 重建结果与既有证据一致。
@@ -157,4 +159,5 @@ pnpm --filter openfilm build:ui             # 只在本 SPEC 改到 UI 时
 | L3 SPEC-016 | 已完成（2026-12-05） | [closure report §L3](2026-12-05-design-docs-closure-report.md) |
 | L4 SPEC-017 | 已完成（2026-12-05；T1 未测） | [closure report §L4](2026-12-05-design-docs-closure-report.md) |
 | L5 SPEC-018 | 已完成（2026-12-05；真实厂商客户端未测） | [closure report §L5](2026-12-05-design-docs-closure-report.md) |
-| L6–L10 | 待开始 | — |
+| L6 SPEC-013 | 已完成（2026-12-05；ONNX 模型未测） | [closure report §L6](2026-12-05-design-docs-closure-report.md) |
+| L7–L10 | 待开始 | — |

@@ -241,6 +241,10 @@ const AUDIO_CAPS = new Set([
   'energy_curve',
   'beatGrid',
   'sections',
+  'chords',
+  'melody',
+  'stems',
+  'events',
 ]);
 
 /** @param {string} id */
