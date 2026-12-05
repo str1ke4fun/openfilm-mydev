@@ -78,7 +78,12 @@ function buildColorCard({ source, records, coverage, costMs }) {
   if (stats) {
     labels.Lp = stats.Lp;
     labels.chromaMean = stats.chromaMean;
+    labels.chromaP50 = stats.chromaP50;
     labels.chromaP95 = stats.chromaP95;
+    labels.shadowAB = stats.shadowAB;
+    labels.midAB = stats.midAB;
+    labels.highAB = stats.highAB;
+    labels.hueShares = stats.hueShares;
     labels.contrast = stats.contrast;
     labels.dynamicRange = stats.dynamicRange;
     labels.clippedHiPct = stats.clippedHiPct;
@@ -91,7 +96,12 @@ function buildColorCard({ source, records, coverage, costMs }) {
   const signature = {
     Lp: stats?.Lp ?? null,
     chromaMean: stats?.chromaMean ?? null,
+    chromaP50: stats?.chromaP50 ?? null,
     chromaP95: stats?.chromaP95 ?? null,
+    shadowAB: stats?.shadowAB ?? null,
+    midAB: stats?.midAB ?? null,
+    highAB: stats?.highAB ?? null,
+    hueShares: stats?.hueShares ?? null,
     contrast: stats?.contrast ?? null,
     shotCount: shots?.count ?? null,
     palette: palette.map((/** @type {{hex: string, share: number}} */ p) => ({ hex: p.hex, share: p.share })),
