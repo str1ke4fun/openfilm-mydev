@@ -13,6 +13,12 @@
  *
  *   motionBlur   temporal sampling for Studio video exports.
  *
+ *   budget       what a project may spend on media models: `{ maxUsd }`. `maxUsd: 0` asks for free models only; a
+ *                larger number allows paid models (no exact price is enforced: the catalog knows free/metered/unknown).
+ *
+ *   Anything else in the file is kept as written, so a setting this build does not know yet (for example the media
+ *   routes `get.mjs` reads, or a newer Studio's) survives a patch here.
+ *
  *   GET   settings            → { settings }
  *   PATCH settings            → { settings } (null takes a setting away)
  */
@@ -30,7 +36,8 @@ export const FRAME_RATES = /** @type {const} */ ([23.976, 24, 25, 29.97, 30, 48,
 /** @typedef {{ name: string, index: number, clips: string[] }} TrackName */
 /** @typedef {{ height: number, index: number, clips: string[] }} TrackHeight */
 /** @typedef {{ enabled: boolean, samples: number, shutter: number }} MotionBlur */
-/** @typedef {{ fps?: number, trackNames?: TrackName[], trackHeights?: TrackHeight[], motionBlur?: MotionBlur }} ProjectSettings */
+/** @typedef {{ maxUsd: number }} Budget */
+/** @typedef {{ fps?: number, trackNames?: TrackName[], trackHeights?: TrackHeight[], motionBlur?: MotionBlur, budget?: Budget }} ProjectSettings */
 
 /** The heights a track can be drawn at, px (the editor's lib/track-heights.ts). */
 const TRACK_MIN_H = 28;
@@ -71,24 +78,38 @@ function trackHeightOf(v) {
   return { height, index: Number(v.index), clips: /** @type {string[]} */ (clips) };
 }
 
-/** The settings as kept: what is not a setting, or not a good one, is left out. @param {unknown} raw @returns {ProjectSettings} */
+/** A spending limit, checked; null when it is not one. @param {unknown} v @returns {Budget | null} */
+function budgetOf(v) {
+  if (!isRecord(v) || typeof v.maxUsd !== 'number' || !Number.isFinite(v.maxUsd) || v.maxUsd < 0) return null;
+  return { maxUsd: v.maxUsd };
+}
+
+/** The settings as kept: what is not a setting, or not a good one, is left out; unknown settings stay as written.
+ * @param {unknown} raw @returns {ProjectSettings} */
 export function parseProjectSettings(raw) {
   if (!isRecord(raw)) return {};
-  /** @type {ProjectSettings} */
-  const out = {};
+  /** @type {Record<string, unknown>} */
+  const out = { ...raw };
+  delete out.fps;
   const fps = frameRateOf(raw.fps);
   if (fps != null) out.fps = fps;
+  delete out.motionBlur;
   const motionBlur = motionBlurOf(raw.motionBlur);
   if (motionBlur) out.motionBlur = motionBlur;
+  delete out.budget;
+  const budget = budgetOf(raw.budget);
+  if (budget) out.budget = budget;
+  delete out.trackNames;
   if (Array.isArray(raw.trackNames)) {
     const names = raw.trackNames.map(trackNameOf).filter((n) => n != null).slice(0, 200);
     if (names.length) out.trackNames = /** @type {TrackName[]} */ (names);
   }
+  delete out.trackHeights;
   if (Array.isArray(raw.trackHeights)) {
     const heights = raw.trackHeights.map(trackHeightOf).filter((h) => h != null).slice(0, 200);
     if (heights.length) out.trackHeights = /** @type {TrackHeight[]} */ (heights);
   }
-  return out;
+  return /** @type {ProjectSettings} */ (out);
 }
 
 /** @param {string} root @returns {Promise<ProjectSettings>} */
@@ -129,6 +150,14 @@ export async function patchProjectSettings(root, patch) {
       next.motionBlur = value;
     }
   }
+  if ('budget' in patch) {
+    if (patch.budget === null) delete next.budget;
+    else {
+      const value = budgetOf(patch.budget);
+      if (!value) throw new HttpError(400, 'budget: { maxUsd } a finite number, 0 or more');
+      next.budget = value;
+    }
+  }
   const kept = parseProjectSettings(next);
   await mkdir(dirname(join(root, PROJECT_SETTINGS_FILE)), { recursive: true });
   await writeAtomic(join(root, PROJECT_SETTINGS_FILE), `${JSON.stringify(kept, null, 2)}\n`);
@@ -144,7 +173,7 @@ export async function projectSettingsRoute(req, res, root, rest) {
   if (req.method === 'GET') { json(res, 200, { settings: await readProjectSettings(root) }); return true; }
   if (req.method === 'PATCH') {
     const body = await readJson(req);
-    if (!isRecord(body)) throw new HttpError(400, 'which settings? { fps?, trackNames?, trackHeights?, motionBlur? }');
+    if (!isRecord(body)) throw new HttpError(400, 'which settings? { fps?, trackNames?, trackHeights?, motionBlur?, budget? }');
     json(res, 200, { settings: await patchProjectSettings(root, body) });
     return true;
   }

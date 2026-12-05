@@ -34,9 +34,34 @@ test('models become form rows and back: empty rows go, and only TTS keeps voices
   rows.push({ capability: 'tts', id: '  ', name: 'ignored', voices: '' });
   const fields = draftToFields({ ...emptyDraft(), name: 'My TTS', api: 'openai-media', baseURL: 'https://x/v1', models: rows });
   assert.deepEqual(fields.models, [
-    { id: 'voice-v1', name: 'Voice v1', capability: 'tts', voices: [{ id: 'alloy', name: 'Alloy' }] },
+    { id: 'voice-v1', name: 'Voice v1', capability: 'tts', voices: [{ id: 'alloy', name: 'Alloy' }], limits: { maxChars: 10 } },
     { id: 'ears-v1', name: 'Ears v1', capability: 'asr' },
   ]);
+});
+
+test('a model keeps the metadata the form does not edit, through reading and writing', () => {
+  const [row] = modelsToDraft([{
+    id: 'voice-v1', name: 'Voice v1', capability: 'tts',
+    io: { input: ['text'], output: ['audio'] }, limits: { maxChars: 4096 }, cost: { kind: 'metered' }, privacy: 'cloud', futureField: 7,
+  }]);
+  assert.deepEqual(row.meta, {
+    io: { input: ['text'], output: ['audio'] }, limits: { maxChars: 4096 }, cost: { kind: 'metered' }, privacy: 'cloud', futureField: 7,
+  });
+  const fields = draftToFields({ ...emptyDraft(), name: 'My TTS', api: 'openai-media', baseURL: 'https://x/v1', models: [row] });
+  assert.deepEqual(fields.models, [{
+    io: { input: ['text'], output: ['audio'] }, limits: { maxChars: 4096 }, cost: { kind: 'metered' }, privacy: 'cloud', futureField: 7,
+    id: 'voice-v1', name: 'Voice v1', capability: 'tts',
+  }]);
+  /* metadata may not take over the fields the form owns */
+  const [overridden] = modelsToDraft([{ id: 'real', capability: 'asr' }]);
+  const sent = draftToFields({ ...emptyDraft(), name: 'X', api: 'openai-media', baseURL: 'https://x/v1', models: [{ ...overridden, meta: { id: 'other', capability: 'image', name: 'not mine', extra: 1 } }] });
+  assert.equal(sent.models?.[0].id, 'real');
+  assert.equal(sent.models?.[0].capability, 'asr');
+  assert.equal('name' in (sent.models?.[0] ?? {}), false);
+  assert.equal(sent.models?.[0].extra, 1);
+  /* a legacy model without metadata sends none */
+  const [legacy] = modelsToDraft([{ id: 'plain', capability: 'image' }]);
+  assert.equal('meta' in legacy, false);
 });
 
 test('an edit leaves the key alone when none is typed, and takes it away when asked', () => {

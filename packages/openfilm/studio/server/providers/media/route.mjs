@@ -38,6 +38,28 @@ function firstModelOf(registry, providerId, capability) {
  * @param {Array<RouteEntry[] | null | undefined>} layers @returns {RouteEntry[]} */
 const firstRoute = (...layers) => layers.find((route) => Array.isArray(route) && route.length > 0) ?? [];
 
+/**
+ * Whether a candidate's `when` admits this requirement (contract §3.4). It says when the candidate is the right one:
+ * the request's inputs must all be listed when `inputs` is given; `seconds` must fall inside `minSeconds`/`maxSeconds`
+ * when known; `privacy` and `quality` are matched when both sides name one; `maxCost: 'free'` never admits a run that
+ * asks for a meter or more, and any other `maxCost` admits a free run. A field the request does not state is not a
+ * reason to skip, and unknown keys are ignored.
+ * @param {Record<string, unknown> | undefined} when @param {MediaRequirement} req @returns {boolean}
+ */
+export function whenMatches(when, req) {
+  if (!when || typeof when !== 'object' || Array.isArray(when)) return true;
+  if (Array.isArray(when.inputs)) {
+    const allowed = new Set(when.inputs.filter((input) => typeof input === 'string'));
+    if (![...req.inputs].every((input) => allowed.has(input))) return false;
+  }
+  if (typeof when.minSeconds === 'number' && Number.isFinite(when.minSeconds) && req.seconds != null && req.seconds < when.minSeconds) return false;
+  if (typeof when.maxSeconds === 'number' && Number.isFinite(when.maxSeconds) && req.seconds != null && req.seconds > when.maxSeconds) return false;
+  if (typeof when.privacy === 'string' && when.privacy !== 'either' && req.privacy && req.privacy !== 'either' && when.privacy !== req.privacy) return false;
+  if (when.maxCost === 'free' && req.maxCost === 'metered') return false;
+  if (typeof when.quality === 'string' && req.quality && when.quality !== req.quality) return false;
+  return true;
+}
+
 /** Route entries with the same provider and model: the first stays, later duplicates are dropped.
  * @param {RouteEntry[]} entries @returns {RouteEntry[]} */
 function dedupe(entries) {
@@ -140,6 +162,9 @@ export function evaluateCandidate(candidate, req, registry, now = Date.now(), po
 
   const mismatches = match(model, toCapabilities(model), req);
   if (mismatches.length) return { candidate, status: 'skipped', reasons: mismatches };
+  if (!whenMatches(candidate.when, req)) {
+    return skip('capability-mismatch', `The candidate "${providerId}/${modelId}" is not for this run (its when does not match).`);
+  }
   return { candidate, status: 'usable', reasons: [], model };
 }
 
