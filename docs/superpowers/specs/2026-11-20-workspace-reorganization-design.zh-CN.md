@@ -2,14 +2,14 @@
 id: SPEC-008
 type: spec
 status: 草案
-implementation: 部分实现
+implementation: 部分实现（releases/assets 已迁移，2026-12-05）
 date: 2026-11-20
 related: []
 ---
 
 # OpenFilm 工作区整理（Superpowers 约定）设计
 
-> **实现进展（2026-12-04 回填）**：部分实现。`docs/superpowers/`（specs / research / plans / templates）、稳定 ID 与总索引、`scripts/check-docs.mjs`、根 `CLAUDE.md` / `AGENTS.md`、`.gitignore` 的 `.worktrees/` 均已落地。未做：`docs/releases/` → `docs/ops/releases/`、图片 → `docs/assets/` 的迁移，以及根目录遗留调研文档（`docs/openfilm-*.md`）的归档；当前 `CLAUDE.md` §6 写的是 `docs/ops/releases/`，但 `.github/workflows/custom-release.yml` 仍读 `docs/releases/`，两者不一致。
+> **实现进展（2026-12-05 回填）**：部分实现。`docs/superpowers/`（specs / research / plans / templates）、稳定 ID 与总索引、`scripts/check-docs.mjs`、根 `CLAUDE.md` / `AGENTS.md`、`.gitignore` 的 `.worktrees/` 均已落地。**路径迁移已收口**：`docs/releases/` → `docs/ops/releases/`，logo/预览图/按钮 → `docs/assets/`（22 个根 README 与 `CONTRIBUTING.md` 的图片引用同步），`.github/workflows/custom-release.yml` 的 4 处 release notes 路径同一次改到 `docs/ops/releases/`，`CLAUDE.md` 的目录地图与 §6 与事实一致；`pnpm check:docs` 通过，README 图片目标全部存在。未做：根目录遗留文档（`docs/design/`、`docs/openfilm-*.md`、`docs/dsh-next.zh-CN.md`）的归档；它们是历史副本，归档需要单独确认。
 >
 > 状态：草案，待确认  
 > 范围：仓库文档结构、文档索引与交叉引用、根目录与 .gitignore、开发约定文件  

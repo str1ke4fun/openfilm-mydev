@@ -344,7 +344,7 @@ node --test packages/openfilm/src/breakdown-host.test.mjs
   tests 14  pass 14  fail 0
 pnpm --filter breakdown typecheck   # 通过（无输出）
 pnpm --filter openfilm typecheck    # 通过（无输出）
-pnpm check:docs                     # docs check ok: 44 documents, 407 internal links, 0 errors
+pnpm check:docs                     # docs check ok: 44 documents, 408 internal links, 0 errors
 ```
 
 补充：`node --test packages/openfilm/src/*.test.mjs` 全量为 491 例，476 通过；3 个失败都在 `look.test.mjs` 的 `look --full` 截图路径（浏览器字体/渲染），该文件与 `look.mjs` 在本分支未被修改（`git diff 6c80deb` 为空），属环境预存失败，与本循环无关。
@@ -366,3 +366,45 @@ pnpm check:docs                     # docs check ok: 44 documents, 407 internal 
 ### 5. 提交
 
 - 本条提交：Audio: an audio-map producer, reversible range queries, and a non-merging visual join (SPEC-011 closed)
+
+## L9 · SPEC-008 文档与路径收口（2026-12-05）
+
+### 1. 落地项
+
+- 发布路径：`git mv docs/releases/{TEMPLATE.md,0.4.0-custom.1.md} docs/ops/releases/`；`.github/workflows/custom-release.yml` 的 4 处 release notes 路径（`${VERSION}.md`、`${TAG#v}.md` 与两处 `TEMPLATE.md` 回退）同一次改到 `docs/ops/releases/`，不再出现“文档先于构建输入迁移”的状态。`docs/ops/releases/TEMPLATE.md` 的内文同步写 `docs/ops/releases/<version>.md`。
+- 品牌资源：logo（light/dark）、`openfilm.webp` 与 12 个 `docs/buttons/*.svg` 迁到 `docs/assets/`（含 `docs/assets/buttons/`）；22 个根 `README*.md` 的 135 处引用同步替换，`CONTRIBUTING.md` 的目录说明改为 `docs/assets/`。
+- 导航文档：`CLAUDE.md` 的目录地图改成事实（`docs/ops/` 含 release notes 与 dev SOP，`docs/assets/` 是 README 图片）；§6 的 workflow 路径已与仓库一致，不再需要 C5 的“先改回旧路径”补救。
+- 回填：SPEC-008 的 `implementation` 与进展块；本计划 L9 状态与闭环报告；路线图 C5 的“三方不一致”在仓库侧已经消解（路线图正文保留当时的判断，不回写历史）。
+
+### 2. 验证输出
+
+```text
+pnpm check:docs
+  docs check ok: 44 documents, 408 internal links, 0 errors
+
+# workflow 路径与仓库目录一致
+grep -n "docs/ops/releases" .github/workflows/custom-release.yml
+  158:          NOTES="docs/ops/releases/${VERSION}.md"
+  159:          ... cp docs/ops/releases/TEMPLATE.md ...
+  182:          NOTES="docs/ops/releases/${TAG#v}.md"
+  183:          [ -f "$NOTES" ] || NOTES="docs/ops/releases/TEMPLATE.md"
+
+# README 图片目标全部存在（22 个 README，135 处引用，missing 0）
+python: missing [] count 0
+```
+
+### 3. 未做项
+
+- 根目录遗留文档（`docs/design/`、`docs/openfilm-*.md`、`docs/dsh-next.zh-CN.md`）没有归档：它们是迁移前的历史副本，移动会改变大量历史正文里的路径文本；属于破坏性整理，单独确认后做。
+- `docs/design/research/` 的单页原型与历史计划里仍以文本形式提到 `docs/releases/`，不改写历史记录；它们不在 `check-docs` 的链接范围之外制造断链。
+- 没有修改 `patches/` 中的冻结 diff（按 SPEC-008 §4.4，补丁保持基线形态）。
+
+### 4. 已知缺口
+
+- GitHub 上的 README 图片只能靠相对路径与本地存在性验证，未做浏览器渲染冒烟；`docs/assets/` 的路径全部经 `git mv` 保留内容，不存在重命名内容变化。
+- 发布工作流只做静态路径核对，没有真正跑一次 release 构建；路径已与 `custom-release.yml` 的读取位置一一对应。
+- 历史文档中的旧路径文本仍在，`git grep docs/releases` 会命中历史记录与路线图原文；这是有意的历史保留，不是迁移遗漏。
+
+### 5. 提交
+
+- 本条提交：Docs: move release notes under docs/ops and brand images under docs/assets (SPEC-008 closed)

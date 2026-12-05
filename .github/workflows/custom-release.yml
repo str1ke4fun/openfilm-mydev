@@ -155,8 +155,8 @@ jobs:
           cp "$OUT"/*.exe "dist/$BUNDLE/"
           cp "$OUT/SHA256SUMS.txt" "$OUT/release.json" "dist/$BUNDLE/"
           cp setup/README.md setup/preflight.ps1 "dist/$BUNDLE/setup/"
-          NOTES="docs/releases/${VERSION}.md"
-          if [ -f "$NOTES" ]; then cp "$NOTES" "dist/$BUNDLE/docs/release-notes.md"; else cp docs/releases/TEMPLATE.md "dist/$BUNDLE/docs/release-notes.md"; fi
+          NOTES="docs/ops/releases/${VERSION}.md"
+          if [ -f "$NOTES" ]; then cp "$NOTES" "dist/$BUNDLE/docs/release-notes.md"; else cp docs/ops/releases/TEMPLATE.md "dist/$BUNDLE/docs/release-notes.md"; fi
           ( cd dist && zip -r "$BUNDLE.zip" "$BUNDLE" >/dev/null )
           ls -l dist
           unzip -l "dist/$BUNDLE.zip"
@@ -179,8 +179,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          NOTES="docs/releases/${TAG#v}.md"
-          [ -f "$NOTES" ] || NOTES="docs/releases/TEMPLATE.md"
+          NOTES="docs/ops/releases/${TAG#v}.md"
+          [ -f "$NOTES" ] || NOTES="docs/ops/releases/TEMPLATE.md"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" apps/desktop/.release/win-x64/out/*.exe apps/desktop/.release/win-x64/out/SHA256SUMS.txt apps/desktop/.release/win-x64/out/release.json dist/*.zip --clobber
           else

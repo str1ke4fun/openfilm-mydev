@@ -1,6 +1,6 @@
 <p align="center">
-  <img src="docs/logo-light.svg#gh-light-mode-only" alt="OpenFilm" height="48">
-  <img src="docs/logo-dark.svg#gh-dark-mode-only" alt="OpenFilm" height="48">
+  <img src="docs/assets/logo-light.svg#gh-light-mode-only" alt="OpenFilm" height="48">
+  <img src="docs/assets/logo-dark.svg#gh-dark-mode-only" alt="OpenFilm" height="48">
 </p>
 <p align="center">オープンソースの AI 動画エージェント。</p>
 <p align="center">
@@ -35,12 +35,12 @@
 </p>
 
 <p align="center">
-  <a href="https://openfilm.dev"><img alt="Visit our website" src="docs/buttons/website.svg" /></a>
-  <a href="https://discord.gg/a462Rs88hF"><img alt="Join our Discord" src="docs/buttons/discord.svg" /></a>
-  <a href="https://www.youtube.com/@riverisbuilding"><img alt="Watch on YouTube" src="docs/buttons/youtube.svg" /></a>
+  <a href="https://openfilm.dev"><img alt="Visit our website" src="docs/assets/buttons/website.svg" /></a>
+  <a href="https://discord.gg/a462Rs88hF"><img alt="Join our Discord" src="docs/assets/buttons/discord.svg" /></a>
+  <a href="https://www.youtube.com/@riverisbuilding"><img alt="Watch on YouTube" src="docs/assets/buttons/youtube.svg" /></a>
 </p>
 
-[![OpenFilm：エージェントが動画を作るのを見守り、そのあと自分の手で直す](docs/openfilm.webp)](https://openfilm.dev)
+[![OpenFilm：エージェントが動画を作るのを見守り、そのあと自分の手で直す](docs/assets/openfilm.webp)](https://openfilm.dev)
 
 ---
 

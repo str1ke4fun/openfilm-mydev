@@ -141,6 +141,8 @@ pnpm --filter openfilm build:ui             # 只在本 SPEC 改到 UI 时
 
 ## L9 · SPEC-008 文档与路径收口
 
+> 状态：已完成（2026-12-05）。`docs/releases/` → `docs/ops/releases/` 与 workflow 的四处在同一提交改完；品牌图片迁到 `docs/assets/`，22 个根 README 与 `CONTRIBUTING.md` 同步，README 图片目标全部存在；`CLAUDE.md` 目录地图改回事实路径。根目录遗留文档（`docs/design/`、`docs/openfilm-*.md`）的归档未做，留待单独确认。记录见闭环报告 §L9。
+
 1. `docs/releases/` → `docs/ops/releases/` 的迁移与 workflow 同一次提交；或按路线图 C5 先改 CLAUDE.md 回到事实路径。
 2. `docs/assets/` 迁移与 README 图片链接同步。
 
@@ -166,4 +168,5 @@ pnpm --filter openfilm build:ui             # 只在本 SPEC 改到 UI 时
 | L6 SPEC-013 | 已完成（2026-12-05；ONNX 模型未测） | [closure report §L6](2026-12-05-design-docs-closure-report.md) |
 | L7 SPEC-019 | HOLD（2026-12-05，等路线图 C3 的统一 Studio 面裁决） | — |
 | L8 SPEC-011 | 已完成（2026-12-05；M/L/R 分层与 intent 未做） | [closure report §L8](2026-12-05-design-docs-closure-report.md) |
-| L9–L10 | 待开始 | — |
+| L9 SPEC-008 | 已完成（2026-12-05；遗留文档归档未做） | [closure report §L9](2026-12-05-design-docs-closure-report.md) |
+| L10 | 待开始 | — |
