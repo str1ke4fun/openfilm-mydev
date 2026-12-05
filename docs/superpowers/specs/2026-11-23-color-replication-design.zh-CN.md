@@ -17,7 +17,7 @@ related: [R-516, RES-014, RES-013, SPEC-000]
 
 ## 0. 结论
 
-1. 新增“**look 模板**”作为一等资产：`look.json` 是事实来源，确定性编译为 CTF；模板可命名、可存库、可跨项目复制、可给强度。
+1. 新增“**look 模板**”作为一等资产：`look-template.json` 是事实来源（清单内嵌 `openfilm.look` v1 `tree`），确定性编译为 CTF；模板可命名、可存库、可跨项目复制、可给强度。
 2. 模板只收**内容无关**的色层（白平衡倾向、色调曲线、饱和度、色相映射、分离色调）与可选的**残差 LUT**；内容相关的曝光/光源在应用时按素材重新平衡。
 3. 两种模板：`layer`（ACEScct，全能力，视频与成片）与 `screen`（页面/静帧可画的子集，命名 `filter-look-*`）。页面用的永远是 `screen` 变体，并标注是否精确。
 4. 提取默认走**参数拟合**（CDL / GradingTone / RGB 曲线 / 色相曲线），残差 LUT 只在参数层误差仍高时启用，并向恒等收缩；LLM 只产出结构化意图与初值，数值优化器收敛。
@@ -107,10 +107,10 @@ openfilm color look rm <slug>
     "seconds": [1.2, 2.4, 3.6],
     "width": 960
   },
-  "ops": [
-    { "type": "ASC_CDL", "name": "look-white", "slope": [1.03, 1.0, 0.94], "offset": [0.004, 0, -0.006], "power": [1, 1, 1], "saturation": 1.0 },
-    { "type": "GradingTone", "name": "look-tone", "style": "log", "contrast": 0.12, "highlights": 0.04, "shadows": -0.03 },
-    { "type": "GradingHueCurve", "name": "look-hue", "hueHue": [[0, 0], [0.55, 0.58], [1, 1]] }
+  "tree": [
+    { "type": "cdl", "name": "look-white", "slope": [1.03, 1.0, 0.94], "offset": [0.004, 0, -0.006], "power": [1, 1, 1], "saturation": 1.0 },
+    { "type": "tone", "name": "look-tone", "style": "log", "contrast": 0.12, "highlights": 0.04, "shadows": -0.03 },
+    { "type": "hueCurve", "name": "look-hue", "hueHue": [[0, 0], [0.55, 0.58], [1, 1]] }
   ],
   "strength": { "default": 1, "steps": [0.25, 0.5, 0.75, 1] },
   "analysis": {
@@ -127,8 +127,9 @@ openfilm color look rm <slug>
 
 规则：
 
-- `ops` 使用 OCIO 算子名与参数；未知字段保留，未知 `type` 拒绝。
-- `kind=screen` 时 `ops` 只能是 Matrix、ASC_CDL（含 saturation）、LUT1D、逐通道曲线；其它算子必须在 `make` 时转换或报错。
+- **`tree` 是唯一事实源（C1 裁决，2026-12-05）。** 节点类型 `matrix` / `cdl` / `tone` / `rgbCurve` / `hueCurve` / `lut1d` / `lut3d` 一一映射到 CTF writer；CTF 与 LUT 都是编译产物。`ops` 字段不再使用。SPEC-012 的语义节点（`channelMix` / `saturation` / `toneCurve`）由 SPEC-012 降阶到这些原生节点，不新增文件格式。
+- 未知字段保留，未知 `type` 拒绝。
+- `kind=screen` 时 `tree` 只能是 `matrix`、`cdl`（含 saturation）、`lut1d`、逐通道曲线；其它节点必须在 `make` 时转换或报错。
 - `space` 首版只允许 `acescct`；`display` 留给后续“直接套在成片上的滤镜”语义。
 - `residual` 若存在，是 `residuals/<slug>-33.cube` 的相对路径，并记录 `strength` 与收缩系数。
 - 清单不含密钥、不含绝对路径；`sha1` 用于溯源。
@@ -290,3 +291,4 @@ node scripts/check-docs.mjs
 | 日期 | 变更 | 原因 |
 | --- | --- | --- |
 | 2026-11-23 | 首版：模板格式、提取、应用、指标与评测设计 | 用户要求深化“参考片→模板→素材”闭环；RES-014 给出证据与方法比较 |
+| 2026-12-05 | C1 裁决：清单改名 `look-template.json`，`ops` 收敛为内嵌 `openfilm.look` `tree`；CTF/LUT 是产物 | 与 SPEC-012 共用事实源，避免两套文件格式（路线图 C1/C7） |

@@ -548,6 +548,7 @@ LLM 通过 `intent.requests` 请求能力，不直接执行：
 ## 11. 与现有文档和代码的关系
 
 - [SPEC-010](2026-11-23-reference-breakdown-design.zh-CN.md) §5.3 的 `grade-template.json` 在本设计中收敛为 `openfilm.look` 树 + LUT 叶子的形式：树是源，LUT 是叶子；模板的 `perShot`/`confidence`/`palette` 字段映射到树与证据。
+- **C1 裁决（2026-12-05）**：[SPEC-015](2026-11-23-color-replication-design.zh-CN.md) 的模板清单是 `looks/templates/<slug>/look-template.json`，其中的 `tree` 字段就是本文的 `openfilm.look` v1 节点数组。本文的语义节点（`channelMix` / `saturation` / `toneCurve`）降阶到 015 的 CTF 原生节点（`matrix` / `cdl` / `tone` / `rgbCurve` / `hueCurve` / `lut1d` / `lut3d`），共用同一编译器与同一文件；不另立 `grade-template.json`。
 - [SPEC-011](2026-11-24-audio-evidence-model-design.zh-CN.md) 是姊妹设计：同一套 M/L/R/I、卡片 + 探针、LLM 请求；音频卡与视觉卡不合并。
 - [RES-002](../research/2026-11-23-color-breakdown-research.zh-CN.md)：17 点曲线 + 饱和度优于简单 ops，默认强度 0.75。
 - [RES-004](../research/2026-11-23-layered-visual-template-ecosystem.zh-CN.md)：空间/时间层不在本文范围；蒙版与特效是后续 P2-B。
