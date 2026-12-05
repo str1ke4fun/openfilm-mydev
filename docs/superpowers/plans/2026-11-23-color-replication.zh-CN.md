@@ -64,22 +64,22 @@ Spec：[SPEC-015](../specs/2026-11-23-color-replication-design.zh-CN.md)
 
 ### M2 参考与提取（`plugins/color`）
 
-5. [ ] `grade.mjs` 的 `referenceOf` 支持外部视频文件与多帧；图片可指定秒数（保留默认第 0 秒）。测试用 fixture 帧。
-6. [ ] `packages/openfilm/plugins/color/look.mjs`（新）+ 测试
+5. [x] `grade.mjs` 的 `referenceOf` 支持外部视频文件与多帧；图片可指定秒数（保留默认第 0 秒）。测试用 fixture 帧。
+6. [x] `packages/openfilm/plugins/color/look.mjs`（新）+ 测试
    - `makeLook(root, ref, opts)`：归一化 → 取帧 → 稳健锚点 → 参数拟合 → 置信度/警告 → 清单。
    - 首版只出参数层；残差接口留空。
    - 合成已知算子（CDL/Tone/Hue）恢复后，函数空间 ΔE00 p95 达阈值。
-7. [ ] CLI：`openfilm color look make|list|show|rm|apply|check` 接入 `grade.mjs` 的命令分发与 `HELP`。
-8. [ ] 更新 `plugins/color/skills/color/SKILL.md`：新增 `look` 命令、何时用 `match`、何时用模板、页面限制。
+7. [x] CLI：`openfilm color look make|list|show|rm|apply|check` 接入 `grade.mjs` 的命令分发与 `HELP`。
+8. [x] 更新 `plugins/color/skills/color/SKILL.md`：新增 `look` 命令、何时用 `match`、何时用模板、页面限制。
 
 ### M3 应用与 UI
 
-9. [ ] `studio/ui/src/lib/clip-color.ts` 增加 `lookWrite(clips, text, url, strength)`（纯函数）；测试链顺序与同 slug 替换。
-10. [ ] `studio/ui/src/lib/look-template.ts`（新）：模板类型、清单读取、强度格式化。现有的 `lib/look.ts` 是 CSS 控件抽象，不改名、不复用。
-11. [ ] `plugins/color/server.mjs` 增加 `/looks` 路由（GET/POST/apply/check/DELETE）；路由测试。
-12. [ ] `ColorDesk.tsx` 增加 `looks` 页签：列表、从参考新建、应用到选中/整片、强度滑杆、置信度与警告、检查入口。
-13. [ ] 页面/静帧：自动选 `screen` 变体；没有时拒绝并给出可读原因（不静默跳过）。
-14. [ ] 写入走现有 `write()`，应用可撤销；失败不改 `film.html`。
+9. [x] `studio/ui/src/lib/clip-color.ts` 增加 `lookWrite(clips, text, url, strength)`（纯函数）；测试链顺序与同 slug 替换。
+10. [x] `studio/ui/src/lib/look-template.ts`（新）：模板类型、清单读取、强度格式化。现有的 `lib/look.ts` 是 CSS 控件抽象，不改名、不复用。
+11. [x] `plugins/color/server.mjs` 增加 `/looks` 路由（GET/POST/apply/check/DELETE）；路由测试。
+12. [x] `ColorDesk.tsx` 增加 `looks` 页签：列表、从参考新建、应用到选中/整片、强度滑杆、置信度与警告、检查入口。
+13. [x] 页面/静帧：自动选 `screen` 变体；没有时拒绝并给出可读原因（不静默跳过）。
+14. [x] 写入走现有 `write()`，应用可撤销；失败不改 `film.html`。
 
 ### M4 指标与检查
 

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { adjustWrite, clipAdjust, clipFilter, draftOf, filterWrite, isFilter, type ColorText } from './clip-color.ts';
+import { adjustWrite, clipAdjust, clipFilter, draftOf, filterWrite, isFilter, lookWrite, type ColorText } from './clip-color.ts';
+import { compiledTemplate, parseTemplate, templatePath } from './look-template.ts';
 import { gradeFilter } from './grade.ts';
 
 const STANDARD = { 'looks/in-rec709.ctf': '<in/>', 'looks/out-rec709.ctf': '<out/>' };
@@ -53,4 +54,37 @@ test('a library filter: one file a filter and strength, shared, at the end; the 
   assert.match(adj.styles[0]!.style!, /url\(looks\/in-rec709\.ctf\) url\(looks\/shot-a\.ctf\) url\(looks\/out-rec709\.ctf\) url\(looks\/filter-warm-film-80\.ctf\)/);
   /* taken off */
   assert.deepEqual(filterWrite([{ id: 'a', style: w.styles[0]!.style! }], text, null, 1, STANDARD).styles, [{ id: 'a', style: 'filter: brightness(1.1)' }]);
+});
+
+test('a look template: its compiled file at the strength, in the clip\'s chain after input, the same template replaced', () => {
+  const manifest = JSON.stringify({
+    version: 1, slug: 'warm', kind: 'layer', space: 'acescct',
+    tree: [{ type: 'cdl', name: 'warm-white', slope: [1.05, 1, 0.97], offset: [0, 0, 0], power: [1, 1, 1], saturation: 1 }],
+  });
+  const files = new Map<string, string>([['looks/in-sony-slog3.ctf', '<in/>'], ['looks/shot-b.ctf', '<b/>'], ['looks/out-rec709.ctf', '<out/>']]);
+  const text: ColorText = (p) => (p === templatePath('warm') ? manifest : files.get(p) ?? null);
+  /* b already has an older strength of the same template; c has no grade at all */
+  const b = { id: 'b', style: '--of-lut: url(looks/in-sony-slog3.ctf) url(looks/shot-b.ctf) url(looks/look-warm-100.ctf) url(looks/out-rec709.ctf)' };
+  const c = { id: 'c', style: undefined };
+  const w = lookWrite([b, c], text, 'warm', 0.6, STANDARD);
+  /* b has in-sony and both standard files already; c has none, so in-rec709 comes with it */
+  assert.deepEqual(w.files.map((f) => f.path), ['looks/look-warm-60.ctf', 'looks/in-rec709.ctf']);
+  assert.match(w.files[0]!.text, /<ProcessList/);
+  assert.deepEqual(w.styles.map((s) => s.id), ['b', 'c']);
+  assert.match(w.styles[0]!.style!, /url\(looks\/in-sony-slog3\.ctf\) url\(looks\/shot-b\.ctf\) url\(looks\/look-warm-60\.ctf\) url\(looks\/out-rec709\.ctf\)/);
+  assert.equal(w.styles[0]!.style!.match(/look-warm-/g)?.length, 1, 'one strength of the template, not two');
+  assert.equal(w.styles[1]!.style, '--of-lut: url(looks/in-rec709.ctf) url(looks/look-warm-60.ctf) url(looks/out-rec709.ctf)');
+
+  /* again at another strength: one file replaces the other, in the same place */
+  files.set('looks/look-warm-60.ctf', w.files[0]!.text);
+  const more = lookWrite([{ id: 'b', style: w.styles[0]!.style! }], text, 'warm', 0.8, STANDARD);
+  assert.deepEqual(more.files.map((f) => f.path), ['looks/look-warm-80.ctf']);
+  assert.match(more.styles[0]!.style!, /look-warm-80\.ctf\) url\(looks\/out-rec709\.ctf\)/);
+
+  /* the compiled text is the template's own: lookPath's name and lookCtf's bytes at that strength */
+  const look = parseTemplate(manifest);
+  const compiled = compiledTemplate(look, 0.6);
+  assert.equal(compiled.path, 'looks/look-warm-60.ctf');
+  assert.equal(compiled.text, w.files[0]!.text);
+  assert.throws(() => lookWrite([c], text, 'gone', 0.5, STANDARD), /not read yet/);
 });

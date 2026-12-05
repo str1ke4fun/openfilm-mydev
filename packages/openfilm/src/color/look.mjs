@@ -40,7 +40,8 @@ const ELEMENT_OF = /** @type {Record<string, string>} */ ({
   gradingHueCurve: 'GradingHueCurve', fixedFunction: 'FixedFunction', lut1d: 'LUT1D', lut3d: 'LUT3D',
 });
 
-const isNum = (/** @type {unknown} */ v) => typeof v === 'number' && Number.isFinite(v);
+/** @type {(v: unknown) => v is number} */
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 /** @param {unknown} v @param {number} n @param {string} what @returns {number[]} */
 const nums = (v, n, what) => {
   if (!Array.isArray(v) || v.length !== n || !v.every(isNum)) throw new Error(`${what} must be ${n} numbers`);

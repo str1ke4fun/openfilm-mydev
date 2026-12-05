@@ -43,6 +43,7 @@ import { CurveEditor } from './CurveEditor';
 import { ScopeView, usePictures, useScopes, useThumbs, type Chain, type Scope } from './Scope';
 import type { FromWorker, Picked } from './scope-worker';
 import { ColorWheel } from './Wheels';
+import { Looks } from './Looks';
 
 addPluginWords('color', import.meta.glob('../../../../../plugins/color/i18n/*.json', { eager: true, import: 'default' }));
 
@@ -130,8 +131,8 @@ const overallOf = (w: Wheel) => {
   };
 };
 
-type Tab = 'basic' | 'wheels' | 'curves' | 'hue' | 'styles';
-const TABS: readonly Tab[] = ['basic', 'wheels', 'curves', 'hue', 'styles'];
+type Tab = 'basic' | 'wheels' | 'curves' | 'hue' | 'styles' | 'looks';
+const TABS: readonly Tab[] = ['basic', 'wheels', 'curves', 'hue', 'styles', 'looks'];
 const RGB: readonly RgbCurve[] = ['master', 'red', 'green', 'blue'];
 const HUES: readonly HueCurve[] = ['hueHue', 'hueSat', 'hueLum', 'lumSat', 'satSat'];
 const CHANNEL: Record<RgbCurve, string> = { master: '#e8e8e8', red: '#ff6b5e', green: '#4fd47a', blue: '#5b8cff' };
@@ -653,11 +654,14 @@ export function ColorDesk({ projectId, host, clips, current, timeMs, onShot, onS
         ? onLayer((old) => withAdjust(withWheels(old, { shadows: PLAIN, midtones: PLAIN, highlights: PLAIN }), { temperature: 0, tint: 0, exposure: 0 })) : null)
       : tab === 'curves' ? (curvesChanged(rgb) ? onLayer((old) => withCurves(old, Object.fromEntries(RGB.map((k) => [k, PLAIN_CURVE[k]])))) : null)
       : tab === 'hue' ? (curvesChanged(hue) ? onLayer((old) => withHueCurves(old, Object.fromEntries(HUES.map((k) => [k, PLAIN_CURVE[k]])))) : null)
+      : tab === 'looks' ? null
       : filterHere ? filterWrite(chosen, text, null, 0, STANDARD) : null;
 
     const controls = (() => {
       if (tab === 'styles') return <Styles key={first.id} w={w} items={index?.items ?? []} first={first} chosen={chosen} text={text} textsOf={textsOf} pictures={pictures} second={second}
         current={filterHere} onShow={show} onRevert={revert} onWrite={(wr) => { void write(wr); }} />;
+      if (tab === 'looks') return <Looks key={first.id} words={w} projectId={projectId} first={first} chosen={chosen} clips={clips} text={text}
+        onShow={show} onRevert={revert} onWrite={(wr) => { void write(wr); }} />;
       if (layerIsFilter) return <Note>{w('filterLayer')}</Note>;
       if (isCube) return <Note>{w('fileLayer')}</Note>;
       if (tab === 'basic') return (
@@ -767,7 +771,7 @@ export function ColorDesk({ projectId, host, clips, current, timeMs, onShot, onS
         <div className="flex min-h-0 min-w-0 flex-col">
           <div role="tablist" aria-label={w('controls')} className="flex h-9 shrink-0 items-center gap-0.5 px-3">
             {TABS.map((k) => {
-              const off = (k !== 'styles' && (isCube || layerIsFilter)) || (k === 'hue' && allDrawn);
+              const off = (k !== 'styles' && k !== 'looks' && (isCube || layerIsFilter)) || (k === 'hue' && allDrawn);
               return (
                 <Tooltip key={k} label={k === 'hue' && allDrawn ? w('hueDrawn') : w(`tabTip.${k}`)} side="top">
                   <button type="button" role="tab" aria-selected={tab === k} disabled={off} onClick={() => setTab(k)}

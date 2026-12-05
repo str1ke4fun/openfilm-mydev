@@ -6,9 +6,10 @@
  * Pure: what a change writes (each clip's style, and the files) is worked out here from the clip's style and the texts
  * of its files; lib/color-files reads and writes them.
  */
-import { chainOf, ownLayer, partsOf, withChain, withInput, withLayer, withoutLayer, withScreen, OUTPUT, SDR_INPUT } from '../../../../src/color/chain.mjs';
+import { chainOf, ownLayer, partsOf, withChain, withInput, withLayer, withLook, withoutLayer, withScreen, OUTPUT, SDR_INPUT } from '../../../../src/color/chain.mjs';
 import { adjustOf, filterCtf, filterOfUrl, filterSlug, filterUrl, withAdjust, type Adjust, type FilterGrade } from '../../../../src/color/adjust.mjs';
 import { elementsOf, newCtf, setOp } from '../../../../src/color/edit.mjs';
+import { compiledTemplate, parseTemplate, templatePath } from './look-template.ts';
 import { declared, withDeclarations } from './clip-look.ts';
 import { withGrade } from './grade.ts';
 
@@ -169,6 +170,27 @@ export function filterWrite(clips: readonly ColorClip[], text: ColorText, filter
     const css = declared(clip.style ?? '', 'filter');
     const style = css != null ? withDeclarations(clip.style ?? '', { filter: withGrade(css, null) }) : clip.style;
     out.styles.push({ id: clip.id, style: withChain(style, chain) });
+  }
+  return out;
+}
+
+/**
+ * Each clip given the look template `slug` at `strength` (0–1): its compiled file (written here) in place of the same
+ * template at any other strength, after the footage's input and before the clip's own layers; its files OpenFilm
+ * brings for ordinary video included. Throws (Error) when the template is not read or not a manifest.
+ *
+ * A page or a still takes only a `screen` template: the workbench checks `look.kind` before it writes (lib/look-template).
+ */
+export function lookWrite(clips: readonly ColorClip[], text: ColorText, slug: string, strength: number, standard: Readonly<Record<string, string>>): ColorWrite {
+  const manifest = text(templatePath(slug));
+  if (typeof manifest !== 'string') throw new Error(`the template ${slug} is not read yet`);
+  const { path, text: ctf } = compiledTemplate(parseTemplate(manifest), strength);
+  const out: ColorWrite = { styles: [], files: [{ path, text: ctf }] };
+  const seen = new Set([path]);
+  for (const clip of clips) {
+    const chain = withLook(chainOf(clip.style), path);
+    for (const f of needed(chain, text, standard)) if (!seen.has(f.path)) { seen.add(f.path); out.files.push(f); }
+    out.styles.push({ id: clip.id, style: withChain(clip.style, chain) });
   }
   return out;
 }
