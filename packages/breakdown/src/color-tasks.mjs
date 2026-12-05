@@ -4,8 +4,10 @@ import { paletteDistance } from './caps/color/palette.mjs';
 
 export { paletteDistance };
 
-/** SPEC-012 v0: acceptance needs this much of the 17³ output cube. */
+/** SPEC-012 v0: nothing is accepted below this much of the 17³ output cube. */
 export const MIN_FILL = 0.95;
+/** §0.13: the ≤1.5 row additionally needs this fill; a thinner cube only reaches the tail row. */
+export const ACCEPT_FILL = 0.98;
 export const ACCEPT_MEAN = 1.5;
 export const ACCEPT_OVER5 = 0.02;
 export const TAIL_MEAN = 3;
@@ -39,8 +41,9 @@ export function verdictOf({ fit = null, coverage = null } = {}) {
     return { verdict: 'refuse', meanDE, over5, fill, reasons, next: ['more-samples', 'per-shot'] };
   }
   if (p90 !== null && p90 > P90_CHECK) reasons.push('p90-high');
+  if (fill < ACCEPT_FILL) reasons.push('coverage-tail');
 
-  if (meanDE <= ACCEPT_MEAN && over5 !== null && over5 <= ACCEPT_OVER5) {
+  if (meanDE <= ACCEPT_MEAN && over5 !== null && over5 <= ACCEPT_OVER5 && fill >= ACCEPT_FILL) {
     return { verdict: 'accept', meanDE, over5, fill, reasons, next: [] };
   }
   if (meanDE <= TAIL_MEAN) {

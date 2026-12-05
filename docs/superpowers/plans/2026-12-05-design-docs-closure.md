@@ -70,6 +70,8 @@ pnpm --filter openfilm build:ui             # 只在本 SPEC 改到 UI 时
 
 ## L2 · SPEC-012 色彩证据模型
 
+> 状态：已完成（2026-12-05）。逐镜头拟合与 `flat-highlight-curve`/`ambiguous-transfer` 警告延后，见闭环报告 §L2。
+
 前置：L1 的 `tree` 容器与编译器。
 
 1. `src/color/decompose.mjs`：`probe` / `sample` / `stats` / `palette` / `shots` 的纯函数层（先测签名与分位）。
@@ -145,4 +147,5 @@ pnpm --filter openfilm build:ui             # 只在本 SPEC 改到 UI 时
 | 循环 | 状态 | 报告 |
 | --- | --- | --- |
 | L1 SPEC-015 | 已完成（2026-12-05） | [closure report](2026-12-05-design-docs-closure-report.md) |
-| L2–L10 | 待开始 | — |
+| L2 SPEC-012 | 已完成（2026-12-05） | [closure report §L2](2026-12-05-design-docs-closure-report.md) |
+| L3–L10 | 待开始 | — |

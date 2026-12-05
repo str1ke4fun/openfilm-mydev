@@ -48,6 +48,7 @@ export const fitTreeCapability = {
           meanDE: metrics.mean,
           p50: metrics.p50,
           p90: metrics.p90,
+          p95: metrics.p95,
           p99: metrics.p99,
           maxDE: metrics.max,
           over5: metrics.over5,

@@ -23,15 +23,17 @@ function level(v, lo, hi) {
 }
 
 /**
- * A zone cast is named only past ΔE 3 from neutral, by the dominant Lab axis.
+ * A zone cast is named only past ΔE 3 from neutral (SPEC-012 §3.3). Lab blue carries a positive
+ * `a`, so a blue zone is called magenta only when its red content is at least 30 % of its blue —
+ * the ratio the spec's own led-visualizer example has (a/|b| 0.31–0.55).
  * @param {[number, number] | null} ab
  */
 function castOf(ab) {
   if (!ab) return null;
   const [a, b] = ab;
   if (Math.hypot(a, b) <= CAST_DISTANCE) return 'neutral';
-  if (Math.abs(a) >= Math.abs(b)) return a > 0 ? 'warm' : 'cool';
-  return b > 0 ? 'green' : 'magenta';
+  if (b >= 0) return a < 0 ? 'green' : 'warm';
+  return a >= 0.3 * -b ? 'magenta' : 'cool';
 }
 
 /** @param {unknown} v */

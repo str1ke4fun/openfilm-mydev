@@ -18,6 +18,11 @@ test('the acceptance table is the spec’s two rows and its floor', () => {
   assert.equal(a.verdict, 'accept-tail');
   assert.ok(a.reasons.includes('tail-high'), String(a.reasons));
 
+  /* §0.13: the ≤1.5 row needs ≥0.98 fill; 0.96 reaches the tail row, not plain acceptance */
+  const thin = verdictOf({ fit: fit(1.39, 0.014), coverage: coverage(0.96) });
+  assert.equal(thin.verdict, 'accept-tail');
+  assert.ok(thin.reasons.includes('coverage-tail'), String(thin.reasons));
+
   /* the same good mean cannot be accepted when the cube was not covered */
   const uncovered = verdictOf({ fit: fit(1.39, 0.014), coverage: coverage(0.9) });
   assert.equal(uncovered.verdict, 'refuse');

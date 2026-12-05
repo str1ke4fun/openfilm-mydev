@@ -2,14 +2,14 @@
 id: SPEC-012
 type: spec
 status: 草案
-implementation: 未实现
+implementation: 已实现（2026-12-05，证据层）
 date: 2026-11-24
 related: [SPEC-010, SPEC-011, R-511, RES-002, RES-004, RES-007, RES-008]
 ---
 
 # 色彩证据模型与原子能力：粗打标 + LLM 按需拆解
 
-> **实现进展（2026-12-04 回填）**：未实现。色彩卡、锚/树、`annotate(tree)`、覆盖率（mean/p90/over5）、逐镜头拟合、两个任务视图与评测均无代码；仓库里没有 `color-tree`。现有 `caps/color/` 只是测量原子，不是本文的证据树。
+> **实现进展（2026-12-05 回填）**：证据层已落地。`stats` 补 `chromaP50`、三带 AB 均值与四色相份额；`color-card/0`（§5.5 词表与可推导警告）由 `colorCardOf` 从 `material-card/0` 投影；`openfilm.look` 树增加 `annotations`/`sourceStats`，`colorTreeOf` 组装 anchor 视图、`fitResidual`（mean/p90/p95/over5）、`coverage` 与 `untested`；`color-tasks.mjs` 给出接受表门控（fill 0.95 地板、0.98 才给 accept）、初始探针与 apply 规划（amount 0.75、联合 + 调色板距离）；合成评测与结果见 `packages/breakdown/bench/results/2026-12-05.json`。**未实现**：逐镜头拟合（`planBreakdown` 以 `deferred` 明示）、`flat-highlight-curve`/`ambiguous-transfer` 警告（尚无证据生产者）、LLM 自动规划。闭环证据见 [L2 报告](../plans/2026-12-05-design-docs-closure-report.md)。
 
 > 关联：[SPEC-010](2026-11-23-reference-breakdown-design.zh-CN.md) 的 P2 色彩拆解/复刻、[SPEC-011](2026-11-24-audio-evidence-model-design.zh-CN.md) 的音频证据模型（同构的姊妹设计）、[RES-007](../research/2026-11-24-color-as-readable-tree.zh-CN.md) 的 `openfilm.look` 树、[RES-008](../research/2026-11-24-color-tree-on-real-clips.zh-CN.md) 的两段真实片段实测、R-511。
 > 日期：2026-11-24

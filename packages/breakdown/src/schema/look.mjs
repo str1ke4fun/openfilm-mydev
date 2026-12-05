@@ -120,6 +120,8 @@ export const LookTreeSchema = z.strictObject({
   untested: z.array(z.string()).default([]),
 });
 
+/** @typedef {import('zod').infer<typeof LookAnnotationsSchema>} LookAnnotations */
+/** @typedef {import('zod').infer<typeof LookSourceStatsSchema>} LookSourceStats */
 /** @typedef {import('zod').infer<typeof LookTreeSchema>} LookTree */
 /** @typedef {import('zod').infer<typeof OpSchema>} LookOp */
 

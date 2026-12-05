@@ -1,0 +1,1081 @@
+{
+  "schema": "bench/color-evidence/0",
+  "date": "2026-12-05",
+  "config": {
+    "width": 160,
+    "height": 160,
+    "frames": 3
+  },
+  "scenes": [
+    {
+      "id": "low-magenta",
+      "tags": {
+        "key": "low",
+        "contrast": "low",
+        "saturation": "high",
+        "cast": {
+          "shadow": "magenta",
+          "mid": "magenta",
+          "high": "magenta"
+        },
+        "hue": {
+          "warm": 0,
+          "green": 0,
+          "cool": 0,
+          "magenta": 1
+        }
+      },
+      "warnings": [
+        "sparse-highlights",
+        "magenta-dominant"
+      ],
+      "expected": {
+        "tags": {
+          "key": "low",
+          "contrast": "low",
+          "saturation": "high",
+          "cast": [
+            "magenta",
+            "magenta",
+            "magenta"
+          ],
+          "hue": "magenta"
+        },
+        "warnings": [
+          "sparse-highlights",
+          "magenta-dominant"
+        ]
+      },
+      "agreement": {
+        "matched": 7,
+        "total": 7,
+        "marks": [
+          {
+            "cell": "key",
+            "expected": "low",
+            "actual": "low",
+            "ok": true
+          },
+          {
+            "cell": "contrast",
+            "expected": "low",
+            "actual": "low",
+            "ok": true
+          },
+          {
+            "cell": "saturation",
+            "expected": "high",
+            "actual": "high",
+            "ok": true
+          },
+          {
+            "cell": "cast.shadow",
+            "expected": "magenta",
+            "actual": "magenta",
+            "ok": true
+          },
+          {
+            "cell": "cast.mid",
+            "expected": "magenta",
+            "actual": "magenta",
+            "ok": true
+          },
+          {
+            "cell": "cast.high",
+            "expected": "magenta",
+            "actual": "magenta",
+            "ok": true
+          },
+          {
+            "cell": "hue",
+            "expected": "magenta",
+            "actual": "magenta",
+            "ok": true
+          }
+        ]
+      },
+      "fit": {
+        "meanDE": 0.079,
+        "p50": 0.052,
+        "p90": 0.2,
+        "p95": 0.2,
+        "over5": 0,
+        "improvement": 0.997
+      },
+      "coverage": {
+        "fill": 0.001,
+        "cells": 3,
+        "samples": 19200
+      },
+      "verdict": {
+        "verdict": "refuse",
+        "reasons": [
+          "coverage-low"
+        ],
+        "next": [
+          "more-samples",
+          "per-shot"
+        ]
+      },
+      "palette": [
+        {
+          "lab": [
+            13.07,
+            30.74,
+            -14.31
+          ],
+          "hex": "#400a36",
+          "share": 0.6
+        },
+        {
+          "lab": [
+            26.76,
+            47.55,
+            -21.56
+          ],
+          "hex": "#731461",
+          "share": 0.2
+        },
+        {
+          "lab": [
+            4.29,
+            14.53,
+            -7.27
+          ],
+          "hex": "#1f051a",
+          "share": 0.2
+        },
+        {
+          "lab": [
+            4.29,
+            14.53,
+            -7.27
+          ],
+          "hex": "#1f051a",
+          "share": 0
+        },
+        {
+          "lab": [
+            4.29,
+            14.53,
+            -7.27
+          ],
+          "hex": "#1f051a",
+          "share": 0
+        }
+      ],
+      "paletteDistanceToGray": 24.088
+    },
+    {
+      "id": "high-warm",
+      "tags": {
+        "key": "high",
+        "contrast": "low",
+        "saturation": "mid",
+        "cast": {
+          "shadow": "warm",
+          "mid": "warm",
+          "high": "warm"
+        },
+        "hue": {
+          "warm": 1,
+          "green": 0,
+          "cool": 0,
+          "magenta": 0
+        }
+      },
+      "warnings": [],
+      "expected": {
+        "tags": {
+          "key": "high",
+          "contrast": "low",
+          "saturation": "mid",
+          "cast": [
+            "warm",
+            "warm",
+            "warm"
+          ],
+          "hue": "warm"
+        },
+        "warnings": []
+      },
+      "agreement": {
+        "matched": 7,
+        "total": 7,
+        "marks": [
+          {
+            "cell": "key",
+            "expected": "high",
+            "actual": "high",
+            "ok": true
+          },
+          {
+            "cell": "contrast",
+            "expected": "low",
+            "actual": "low",
+            "ok": true
+          },
+          {
+            "cell": "saturation",
+            "expected": "mid",
+            "actual": "mid",
+            "ok": true
+          },
+          {
+            "cell": "cast.shadow",
+            "expected": "warm",
+            "actual": "warm",
+            "ok": true
+          },
+          {
+            "cell": "cast.mid",
+            "expected": "warm",
+            "actual": "warm",
+            "ok": true
+          },
+          {
+            "cell": "cast.high",
+            "expected": "warm",
+            "actual": "warm",
+            "ok": true
+          },
+          {
+            "cell": "hue",
+            "expected": "warm",
+            "actual": "warm",
+            "ok": true
+          }
+        ]
+      },
+      "fit": {
+        "meanDE": 0.025,
+        "p50": 0.014,
+        "p90": 0.051,
+        "p95": 0.051,
+        "over5": 0,
+        "improvement": 0.999
+      },
+      "coverage": {
+        "fill": 0.001,
+        "cells": 3,
+        "samples": 19200
+      },
+      "verdict": {
+        "verdict": "refuse",
+        "reasons": [
+          "coverage-low"
+        ],
+        "next": [
+          "more-samples",
+          "per-shot"
+        ]
+      },
+      "palette": [
+        {
+          "lab": [
+            89.1,
+            1.42,
+            13.13
+          ],
+          "hex": "#eddec7",
+          "share": 0.6
+        },
+        {
+          "lab": [
+            93.78,
+            2.15,
+            10.55
+          ],
+          "hex": "#faebd9",
+          "share": 0.2
+        },
+        {
+          "lab": [
+            84.44,
+            1.16,
+            14.28
+          ],
+          "hex": "#e0d1b8",
+          "share": 0.2
+        },
+        {
+          "lab": [
+            84.44,
+            1.16,
+            14.28
+          ],
+          "hex": "#e0d1b8",
+          "share": 0
+        },
+        {
+          "lab": [
+            84.44,
+            1.16,
+            14.28
+          ],
+          "hex": "#e0d1b8",
+          "share": 0
+        }
+      ],
+      "paletteDistanceToGray": 30.359
+    },
+    {
+      "id": "cool-contrast",
+      "tags": {
+        "key": "low",
+        "contrast": "high",
+        "saturation": "high",
+        "cast": {
+          "shadow": "cool",
+          "mid": "cool",
+          "high": "cool"
+        },
+        "hue": {
+          "warm": 0,
+          "green": 0,
+          "cool": 1,
+          "magenta": 0
+        }
+      },
+      "warnings": [],
+      "expected": {
+        "tags": {
+          "key": "low",
+          "contrast": "high",
+          "saturation": "high",
+          "cast": [
+            "cool",
+            "cool",
+            "cool"
+          ],
+          "hue": "cool"
+        },
+        "warnings": []
+      },
+      "agreement": {
+        "matched": 7,
+        "total": 7,
+        "marks": [
+          {
+            "cell": "key",
+            "expected": "low",
+            "actual": "low",
+            "ok": true
+          },
+          {
+            "cell": "contrast",
+            "expected": "high",
+            "actual": "high",
+            "ok": true
+          },
+          {
+            "cell": "saturation",
+            "expected": "high",
+            "actual": "high",
+            "ok": true
+          },
+          {
+            "cell": "cast.shadow",
+            "expected": "cool",
+            "actual": "cool",
+            "ok": true
+          },
+          {
+            "cell": "cast.mid",
+            "expected": "cool",
+            "actual": "cool",
+            "ok": true
+          },
+          {
+            "cell": "cast.high",
+            "expected": "cool",
+            "actual": "cool",
+            "ok": true
+          },
+          {
+            "cell": "hue",
+            "expected": "cool",
+            "actual": "cool",
+            "ok": true
+          }
+        ]
+      },
+      "fit": {
+        "meanDE": 0.077,
+        "p50": 0.058,
+        "p90": 0.19,
+        "p95": 0.19,
+        "over5": 0,
+        "improvement": 0.994
+      },
+      "coverage": {
+        "fill": 0.001,
+        "cells": 3,
+        "samples": 19200
+      },
+      "verdict": {
+        "verdict": "refuse",
+        "reasons": [
+          "coverage-low"
+        ],
+        "next": [
+          "more-samples",
+          "per-shot"
+        ]
+      },
+      "palette": [
+        {
+          "lab": [
+            19.62,
+            8.02,
+            -28.34
+          ],
+          "hex": "#1a2e59",
+          "share": 0.6
+        },
+        {
+          "lab": [
+            80.28,
+            -4.03,
+            -30.24
+          ],
+          "hex": "#99ccff",
+          "share": 0.2
+        },
+        {
+          "lab": [
+            2.53,
+            2.84,
+            -10.12
+          ],
+          "hex": "#05081a",
+          "share": 0.2
+        },
+        {
+          "lab": [
+            2.53,
+            2.84,
+            -10.12
+          ],
+          "hex": "#05081a",
+          "share": 0
+        },
+        {
+          "lab": [
+            2.53,
+            2.84,
+            -10.12
+          ],
+          "hex": "#05081a",
+          "share": 0
+        }
+      ],
+      "paletteDistanceToGray": 15.358
+    },
+    {
+      "id": "mid-green",
+      "tags": {
+        "key": "mid",
+        "contrast": "low",
+        "saturation": "high",
+        "cast": {
+          "shadow": "green",
+          "mid": "green",
+          "high": "green"
+        },
+        "hue": {
+          "warm": 0,
+          "green": 1,
+          "cool": 0,
+          "magenta": 0
+        }
+      },
+      "warnings": [
+        "sparse-highlights"
+      ],
+      "expected": {
+        "tags": {
+          "key": "mid",
+          "contrast": "low",
+          "saturation": "high",
+          "cast": [
+            "green",
+            "green",
+            "green"
+          ],
+          "hue": "green"
+        },
+        "warnings": [
+          "sparse-highlights"
+        ]
+      },
+      "agreement": {
+        "matched": 7,
+        "total": 7,
+        "marks": [
+          {
+            "cell": "key",
+            "expected": "mid",
+            "actual": "mid",
+            "ok": true
+          },
+          {
+            "cell": "contrast",
+            "expected": "low",
+            "actual": "low",
+            "ok": true
+          },
+          {
+            "cell": "saturation",
+            "expected": "high",
+            "actual": "high",
+            "ok": true
+          },
+          {
+            "cell": "cast.shadow",
+            "expected": "green",
+            "actual": "green",
+            "ok": true
+          },
+          {
+            "cell": "cast.mid",
+            "expected": "green",
+            "actual": "green",
+            "ok": true
+          },
+          {
+            "cell": "cast.high",
+            "expected": "green",
+            "actual": "green",
+            "ok": true
+          },
+          {
+            "cell": "hue",
+            "expected": "green",
+            "actual": "green",
+            "ok": true
+          }
+        ]
+      },
+      "fit": {
+        "meanDE": 0.021,
+        "p50": 0.009,
+        "p90": 0.073,
+        "p95": 0.073,
+        "over5": 0,
+        "improvement": 0.999
+      },
+      "coverage": {
+        "fill": 0.001,
+        "cells": 3,
+        "samples": 19200
+      },
+      "verdict": {
+        "verdict": "refuse",
+        "reasons": [
+          "coverage-low"
+        ],
+        "next": [
+          "more-samples",
+          "per-shot"
+        ]
+      },
+      "palette": [
+        {
+          "lab": [
+            50.39,
+            -32.36,
+            30.29
+          ],
+          "hex": "#4d8542",
+          "share": 0.6
+        },
+        {
+          "lab": [
+            59.53,
+            -34.86,
+            33.48
+          ],
+          "hex": "#619e52",
+          "share": 0.2
+        },
+        {
+          "lab": [
+            40.81,
+            -27.78,
+            26.38
+          ],
+          "hex": "#3d6b33",
+          "share": 0.2
+        },
+        {
+          "lab": [
+            40.81,
+            -27.78,
+            26.38
+          ],
+          "hex": "#3d6b33",
+          "share": 0
+        },
+        {
+          "lab": [
+            40.81,
+            -27.78,
+            26.38
+          ],
+          "hex": "#3d6b33",
+          "share": 0
+        }
+      ],
+      "paletteDistanceToGray": 26.757
+    },
+    {
+      "id": "gray",
+      "tags": {
+        "key": "mid",
+        "contrast": "mid",
+        "saturation": "low",
+        "cast": {
+          "shadow": "neutral",
+          "mid": "neutral",
+          "high": "neutral"
+        },
+        "hue": {
+          "warm": 0,
+          "green": 0,
+          "cool": 0,
+          "magenta": 0
+        }
+      },
+      "warnings": [
+        "near-neutral"
+      ],
+      "expected": {
+        "tags": {
+          "key": "mid",
+          "contrast": "mid",
+          "saturation": "low",
+          "cast": [
+            "neutral",
+            "neutral",
+            "neutral"
+          ],
+          "hue": null
+        },
+        "warnings": [
+          "near-neutral"
+        ]
+      },
+      "agreement": {
+        "matched": 6,
+        "total": 6,
+        "marks": [
+          {
+            "cell": "key",
+            "expected": "mid",
+            "actual": "mid",
+            "ok": true
+          },
+          {
+            "cell": "contrast",
+            "expected": "mid",
+            "actual": "mid",
+            "ok": true
+          },
+          {
+            "cell": "saturation",
+            "expected": "low",
+            "actual": "low",
+            "ok": true
+          },
+          {
+            "cell": "cast.shadow",
+            "expected": "neutral",
+            "actual": "neutral",
+            "ok": true
+          },
+          {
+            "cell": "cast.mid",
+            "expected": "neutral",
+            "actual": "neutral",
+            "ok": true
+          },
+          {
+            "cell": "cast.high",
+            "expected": "neutral",
+            "actual": "neutral",
+            "ok": true
+          }
+        ]
+      },
+      "fit": {
+        "meanDE": 7.411,
+        "p50": 6.87,
+        "p90": 16.419,
+        "p95": 16.419,
+        "over5": 0.8,
+        "improvement": 0.62
+      },
+      "coverage": {
+        "fill": 0.001,
+        "cells": 3,
+        "samples": 19200
+      },
+      "verdict": {
+        "verdict": "refuse",
+        "reasons": [
+          "coverage-low"
+        ],
+        "next": [
+          "more-samples",
+          "per-shot"
+        ]
+      },
+      "palette": [
+        {
+          "lab": [
+            53.59,
+            0,
+            0
+          ],
+          "hex": "#808080",
+          "share": 0.6
+        },
+        {
+          "lab": [
+            82.05,
+            0,
+            0
+          ],
+          "hex": "#cccccc",
+          "share": 0.2
+        },
+        {
+          "lab": [
+            15.16,
+            0,
+            0
+          ],
+          "hex": "#262626",
+          "share": 0.2
+        },
+        {
+          "lab": [
+            15.16,
+            0,
+            0
+          ],
+          "hex": "#262626",
+          "share": 0
+        },
+        {
+          "lab": [
+            15.16,
+            0,
+            0
+          ],
+          "hex": "#262626",
+          "share": 0
+        }
+      ],
+      "paletteDistanceToGray": 0
+    },
+    {
+      "id": "flat-warm",
+      "tags": {
+        "key": "mid",
+        "contrast": "low",
+        "saturation": "high",
+        "cast": {
+          "shadow": "warm",
+          "mid": "warm",
+          "high": "warm"
+        },
+        "hue": {
+          "warm": 1,
+          "green": 0,
+          "cool": 0,
+          "magenta": 0
+        }
+      },
+      "warnings": [
+        "sparse-highlights"
+      ],
+      "expected": {
+        "tags": {
+          "key": "mid",
+          "contrast": "low",
+          "saturation": "high",
+          "cast": [
+            "warm",
+            "warm",
+            "warm"
+          ],
+          "hue": "warm"
+        },
+        "warnings": [
+          "sparse-highlights"
+        ]
+      },
+      "agreement": {
+        "matched": 7,
+        "total": 7,
+        "marks": [
+          {
+            "cell": "key",
+            "expected": "mid",
+            "actual": "mid",
+            "ok": true
+          },
+          {
+            "cell": "contrast",
+            "expected": "low",
+            "actual": "low",
+            "ok": true
+          },
+          {
+            "cell": "saturation",
+            "expected": "high",
+            "actual": "high",
+            "ok": true
+          },
+          {
+            "cell": "cast.shadow",
+            "expected": "warm",
+            "actual": "warm",
+            "ok": true
+          },
+          {
+            "cell": "cast.mid",
+            "expected": "warm",
+            "actual": "warm",
+            "ok": true
+          },
+          {
+            "cell": "cast.high",
+            "expected": "warm",
+            "actual": "warm",
+            "ok": true
+          },
+          {
+            "cell": "hue",
+            "expected": "warm",
+            "actual": "warm",
+            "ok": true
+          }
+        ]
+      },
+      "fit": {
+        "meanDE": 0.11,
+        "p50": 0.03,
+        "p90": 0.441,
+        "p95": 0.441,
+        "over5": 0,
+        "improvement": 0.996
+      },
+      "coverage": {
+        "fill": 0.001,
+        "cells": 3,
+        "samples": 19200
+      },
+      "verdict": {
+        "verdict": "refuse",
+        "reasons": [
+          "coverage-low"
+        ],
+        "next": [
+          "more-samples",
+          "per-shot"
+        ]
+      },
+      "palette": [
+        {
+          "lab": [
+            51.91,
+            12.26,
+            27.59
+          ],
+          "hex": "#9e734d",
+          "share": 0.6
+        },
+        {
+          "lab": [
+            57.09,
+            12.32,
+            28.97
+          ],
+          "hex": "#ad8057",
+          "share": 0.2
+        },
+        {
+          "lab": [
+            46.27,
+            10.78,
+            26.24
+          ],
+          "hex": "#8c6642",
+          "share": 0.2
+        },
+        {
+          "lab": [
+            46.27,
+            10.78,
+            26.24
+          ],
+          "hex": "#8c6642",
+          "share": 0
+        },
+        {
+          "lab": [
+            46.27,
+            10.78,
+            26.24
+          ],
+          "hex": "#8c6642",
+          "share": 0
+        }
+      ],
+      "paletteDistanceToGray": 23.375
+    },
+    {
+      "id": "cube",
+      "tags": {
+        "key": "mid",
+        "contrast": "mid",
+        "saturation": "high",
+        "cast": {
+          "shadow": "magenta",
+          "mid": "warm",
+          "high": "green"
+        },
+        "hue": {
+          "warm": 0.258,
+          "green": 0.2342,
+          "cool": 0.2306,
+          "magenta": 0.2772
+        }
+      },
+      "warnings": [],
+      "expected": {
+        "tags": {
+          "key": "mid",
+          "contrast": "mid",
+          "saturation": "high",
+          "cast": null,
+          "hue": null
+        },
+        "warnings": []
+      },
+      "agreement": {
+        "matched": 3,
+        "total": 3,
+        "marks": [
+          {
+            "cell": "key",
+            "expected": "mid",
+            "actual": "mid",
+            "ok": true
+          },
+          {
+            "cell": "contrast",
+            "expected": "mid",
+            "actual": "mid",
+            "ok": true
+          },
+          {
+            "cell": "saturation",
+            "expected": "high",
+            "actual": "high",
+            "ok": true
+          }
+        ]
+      },
+      "fit": {
+        "meanDE": 6.491,
+        "p50": 5.63,
+        "p90": 11.422,
+        "p95": 13.976,
+        "over5": 0.586,
+        "improvement": 0.614
+      },
+      "coverage": {
+        "fill": 0.286,
+        "cells": 1403,
+        "samples": 19200
+      },
+      "verdict": {
+        "verdict": "refuse",
+        "reasons": [
+          "coverage-low"
+        ],
+        "next": [
+          "more-samples",
+          "per-shot"
+        ]
+      },
+      "palette": [
+        {
+          "lab": [
+            63.13,
+            -20.63,
+            -0.47
+          ],
+          "hex": "#6ca399",
+          "share": 0.244
+        },
+        {
+          "lab": [
+            43.99,
+            49.98,
+            -55.16
+          ],
+          "hex": "#8748c5",
+          "share": 0.241
+        },
+        {
+          "lab": [
+            72.17,
+            -46.58,
+            51.96
+          ],
+          "hex": "#73c54b",
+          "share": 0.206
+        },
+        {
+          "lab": [
+            48.82,
+            45.26,
+            -2.1
+          ],
+          "hex": "#b75279",
+          "share": 0.159
+        },
+        {
+          "lab": [
+            53.63,
+            29,
+            46.12
+          ],
+          "hex": "#bf6a30",
+          "share": 0.15
+        }
+      ],
+      "paletteDistanceToGray": 27.74
+    }
+  ],
+  "summary": {
+    "agreement": {
+      "matched": 44,
+      "total": 44,
+      "rate": 1
+    },
+    "p95MaxControlled": 0.441,
+    "p95Cube": 13.976,
+    "fillMax": 0.286,
+    "verdicts": {
+      "accept": 0,
+      "acceptTail": 0,
+      "refuse": 7
+    }
+  }
+}

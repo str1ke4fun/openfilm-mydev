@@ -1,8 +1,9 @@
-# 设计文档闭环报告（L1 · SPEC-015 色彩复刻）
+# 设计文档闭环报告（L1–L2）
 
 > 分支：`feat/design-docs-closure`（worktree `.worktrees/feat/design-docs-closure`），基线 `dev` `6c80deb`。
-> 日期：2026-12-05。计划：[总闭环计划](2026-12-05-design-docs-closure.md)、[SPEC-015 计划](2026-11-23-color-replication.zh-CN.md)（22/22 勾选）。
-> 口径：只有本报告列出的命令实际跑过、输出如下，才把 SPEC-015 的 `implementation` 写成「已实现」。
+> 日期：2026-12-05。计划：[总闭环计划](2026-12-05-design-docs-closure.md)、[SPEC-015 计划](2026-11-23-color-replication.zh-CN.md)（22/22 勾选）、[SPEC-012 计划](2026-12-05-color-evidence-model.zh-CN.md)（15/15 勾选）。
+> 覆盖：L1 SPEC-015（本文 §1–§5）、L2 SPEC-012（本文 §L2）。
+> 口径：只有本报告列出的命令实际跑过、输出如下，才把 SPEC-015 / SPEC-012 的 `implementation` 写成「已实现」。
 
 ## 1. 落地项
 
@@ -62,3 +63,64 @@ pnpm --filter openfilm build:ui         # ✓ built in 8.27s（仅 chunk 体积�
 - `349e2f8` Color: the look CLI — make, list, show, apply, check, rm templates
 - `0a0587c` Color: look templates fitted from a shot or a picture, applied in the workbench
 - `024ddf5` Color: the synthetic bench, its baseline, and SPEC-015 closed
+
+---
+
+## L2 · SPEC-012 色彩证据模型（2026-12-05）
+
+### 1. 落地项
+
+| 里程碑 | 落地 | 位置 |
+| --- | --- | --- |
+| M1 色彩卡 | `stats` 补 `chromaP50`、三带 AB 均值（shadow `<p25`、mid `p25–p75`、high `>p75`）、四色相份额；`color-card/0` schema；`colorCardOf` 投影 §3.3 词表（key 30/60、contrast 40/70、saturation 8/15、cast ΔE>3）与可推导警告；`materialize` 带上新测量 | `packages/breakdown/src/caps/color/stats.mjs`、`card.mjs`、`src/schema/color-card.mjs`、`src/materialize.mjs` |
+| M2 树文档 | `openfilm.look` 增加可选 `annotations`/`sourceStats`；`colorTreeOf` 组装 anchor 视图、`fitResidual`（mean/p90/p95/over5）、`coverage`（lut17Fill/samples/shots）与 `untested`；`annotate` 只吃树 | `src/schema/look.mjs`、`src/caps/color/tree.mjs` |
+| M3 任务视图 | `verdictOf`：accept 需 mean ≤1.5、over5 ≤2% 且 fill ≥0.98；fill ≥0.95 才到 accept-tail（≤3 ΔE）；fill <0.95 或数字缺失一律拒收。`planBreakdown`：mixed-shots 才请求 fitPerShot，并以 `deferred` 明示未实现。`planApply`：amount 0.75、联合 + 调色板距离。`paletteDistance`：对称最近邻 ΔE00 均值 | `src/color-tasks.mjs`、`src/caps/color/palette.mjs` |
+| M4 评测与收尾 | 7 个 160×160×3 合成场景（5 个单色相三带场景 + 灰场 + 3-D 随机立方体对照），标签真值由绘制构造；结果 JSON 与阈值/确定性测试 | `packages/breakdown/bench/color-evidence.mjs`、`bench/results/2026-12-05.json`、`test/color-evidence.test.mjs` |
+
+M4 期间挖出并修掉两处真实缺陷：
+
+1. cast 词表轴向错位。原实现按 Lab 平面直接四分，把 SPEC-012 §5.5 示例中的洋红区（`a>0,b<0`，`a/|b|` 0.31–0.55）判到别的名字上；改为与示例一致的规则：`b≥0` 且 `a<0` 为 green、否则 warm；`b<0` 且 `a ≥ 0.3|b|` 为 magenta、否则 cool。
+2. 接受表的覆盖门控。实现最初只有 0.95 地板，SPEC §0.13 要求 ≤1.5 行在 17³ 填充率 ≥0.98 下才成立；改为 0.98 才给 accept，0.95–0.98 落 tail 并记 `coverage-tail` 理由。
+
+### 2. 验证输出
+
+```text
+node --test packages/breakdown/test/*.test.mjs
+  tests 194  pass 194  fail 0
+node packages/breakdown/bench/color-evidence.mjs
+  card agreement 44/44 (100.0%) p95 controlled 0.441 cube 13.976 fill max 0.286 -> accept 0 tail 0 refuse 7
+node packages/openfilm/scripts/sync-breakdown.mjs
+  breakdown vendor synced: 12 written, 0 removed
+node --test packages/openfilm/src/card-summary.test.mjs packages/openfilm/src/breakdown-cli.test.mjs
+  tests 43  pass 43  fail 0
+pnpm --filter breakdown typecheck     # 通过（无输出）
+pnpm --filter openfilm typecheck      # 通过（无输出）
+pnpm check:docs                       # docs check ok: 44 documents, 380 internal links, 0 errors
+```
+
+基准（`packages/breakdown/bench/results/2026-12-05.json`；数字以 JSON 为准）：
+
+- 受控单色相场景 fitTree p95 最大 0.441；3-D 随机立方体 13.976；灰场 16.419（见缺口）。
+- 全部 7 行 fill 最大 0.286，均判 refuse/`coverage-low`。合成分段场景不覆盖 sRGB 立方体，接受分支不在合成场景上伪造——它由 RES-008 的实测数字（B 1.39/1.4%/1.0、A 2.60/13.1%/0.974）在单元测试中覆盖。
+- 调色板距离（对灰场）：灰场自身 0，其余场景 15.358–30.359。
+
+### 3. 未做项
+
+- 逐镜头拟合：`planBreakdown` 以 `deferred: ['fitPerShot']` 明示，本轮不实现。
+- `flat-highlight-curve` / `ambiguous-transfer` 警告：schema 词表保留，尚无证据生产者，不凭空判。
+- LLM 自动规划：`planBreakdown`/`planApply` 是确定性视图；LLM 接口（§8）未接。
+- 六态置信与 `gate()`：属于 SPEC-017（L4）；本层只记录 `fitResidual` 与 `coverage` 原始证据。
+- 真实素材重跑：跨素材数字沿用 RES-008，未在新代码上重测。
+
+### 4. 已知缺口
+
+- 灰场 fit p95 16.419：无色度锚时按通道树的已知极限；评测把它排除在受控阈值之外，同时保留为对照行。
+- 立方体 fill 0.286：3-D 随机像素不是按通道树可表达的素材，这是对照而非缺陷。
+- `paletteDistance` 需要带 `lab` 的色板；`material-card/0` 的 `signature.palette` 只存 hex/share，评测改读 `palette` 能力记录。
+
+### 5. 提交
+
+- `178e15c` Color: a color card and its zone measurements (SPEC-012 M1)
+- `5cf4557` Color: a look tree carries its evidence (SPEC-012 M2)
+- `58475b3` Color: the breakdown and apply task views (SPEC-012 M3)
+- 本条提交：Color: the color evidence bench, and SPEC-012 closed

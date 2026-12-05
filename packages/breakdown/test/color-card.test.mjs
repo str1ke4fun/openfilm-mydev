@@ -74,13 +74,14 @@ test('thresholds are the spec’s: 30/60 for key, 40/70 for contrast, 8/15 for s
   assert.deepEqual([saturation(7.9), saturation(8), saturation(14.9), saturation(15)], ['low', 'mid', 'mid', 'high']);
 });
 
-test('a cast is named only past three ΔE from neutral, by the dominant axis per zone', () => {
+test('a cast is named only past three ΔE from neutral, in the spec’s families', () => {
   const tags = colorCardOf(materialCard({ shadowAB: [5, -1], midAB: [-1, 5], highAB: [2, -5] })).tags;
-  assert.equal(tags.cast.shadow, 'warm');
+  assert.equal(tags.cast.shadow, 'magenta');
   assert.equal(tags.cast.mid, 'green');
   assert.equal(tags.cast.high, 'magenta');
   assert.equal(colorCardOf(materialCard({ shadowAB: [2.9, 0] })).tags.cast.shadow, 'neutral');
-  assert.equal(colorCardOf(materialCard({ shadowAB: [-4, 0] })).tags.cast.shadow, 'cool');
+  assert.equal(colorCardOf(materialCard({ shadowAB: [-4, -1] })).tags.cast.shadow, 'cool');
+  assert.equal(colorCardOf(materialCard({ shadowAB: [4, 3] })).tags.cast.shadow, 'warm');
 });
 
 test('warnings say when a measurement cannot be trusted, and never on a healthy card', () => {
