@@ -1474,9 +1474,11 @@ const consentWhy = (consent) => (consent === 'human' ? 'it uploads the source' :
 function planLines(plan) {
   const p50 = (plan.cost.wallMs.p50 / 1000).toFixed(1);
   const p95 = (plan.cost.wallMs.p95 / 1000).toFixed(1);
-  const effects = plan.cost.effects;
+  const effects = plan.cost.effects ?? plan.effects;
+  const money = plan.cost.money;
   return [
-    `cost  ~${p50}–${p95} s  ·  money unknown`,
+    `cost  ~${p50}–${p95} s  ·  class ${plan.cost.class ?? 'unknown'}`,
+    money ? `money  ${money.amount} ${money.currency}  (${money.source})` : 'money  unknown',
     `touch network ${effects.network ? 'yes' : 'no'} · uploads source ${effects.uploadsSource ? 'yes' : 'no'} · writes evidence ${effects.writesEvidence ? 'yes' : 'no'}`,
   ];
 }
@@ -1530,7 +1532,7 @@ async function enrichPlanCommand(ctx, words) {
   /** @type {any} */
   let plan;
   try {
-    plan = host.buildEnrichPlan({ tagCard, field: gap, toolId, source });
+    plan = await host.buildEnrichPlan({ tagCard, field: gap, toolId, source });
   } catch (error) {
     return failed(ctx, 'enrich plan', error);
   }
@@ -1610,7 +1612,46 @@ async function enrichRunCommand(ctx, words) {
     return failed(ctx, 'enrich run', error);
   }
 
-  const verdict = host.planStatus(plan, { tagCard, sourceSha: source.sha256 });
+  /** @type {{ ok: boolean, reason?: string, cached?: boolean }} */
+  const verdict = record.status === 'ran' && String(record.plan?.binding?.sourceSha ?? '').toLowerCase() === String(source.sha256).toLowerCase()
+    ? { ok: true, cached: true }
+    : host.planStatus(plan, { tagCard, sourceSha: source.sha256 });
+  if (verdict.ok && verdict.cached) {
+    // The same plan runs once: a repeated call reads the recorded result and
+    // is not billed again. A new measurement needs a new plan for the new card.
+    const budget = checkBudget(book.raw);
+    const evidence = Array.isArray(record.evidence) ? record.evidence : [];
+    const warnings = Array.isArray(record.warnings) ? record.warnings : [];
+    if (ctx.json) {
+      /** @type {Envelope} */
+      const value = {
+        schema: ENVELOPE_SCHEMA,
+        ok: true,
+        command: 'enrich run',
+        cached: true,
+        costMs: Date.now() - ctx.started,
+        planId,
+        field: plan.field,
+        tool: plan.tool,
+        consent: plan.consent,
+        media: { path: file.path, sha256: String(source.sha256).toLowerCase() },
+        evidence,
+        revision: record.revision ?? null,
+        cost: { planned: plan.cost.money ?? null, actual: record.actualMoney ?? null, wallMs: record.actualCostMs ?? 0 },
+        budget: { used: budget.used, limit: budget.limit, day: budget.day },
+        warnings,
+        next: [],
+      };
+      return { code: /** @type {const} */ (0), lines: [JSON.stringify(value, null, 2)] };
+    }
+    const lines = [
+      `cached  ${planId}  already ran  ${record.runAt ?? 'earlier'}`,
+      `cost  ${plan.cost.money ? `${plan.cost.money.amount} ${plan.cost.money.currency}` : 'money unknown'}  ·  actual ${record.actualCostMs ?? 0} ms`,
+    ];
+    for (const item of evidence) lines.push(`evidence  ${item.cap} v${item.version}  ${item.confidence}`);
+    for (const warning of warnings) lines.push(`! ${warning}`);
+    return { code: /** @type {const} */ (0), lines };
+  }
   if (!verdict.ok) {
     book.set(planId, { ...record, status: 'stale' });
     await book.flush();
@@ -1628,9 +1669,12 @@ async function enrichRunCommand(ctx, words) {
     }
     return { code: /** @type {const} */ (2), lines: [], stderr: [`${ctx.run} breakdown enrich run: ${message}`] };
   }
-  const budget = checkBudget(book.raw);
+  const budget = checkBudget(book.raw, { money: plan.cost.money ?? null });
   if (!budget.ok) {
-    return failed(ctx, 'enrich run', new HostError('budget-exceeded', `${budget.used} runs on ${budget.day}; the limit is ${budget.limit}`));
+    const message = budget.reason === 'money'
+      ? `money budget: ${budget.planned} ${budget.currency} would exceed ${budget.limit} ${budget.currency} (spent ${budget.spent} ${budget.currency})`
+      : `${budget.used} runs on ${budget.day}; the limit is ${budget.limit}`;
+    return failed(ctx, 'enrich run', new HostError('budget-exceeded', message));
   }
   if (!plan.tool.cap) {
     return failed(ctx, 'enrich run', new HostError('tool-unavailable', `${plan.tool.id} has no runner in this build`));
@@ -1649,27 +1693,54 @@ async function enrichRunCommand(ctx, words) {
   }
 
   const after = await host.tagCardOf(source).catch(() => tagCard);
-  noteRun(book.raw);
-  book.set(planId, { ...record, status: 'ran', runAt: new Date().toISOString(), actualCostMs: result.costMs });
+  const evidence = (result.records ?? []).map((/** @type {any} */ item) => ({
+    cap: item.cap,
+    version: item.method?.version ?? 1,
+    confidence: item.confidence,
+    evidenceId: item.evidenceId,
+    ...(item.m !== undefined ? { m: item.m } : {}),
+    ...(item.md !== undefined ? { md: item.md } : {}),
+    ...(item.l !== undefined ? { l: item.l } : {}),
+  }));
+  const warnings = [...new Set((result.records ?? []).flatMap((/** @type {any} */ item) => item.warnings ?? []))].sort();
+  const revision = { before: tagCard.revision, after: after.revision };
+  const actualMoney = plan.cost.money ?? null;
+  const provider = plan.tool.provider ?? null;
+  const providerVersion = plan.tool.providerVersion ?? null;
+
+  noteRun(book.raw, { money: actualMoney });
+  book.set(planId, {
+    ...record,
+    status: 'ran',
+    runAt: new Date().toISOString(),
+    actualCostMs: result.costMs,
+    actualMoney,
+    provider,
+    providerVersion,
+    evidence,
+    warnings,
+    revision,
+  });
   book.audit({
     action: 'run',
     planId,
     cap: plan.tool.cap,
+    tool: { id: plan.tool.id, version: plan.tool.version },
+    provider,
+    providerVersion,
+    consent: plan.consent,
     costMs: result.costMs,
-    evidence: (result.records ?? []).map((/** @type {any} */ evidence) => evidence.evidenceId),
+    money: actualMoney,
+    records: evidence.map((/** @type {any} */ item) => ({ cap: item.cap, version: item.version, evidenceId: item.evidenceId })),
   });
   await book.flush();
 
-  const evidence = (result.records ?? []).map((/** @type {any} */ evidence) => ({
-    cap: evidence.cap,
-    version: evidence.method?.version ?? 1,
-    confidence: evidence.confidence,
-    ...(evidence.m !== undefined ? { m: evidence.m } : {}),
-    ...(evidence.md !== undefined ? { md: evidence.md } : {}),
-    ...(evidence.l !== undefined ? { l: evidence.l } : {}),
-  }));
-  const warnings = [...new Set((result.records ?? []).flatMap((/** @type {any} */ evidence) => evidence.warnings ?? []))].sort();
-  const published = { used: book.raw.budget.runs, limit: budget.limit, day: budget.day };
+  const published = {
+    used: book.raw.budget.runs,
+    limit: budget.limit,
+    day: budget.day,
+    ...(book.raw.budget.money && Object.keys(book.raw.budget.money).length ? { money: book.raw.budget.money } : {}),
+  };
 
   if (ctx.json) {
     /** @type {Envelope} */
@@ -1685,7 +1756,8 @@ async function enrichRunCommand(ctx, words) {
       consent: plan.consent,
       media: { path: file.path, sha256: String(source.sha256).toLowerCase() },
       evidence,
-      revision: { before: tagCard.revision, after: after.revision },
+      revision,
+      cost: { planned: plan.cost.money ?? null, actual: actualMoney, wallMs: result.costMs },
       budget: published,
       warnings,
       next: [],
@@ -1696,6 +1768,7 @@ async function enrichRunCommand(ctx, words) {
   const lines = [
     `run   ${planId}  ${plan.field} ← ${plan.tool.id}  ${Date.now() - ctx.started} ms`,
     `card  revision ${tagCard.revision} → ${after.revision}  ·  ${plan.field} ${after.facts?.[plan.field]?.state ?? 'unknown'}`,
+    `cost  ${actualMoney ? `${actualMoney.amount} ${actualMoney.currency}` : 'money unknown'}  ·  ${result.costMs} ms`,
   ];
   for (const item of evidence) lines.push(`evidence  ${item.cap} v${item.version}  ${item.confidence}`);
   for (const warning of warnings) lines.push(`! ${warning}`);
@@ -1740,6 +1813,10 @@ async function enrichStatusCommand(ctx, words) {
       consent: record.consent,
       createdAt: record.createdAt,
       ...(record.runAt ? { runAt: record.runAt } : {}),
+      ...(record.plan?.cost?.money || record.actualMoney
+        ? { money: { planned: record.plan?.cost?.money ?? null, actual: record.actualMoney ?? null } }
+        : {}),
+      ...(record.actualCostMs !== undefined ? { actualCostMs: record.actualCostMs } : {}),
     }))
     .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
   const summary = factsSummary(tagCard);
@@ -1770,7 +1847,12 @@ async function enrichStatusCommand(ctx, words) {
     const options = gap.options.map((/** @type {any} */ option) => `${option.tool} (${option.consent})`).join(', ');
     lines.push(`gap   ${gap.field}  ${gap.state}  ${gap.reason}${options ? `  → ${options}` : ''}`);
   }
-  for (const plan of plans) lines.push(`plan  ${plan.planId}  ${plan.field} ← ${plan.tool}  ${plan.status}  ${plan.consent}`);
+  for (const plan of plans) {
+    const cost = plan.money
+      ? `  ${plan.money.planned ? `${plan.money.planned.amount} ${plan.money.planned.currency}` : 'money unknown'} → ${plan.money.actual ? `${plan.money.actual.amount} ${plan.money.actual.currency}` : 'not run'}`
+      : '';
+    lines.push(`plan  ${plan.planId}  ${plan.field} ← ${plan.tool}  ${plan.status}  ${plan.consent}${cost}`);
+  }
   for (const warning of warnings) lines.push(`! ${warning}`);
   return { code: /** @type {const} */ (0), lines };
 }

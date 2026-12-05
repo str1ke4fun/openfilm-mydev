@@ -1,9 +1,10 @@
 // The enrich tool catalog: what could fill a gap, at what cost, and what it
-// touches. Estimates are for a minute of footage; `money: null` means the
-// price is unknown, so a host must not show it as free.
+// touches. Wall-time estimates are for a minute of footage. A local tool
+// genuinely costs no money; a provider price is unknown here and comes from a
+// project price table, so `money: null` means "unknown", never "free".
 
 /** @typedef {{ network: boolean, uploadsSource: boolean, writesEvidence: boolean }} Effects */
-/** @typedef {{ wallMs: { p50: number, p95: number }, money: null, effects: Effects }} Cost */
+/** @typedef {{ wallMs: { p50: number, p95: number }, money: { amount: number, currency: string, source: string } | null, effects: Effects }} Cost */
 /**
  * @typedef {{
  *   id: string, version: number, field: string, cap: string | null, costClass: 'local' | 'provider' | 'heavy',
@@ -12,10 +13,13 @@
  * }} ToolDef
  */
 
-/** @param {number} p50 @param {number} p95 @param {Partial<Effects>} effects @returns {Cost} */
-const cost = (p50, p95, effects = {}) => ({
+/** Work that runs on this machine has no external fee. */
+const LOCAL_MONEY = Object.freeze({ amount: 0, currency: 'USD', source: 'local' });
+
+/** @param {number} p50 @param {number} p95 @param {Partial<Effects>} effects @param {Cost['money']} [money] @returns {Cost} */
+const cost = (p50, p95, effects = {}, money = null) => ({
   wallMs: { p50, p95 },
-  money: null,
+  money,
   effects: { network: false, uploadsSource: false, writesEvidence: true, ...effects },
 });
 
@@ -55,7 +59,7 @@ const tools = [
     requires: ['audio.vad'],
     confidenceCap: 'estimated',
     consentFloor: 'auto',
-    cost: cost(500, 1500),
+    cost: cost(500, 1500, {}, LOCAL_MONEY),
   },
   {
     id: 'asr',
@@ -91,7 +95,7 @@ const tools = [
     requires: ['frame.frames'],
     confidenceCap: 'hypothesis',
     consentFloor: 'auto',
-    cost: cost(3000, 9000),
+    cost: cost(3000, 9000, {}, LOCAL_MONEY),
   },
   {
     id: 'sections.model',
@@ -103,7 +107,7 @@ const tools = [
     requires: ['audio.pcm'],
     confidenceCap: 'hypothesis',
     consentFloor: 'auto',
-    cost: cost(2000, 6000),
+    cost: cost(2000, 6000, {}, LOCAL_MONEY),
   },
   {
     id: 'motion.hires',
@@ -115,7 +119,7 @@ const tools = [
     requires: ['frame.frames'],
     confidenceCap: 'estimated',
     consentFloor: 'auto',
-    cost: cost(4000, 12000),
+    cost: cost(4000, 12000, {}, LOCAL_MONEY),
   },
 ];
 
@@ -149,12 +153,17 @@ export function toolsForField(field, { providers } = {}) {
 }
 
 /**
- * Consent follows what the tool touches, not how long it takes.
+ * Consent follows what the tool touches, not how long it takes. An unknown
+ * price is not free: it needs a confirmation. A price above the declared human
+ * limit needs a person.
  * @param {ToolDef} tool
+ * @param {{ money?: Cost['money'], humanLimit?: number }} [options]
  * @returns {'auto' | 'confirm' | 'human'}
  */
-export function consentFor(tool) {
+export function consentFor(tool, { money = tool.cost.money, humanLimit } = {}) {
   if (tool.cost.effects.uploadsSource) return 'human';
+  if (money == null) return 'confirm';
+  if (typeof humanLimit === 'number' && Number.isFinite(humanLimit) && money.amount >= humanLimit) return 'human';
   if (tool.cost.effects.network) return 'confirm';
   return 'auto';
 }

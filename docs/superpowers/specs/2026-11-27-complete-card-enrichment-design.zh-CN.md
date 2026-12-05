@@ -3,7 +3,7 @@ id: SPEC-018
 title: 完整素材卡与分层增强协议
 type: spec
 status: 草案
-implementation: 部分实现
+implementation: 已实现（2026-12-05，M1–M4；真实厂商 provider 未测）
 date: 2026-11-27
 related: [SPEC-013, SPEC-014, SPEC-017, RES-019, R-514, R-515, R-517, R-518]
 ---
@@ -16,11 +16,21 @@ related: [SPEC-013, SPEC-014, SPEC-017, RES-019, R-514, R-515, R-517, R-518]
 > - 宿主：`packages/openfilm/src/breakdown-host.mjs` 新增 `tagCardOf`、`buildEnrichPlan`、`planStatus`；`packages/openfilm/src/enrich-store.mjs` 写 `.film/enrich-plans.json`（`enrich-plans/0`，`plans` / `audit` / `budget{day,runs}`，按 UTC 日默认 50 次，原子写，未知字段保留，损坏读空并报告）。
 > - CLI：`openfilm breakdown card` 的 `--json` 新增 `tagCard`，人类行新增 `facts` 计数与 `gap` 行；`enrich plan <path> --gap <field> [--tool <id>]`；`enrich run <planId> [--confirm]`（`auto` 直跑；`confirm|human` 无 `--confirm` 退出 2 `needs-confirmation`；绑定不符 `plan-stale`；超预算 `budget-exceeded`；每次运行写审计并重投影）；`enrich status <path>` 列出三态、缺口与计划。
 > - 测试：`packages/breakdown/test/tag-card.test.mjs`（8 例）、`test/enrich.test.mjs`（5 例）、`packages/openfilm/src/enrich-store.test.mjs`（4 例）、`packages/openfilm/src/breakdown-cli.test.mjs` 的 6 个 enrich 用例。
-> 未落地：真实 OCR / 人脸 / ASR / VAD provider 与计费（`money` 恒为 `null`）、Studio 的 `/files/cards` 缺口 UI、`enrich status` 之外的计划续跑与取消。
+> 未落地：真实厂商 OCR / 人脸 / ASR / VAD 客户端的联网调用与真实计费（见下段）、Studio 的 `/files/cards` 缺口 UI、`enrich status` 之外的计划续跑与取消。
 > 关联：[SPEC-017](2026-11-27-breakdown-evidence-validity-design.zh-CN.md) 的证据有效性、弃权与消费门控、[SPEC-013](2026-11-24-portable-evidence-package-design.zh-CN.md) 的证据包契约、[SPEC-014](2026-11-25-material-cards-ui-and-agent-loop-design.zh-CN.md) 的素材卡 UI 与 Agent 闭环、[RES-019](../research/2026-11-27-wingman-library-capability-measurement.zh-CN.md) 的实测边界。
 > 日期：2026-11-27
 > 范围：定义“完整素材卡”的组成、模型消费契约、按成本选择增强的流程，以及宿主如何强制预算与授权。
 > 不做什么：本文件不定义具体算法阈值，不实现 provider，不做无限画布的素材生成；生成只作为预留边界讨论。
+
+> **实现进展（2026-12-05 落地 M3–M4）**：`money` 从恒为 `null` 变为“价目表可报价、无价即未知”；预算同时计次数与金额；运行回写实际金额、provider 与证据版本；同计划重跑命中缓存不重复计费；同 cap 同级别的分歧以 `conflict` + `alternatives` 呈现。真实厂商客户端仍未测。
+> - 价目表与报价：`packages/breakdown/src/enrich/pricing.mjs`（`enrich-prices/0`：单一币种、`humanLimit`、按工具 `perMinute` + `source`；`quoteFor` = `perMinute × 秒 / 60`，6 位小数；无条目/无时长/无表 → `null`，未知不等于免费）。
+> - 授权：`catalog.mjs` 本地工具（vad、transition.classify、sections.model、motion.hires）`money = { amount: 0, currency: 'USD', source: 'local' }`，目录仍不含任何厂商单价；`consentFor(tool, { money, humanLimit })` 顺序为上传原片 → `human`、未知价 → `confirm`、金额 ≥ `humanLimit` → `human`、联网 → `confirm`、否则 `auto`。
+> - 计划：`enrich/plan.mjs` 的 `buildPlan` 吸收 `durationSec` / `prices` / `providerVersion`，输出 `cost.money`、`cost.class`、`cost.confidenceCap`、顶层 `effects`、`tool.provider`/`providerVersion`；`binding.paramsHash` 含 provider 版本；`planMatches` 依序返回 `source-changed` / `card-changed` / `tool-changed` / `provider-changed` / `plan-expired`。
+> - 宿主：`breakdown-host.mjs` 懒读 `.film/enrich-prices.json`（缺失为空表；解析或读取失败 → `prices-invalid`，不当作免费）；provider 版本沿 `tool.provider` 路径读取对象上的 `version`；`probe` 仍先过 SPEC-016 §10.3 的 G10 门——注入 provider 也不能绕过 `veto`（宿主测试断言 OCR 被拒且不写证据）。
+> - 台账与 CLI：`enrich-store.mjs` 的 `budget` 扩为 `{ day, runs, money }` 并支持 `limits.money`；`checkBudget` 分别以 `runs` / `money` 拒绝并回报 spent/planned/limit；`noteRun` 累计金额；`breakdown-cli.mjs` 的 `enrich plan` 显示 `money` 行、`enrich run` 超额不调 probe、成功写 `actualMoney`/`provider`/`providerVersion` 与 `records[{cap, version, evidenceId}]`，同计划重跑返回 `cached: true`，`enrich status` 附 `planned → actual`。
+> - 冲突：`tag-card.mjs` 对同一 `cap`、同级置信、`m/md/l` 载荷不同的可消费记录给出 `state: 'conflict'`、`reason: 'evidence-conflict'`、保留双方 `evidence` 与 `alternatives`，不选边；字段进入 `unknowns`，卡级 warning `evidence-conflict`，affordance 按 `hypothesis` 被挡；不同 cap（如 `ocr` + `packaging`）不误报。
+> - 测试：`packages/breakdown/test/enrich.test.mjs`（12 例）、`test/tag-card.test.mjs`（13 例）、`packages/openfilm/src/enrich-store.test.mjs`（4 例）、`breakdown-cli.test.mjs`（40 例）、`breakdown-host.test.mjs`（13 例）；breakdown 全量 227 例通过。
+> 未测：真实厂商 OCR / 人脸 / ASR 的联网客户端、报价与账单（本仓库无凭据，也无可复现服务）。协议、注入式 provider、版本审计与预算路径已验证；换成真实客户端属于接线工作，不改变本契约。
 
 ## 0. 结论
 

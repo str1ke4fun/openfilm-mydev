@@ -305,5 +305,6 @@ export { DUPLICATE_LIMIT, FPS_FLOOR, jointOf } from './joint.mjs';
 export { BIN_EDGES, CORPUS_LAYERS, bucketOf, calibrate, nominalScore } from './calibration.mjs';
 export { ENRICH_TOOLS, toolsForField, consentFor } from './enrich/catalog.mjs';
 export { buildPlan, planMatches } from './enrich/plan.mjs';
+export { parsePrices, quoteFor } from './enrich/pricing.mjs';
 export { SCHEMAS, JSON_SCHEMAS, jsonSchema } from './schema/index.mjs';
 export { paramsHash, cacheKey, inputFingerprint } from './hash.mjs';

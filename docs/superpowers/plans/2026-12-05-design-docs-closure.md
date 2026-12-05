@@ -105,8 +105,10 @@ pnpm --filter openfilm build:ui             # 只在本 SPEC 改到 UI 时
 
 ## L5 · SPEC-018 完整卡增强
 
+> 状态：已完成（2026-12-05；真实厂商客户端未测）。M3 落地价目表 `enrich-prices/0`（按片长报价、未知价升授权、运行次数与金额双预算、实记金额与 provider 回写、同计划重跑命中缓存）；M4 统一 enrich 协议补齐 provider 版本绑定/审计与同级冲突可见。真实 OCR / 人脸 / ASR 联网客户端与计费未实现也未测（无凭据与可复现服务），宿主对 OCR 维持 G10 `veto`。逐项计划见 [2026-12-05-enrichment-cost-providers.zh-CN.md](2026-12-05-enrichment-cost-providers.zh-CN.md)，记录见闭环报告 §L5。
+
 1. M3：货币成本、实记成本回看、预算授权；`money: null` 只在无定价时出现。
-2. M4：真实 OCR / 人脸 / ASR provider，走统一 `enrich` 协议与缓存键。
+2. M4：统一 enrich 协议下的 OCR / 人脸 / ASR 接入点、provider 版本审计与冲突可见；真实厂商客户端不在本轮。
 
 验收：预算超限时 `enrich` 拒绝而不是静默截断；同一输入重复运行命中缓存。
 
@@ -154,4 +156,5 @@ pnpm --filter openfilm build:ui             # 只在本 SPEC 改到 UI 时
 | L2 SPEC-012 | 已完成（2026-12-05） | [closure report §L2](2026-12-05-design-docs-closure-report.md) |
 | L3 SPEC-016 | 已完成（2026-12-05） | [closure report §L3](2026-12-05-design-docs-closure-report.md) |
 | L4 SPEC-017 | 已完成（2026-12-05；T1 未测） | [closure report §L4](2026-12-05-design-docs-closure-report.md) |
-| L5–L10 | 待开始 | — |
+| L5 SPEC-018 | 已完成（2026-12-05；真实厂商客户端未测） | [closure report §L5](2026-12-05-design-docs-closure-report.md) |
+| L6–L10 | 待开始 | — |

@@ -234,3 +234,46 @@ pnpm check:docs                               # docs check ok: 44 documents, 395
 ### 5. 提交
 
 - 本条提交：Validity: a calibration artifact, multi-view sections, and joint confidence (SPEC-017 closed)
+
+## L5 · SPEC-018 完整卡增强（2026-12-05）
+
+### 1. 落地项
+
+- 价目表：`packages/breakdown/src/enrich/pricing.mjs` 新增 `enrich-prices/0`（单一币种、`humanLimit`、按工具 `perMinute` 与 `source`）；`quoteFor` 按片长报价并保留 6 位小数；无条目、无时长、无价目表一律 `null`——未知不是免费。
+- 授权：本地工具声明 `money { amount: 0, currency: 'USD', source: 'local' }`；`consentFor` 按“上传原片 → 未知价 → 超过 humanLimit → 联网 → 本地”升到 `human`/`confirm`/`auto`。
+- 计划：`buildPlan` 计算 `cost.money`/`consent`，计划带 `cost.class`、`cost.confidenceCap`、顶层 `effects`、`tool.provider`/`providerVersion`；绑定哈希吸收 provider 版本；`planMatches` 依序判 `source-changed`/`card-changed`/`tool-changed`/`provider-changed`/`plan-expired`。
+- 宿主：懒读 `.film/enrich-prices.json`（损坏 → `prices-invalid`）；provider 版本沿 `tool.provider` 读取；`buildEnrichPlan` 传片长、价目表与 provider 版本；G10 `veto` 保持不变，注入 provider 也不能让被否决能力运行或写证据。
+- 台账与 CLI：`enrich-store.mjs` 的预算扩为每日次数 + 分币种金额，`checkBudget` 以 `runs`/`money` 拒绝并回报 spent/planned/limit，`noteRun` 累计实际金额；`enrich plan` 显示 `money` 行；`enrich run` 超额不调 probe，成功写 `actualMoney`/`provider`/`providerVersion` 与 `records[{cap, version, evidenceId}]`，同一计划重跑 `cached: true` 不重复计费；`enrich status` 附 `planned → actual`。
+- 冲突：`tag-card/1` 对同 cap、同级置信、载荷不同的记录给出 `conflict` 状态 + 双方 `evidence` + `alternatives`，不选边；卡级 `evidence-conflict` warning，affordance 按 `hypothesis` 被挡；`ocr` + `packaging` 不同 cap 不误报。
+- 测试新增/更新：`enrich.test.mjs` 12 例（报价、未知价授权、humanLimit、坏表、plan 绑定与 provider 版本变化）、`tag-card.test.mjs` 13 例（冲突、重复同答、跨 cap、强度差）、`enrich-store.test.mjs` 4 例（次数预算跨日、金额拒绝、分币种累计、未知价不拦金额）、CLI 40 例（含金额预算、实记回写、缓存重跑、provider 变化 stale）、宿主 13 例（含价目表与坏表、G10 否决不可注入绕过、`stats`→`color` 填充）。
+
+### 2. 验证输出
+
+```text
+node --test packages/breakdown/test/*.test.mjs
+  tests 227  pass 227  fail 0
+node packages/openfilm/scripts/sync-breakdown.mjs
+  breakdown vendor synced: 2 written, 0 removed
+node --test packages/openfilm/src/breakdown-cli.test.mjs packages/openfilm/src/breakdown-host.test.mjs packages/openfilm/src/enrich-store.test.mjs
+  tests 57  pass 57  fail 0
+pnpm --filter breakdown typecheck   # 通过（无输出）
+pnpm --filter openfilm typecheck    # 通过（无输出）
+pnpm check:docs                     # docs check ok: 44 documents, 399 internal links, 0 errors
+```
+
+### 3. 未做项
+
+- 真实厂商 OCR / 人脸 / ASR 联网客户端、真实报价与账单：本仓库无凭据，也无可复现服务。验证的是协议、注入式 provider、版本审计与预算路径；换成真实客户端属接线，不改契约。
+- Studio 的 `/files/cards` 缺口 UI 与 `enrich status` 之外的计划续跑/取消：归 SPEC-019/路线图。
+- OCR 在本构建维持 G10 `veto`（SPEC-016 §10.3）：宿主与 CLI 在运行前拒绝，CLI 端到端填充以假宿主注入 `frame.ocr` 验证，宿主端只断言否决不可绕过。
+
+### 4. 已知缺口
+
+- 价目表只有单币种；跨币种计划需要多张表或换算来源，本轮不做。
+- 金额预算按计划估算拒绝；实际金额若高于估算，只在运行后累计、不回溯拒绝（无法在调用前知道真实价）。
+- 冲突只比较同一 cap 的同级证据；“不同工具各自描述同一字段”仍按字段合并顺序展示，不算冲突。
+- 缓存命中只看计划已跑且 source sha 一致；删除/重建证据库后重跑同一计划会重新计费。
+
+### 5. 提交
+
+- 本条提交：Enrich: priced plans, a money budget, and visible conflicts (SPEC-018 closed)

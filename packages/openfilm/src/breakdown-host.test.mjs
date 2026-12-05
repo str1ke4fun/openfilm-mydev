@@ -220,6 +220,87 @@ test('probe runs one capability and stores it, and absent models stay unsupporte
   assert.ok((await host.recordsOf(asset.sha256)).some((record) => record.cap === 'stats'));
 });
 
+test('a plan is priced from the project table; a broken table is an error, not free', async (t) => {
+  const root = await project(t, {
+    'assets/a.mp4': '',
+    '.film/enrich-prices.json': JSON.stringify({
+      schema: 'enrich-prices/0',
+      currency: 'USD',
+      entries: [{ tool: 'ocr', perMinute: 0.6, source: 'test vendor' }],
+    }),
+  });
+  const base = synthetic();
+  const providers = {
+    frame: {
+      ...base.frame,
+      ocr: lib.createSyntheticOcrProvider({ tracks: [{ t0: 0, t1: 1, text: 'HELLO', bbox: [0, 0, 1, 1] }] }),
+    },
+    audio: base.audio,
+  };
+  const inspect = async () => ({ sha256: 'a'.repeat(64), duration: 60, tech: { width: 48, height: 27, fps: 8, audio: { sr: 8000, ch: 1 } } });
+  const host = await createBreakdownHost({ project: root, providers, inspect });
+  const file = await host.lookup('assets/a.mp4');
+  const source = await host.sourceOf(file);
+  const card = await host.tagCardOf(source);
+  const plan = await host.buildEnrichPlan({ tagCard: card, field: 'text', toolId: 'ocr', source });
+  assert.deepEqual(plan.cost.money, { amount: 0.6, currency: 'USD', source: 'test vendor' });
+  assert.equal(plan.consent, 'confirm');
+
+  await writeFile(join(root, '.film', 'enrich-prices.json'), '{ not json');
+  const broken = await createBreakdownHost({ project: root, providers, inspect });
+  await assert.rejects(
+    broken.buildEnrichPlan({ tagCard: card, field: 'text', toolId: 'ocr', source }),
+    (error) => error.code === 'prices-invalid' && /enrich-prices\.json/.test(error.message),
+  );
+});
+
+test('an injected OCR provider does not lift the G10 veto', async (t) => {
+  const root = await project(t, { 'assets/a.mp4': '' });
+  const base = synthetic();
+  const providers = {
+    frame: {
+      ...base.frame,
+      ocr: lib.createSyntheticOcrProvider({ tracks: [{ t0: 0.5, t1: 1.5, text: 'HELLO', bbox: [10, 10, 60, 24] }] }),
+    },
+    audio: base.audio,
+  };
+  const inspect = async () => ({ sha256: 'b'.repeat(64), duration: 6, tech: { width: 48, height: 27, fps: 8, audio: { sr: 8000, ch: 1 } } });
+  const host = await createBreakdownHost({ project: root, providers, inspect });
+  const source = await host.sourceOf(await host.lookup('assets/a.mp4'));
+
+  const before = await host.tagCardOf(source);
+  assert.equal(before.facts.text.state, 'unknown', 'the provider exists but has not run');
+  assert.equal(before.facts.text.reason, 'not-probed');
+
+  const plan = await host.buildEnrichPlan({ tagCard: before, field: 'text', toolId: 'ocr', source });
+  assert.equal(plan.consent, 'confirm');
+  assert.equal(plan.cost.money, null, 'no price table, no invented price');
+
+  // SPEC-016 §10.3: the fixed real-corpus verdict is not bypassable by handing the host a provider. A vetoed
+  // capability runs no algorithm and stores nothing, so the card cannot quietly turn "refused" into "measured".
+  await assert.rejects(host.probe('ocr', { source }), (error) => error.code === 'vetoed-capability' && /ocr/.test(error.message));
+  const after = await host.tagCardOf(source);
+  assert.equal(after.revision, before.revision, 'a refused capability writes no evidence');
+  assert.equal(after.facts.text.state, 'unknown');
+});
+
+test('a permitted capability fills its field through the same probe protocol', async (t) => {
+  const root = await project(t, { 'assets/a.mp4': '' });
+  const inspect = async () => ({ sha256: 'f'.repeat(64), duration: 4, tech: { width: 48, height: 27, fps: 8 } });
+  const host = await createBreakdownHost({ project: root, providers: synthetic(), inspect });
+  const source = await host.sourceOf(await host.lookup('assets/a.mp4'));
+
+  const before = await host.tagCardOf(source);
+  assert.equal(before.facts.color.state, 'unknown');
+  const result = await host.probe('stats', { source });
+  assert.ok(result.records.length > 0);
+
+  const after = await host.tagCardOf(source);
+  assert.notEqual(after.facts.color.state, 'unknown', 'the probe filled the field it measures');
+  assert.deepEqual(after.facts.color.evidence, result.records.map((record) => record.evidenceId));
+  assert.equal(after.revision, before.revision + result.records.length);
+});
+
 test('the analysis lock keeps a second writer out and takes over a stale one', async (t) => {
   const root = await project(t);
   const lock = join(root, '.film', 'analysis', '.lock');

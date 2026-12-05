@@ -13,9 +13,11 @@ export const ENRICH_VERSION = 1;
 export const DEFAULT_DAILY_LIMIT = 50;
 
 /** @typedef {{ plan: any, source: { sha256: string, duration?: number, id?: string }, status: string, consent: string,
- *   createdAt?: string, runAt?: string, actualCostMs?: number, error?: string, [field: string]: any }} PlanRecord */
+ *   createdAt?: string, runAt?: string, actualCostMs?: number, actualMoney?: { amount: number, currency: string, source: string } | null,
+ *   provider?: string | null, providerVersion?: string | number | null, error?: string, [field: string]: any }} PlanRecord */
 /** @typedef {{ schema: string, version: number, at?: string, plans: Record<string, PlanRecord>,
- *   audit: Record<string, any>[], budget: { day: string, runs: number }, [field: string]: any }} EnrichBook */
+ *   audit: Record<string, any>[], budget: { day: string, runs: number, money?: Record<string, number> },
+ *   limits?: { runs?: number, money?: Record<string, number> }, [field: string]: any }} EnrichBook */
 
 /** @param {string} project */
 export const enrichFile = (project) => join(project, '.film', 'enrich-plans.json');
@@ -34,7 +36,7 @@ export function emptyEnrich({ now = Date.now() } = {}) {
     at: new Date(now).toISOString(),
     plans: {},
     audit: [],
-    budget: { day: dayOf(now), runs: 0 },
+    budget: { day: dayOf(now), runs: 0, money: {} },
   };
 }
 
@@ -45,27 +47,67 @@ function isBook(raw) {
     && typeof /** @type {any} */ (raw).plans === 'object';
 }
 
+/** @param {number} value */
+const round6 = (value) => Math.round(value * 1e6) / 1e6;
+
 /**
- * The budget is per project and per UTC day. Exceeding it is reported, never silently downgraded.
+ * The budget is per project and per UTC day, in runs and in money. Exceeding
+ * either one is reported and refused, never silently downgraded.
  * @param {EnrichBook} book
- * @param {{ now?: number, limit?: number }} [options]
+ * @param {{ now?: number, limit?: number, money?: { amount: number, currency: string } | null }} [options]
  */
-export function checkBudget(book, { now = Date.now(), limit = DEFAULT_DAILY_LIMIT } = {}) {
+export function checkBudget(book, { now = Date.now(), limit = DEFAULT_DAILY_LIMIT, money = null } = {}) {
   const day = dayOf(now);
-  const runs = book?.budget?.day === day ? Number(book.budget.runs) || 0 : 0;
-  return runs >= limit
-    ? { ok: /** @type {const} */ (false), reason: 'budget-exceeded', used: runs, limit, day }
-    : { ok: /** @type {const} */ (true), used: runs, limit, day };
+  const today = book?.budget?.day === day;
+  const runs = today ? Number(book.budget.runs) || 0 : 0;
+  const runLimit = Number.isFinite(Number(book?.limits?.runs)) ? Number(book.limits.runs) : limit;
+  if (runs >= runLimit) {
+    return { ok: /** @type {const} */ (false), reason: 'runs', used: runs, limit: runLimit, day };
+  }
+  const spent = today && book.budget.money && typeof book.budget.money === 'object' ? book.budget.money : {};
+  const moneyLimits = book?.limits?.money && typeof book.limits.money === 'object' ? book.limits.money : {};
+  const currency = typeof money?.currency === 'string' ? money.currency : '';
+  const amount = Number(money?.amount);
+  const moneyLimit = currency ? Number(moneyLimits[currency]) : NaN;
+  if (currency && Number.isFinite(amount) && Number.isFinite(moneyLimit)) {
+    const already = Number(spent[currency]) || 0;
+    if (already + amount > moneyLimit) {
+      return {
+        ok: /** @type {const} */ (false),
+        reason: 'money',
+        currency,
+        spent: round6(already),
+        planned: round6(amount),
+        limit: moneyLimit,
+        day,
+      };
+    }
+    return {
+      ok: /** @type {const} */ (true),
+      used: runs,
+      limit: runLimit,
+      money: { currency, spent: round6(already), planned: round6(amount), limit: moneyLimit },
+      day,
+    };
+  }
+  return { ok: /** @type {const} */ (true), used: runs, limit: runLimit, day };
 }
 
 /**
- * Count one run against today's budget, resetting yesterday's counter.
- * @param {EnrichBook} book @param {{ now?: number }} [options]
+ * Count one run against today's budget, resetting yesterday's counters.
+ * @param {EnrichBook} book
+ * @param {{ now?: number, money?: { amount: number, currency: string } | null }} [options]
  */
-export function noteRun(book, { now = Date.now() } = {}) {
+export function noteRun(book, { now = Date.now(), money = null } = {}) {
   const day = dayOf(now);
-  if (book.budget?.day !== day) book.budget = { day, runs: 0 };
+  if (book.budget?.day !== day) book.budget = { day, runs: 0, money: {} };
+  if (!book.budget.money || typeof book.budget.money !== 'object') book.budget.money = {};
   book.budget.runs = (Number(book.budget.runs) || 0) + 1;
+  const currency = typeof money?.currency === 'string' ? money.currency : '';
+  const amount = Number(money?.amount);
+  if (currency && Number.isFinite(amount)) {
+    book.budget.money[currency] = round6((Number(book.budget.money[currency]) || 0) + amount);
+  }
   return book.budget;
 }
 
@@ -101,7 +143,8 @@ export async function openEnrich(project) {
   }
   if (!raw.plans || typeof raw.plans !== 'object') raw.plans = {};
   if (!Array.isArray(raw.audit)) raw.audit = [];
-  if (!raw.budget || typeof raw.budget !== 'object') raw.budget = { day: dayOf(), runs: 0 };
+  if (!raw.budget || typeof raw.budget !== 'object') raw.budget = { day: dayOf(), runs: 0, money: {} };
+  if (!raw.budget.money || typeof raw.budget.money !== 'object') raw.budget.money = {};
   let dirty = false;
 
   return {

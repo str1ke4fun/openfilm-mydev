@@ -24,6 +24,28 @@ export class HostError extends Error {
   }
 }
 
+/** Follow one dotted provider path, e.g. `frame.ocr`. @param {any} providers @param {string | null | undefined} path */
+function providerAt(providers, path) {
+  if (!path) return undefined;
+  let node = providers;
+  for (const part of String(path).split('.')) {
+    if (!node || (typeof node !== 'object' && typeof node !== 'function')) return undefined;
+    node = node[part];
+  }
+  return node;
+}
+
+/**
+ * The provider's own release, when it publishes one. It is part of a plan's
+ * binding, so a provider upgrade invalidates plans made under the old one.
+ * @param {any} providers @param {string | null | undefined} path
+ */
+function providerVersionOf(providers, path) {
+  const node = providerAt(providers, path);
+  const version = node?.version;
+  return typeof version === 'string' || typeof version === 'number' ? version : null;
+}
+
 /** @param {string} project */
 export const analysisDir = (project) => join(resolve(project), ...ANALYSIS_DIR.split('/'));
 
@@ -198,7 +220,7 @@ async function removeLock(file) {
  *   sourceOf(file: string | MediaFile, options?: { sha256?: string }): Promise<any>,
  *   recordsOf(sha256: string): Promise<any[]>,
  *   tagCardOf(source: any): Promise<any>,
- *   buildEnrichPlan(parts: { tagCard: any, field: string, toolId: string, source: any }): any,
+ *   buildEnrichPlan(parts: { tagCard: any, field: string, toolId: string, source: any }): Promise<any>,
  *   planStatus(plan: any, parts: { tagCard: any, sourceSha: string, now?: Date }): { ok: boolean, reason: string },
  *   madeOf(fp: string): any,
  *   cardsOf(source: any, options?: { force?: boolean, budget?: any }): Promise<{ cards: any[], skipped: string[], costMs: number, cached: boolean }>,
@@ -240,6 +262,27 @@ export async function createBreakdownHost({
 
   /** @type {Promise<MediaFile[]> | undefined} */
   let listing;
+  /** @type {Promise<any> | undefined} */
+  let priceTable;
+
+  /** The project's price table. A missing file prices nothing; a broken one is an error, not a free quote. */
+  function pricesOf() {
+    priceTable ??= readFile(join(root, '.film', 'enrich-prices.json'), 'utf8')
+      .then((text) => {
+        try {
+          return lib.parsePrices(JSON.parse(text));
+        } catch (error) {
+          throw new HostError('prices-invalid', `.film/enrich-prices.json: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      })
+      .catch((error) => {
+        if (error instanceof HostError) throw error;
+        if (error?.code === 'ENOENT') return null;
+        priceTable = undefined;
+        throw new HostError('prices-invalid', `.film/enrich-prices.json: ${error instanceof Error ? error.message : String(error)}`);
+      });
+    return priceTable;
+  }
 
   /** Every video, sound and picture the project lists, resolved to where its bytes are. @returns {Promise<MediaFile[]>} */
   function allMedia() {
@@ -350,22 +393,40 @@ export async function createBreakdownHost({
 
     /**
      * Turn one gap into a plan. Only a tool this environment can actually run
-     * may be planned; the price and consent come from the tool declaration.
+     * may be planned; the price comes from the project table (or is unknown),
+     * and the consent comes from the price and the effects.
      * @param {{ tagCard: any, field: string, toolId: string, source: any }} parts
      */
-    buildEnrichPlan({ tagCard, field, toolId, source }) {
+    async buildEnrichPlan({ tagCard, field, toolId, source }) {
       const tool = lib.toolsForField(field, { providers: all }).find((entry) => entry.id === toolId);
       if (!tool) throw new HostError('tool-unavailable', `${toolId} cannot fill ${field} in this environment`);
-      return lib.buildPlan({ tagCard, field, tool, source });
+      const prices = await pricesOf();
+      return lib.buildPlan({
+        tagCard,
+        field,
+        tool,
+        source,
+        durationSec: source.duration,
+        prices,
+        providerVersion: providerVersionOf(all, tool.provider),
+      });
     },
 
     /**
-     * Whether a plan still describes the card in front of us.
+     * Whether a plan still describes the card, tool and provider in front of us.
      * @param {any} plan
      * @param {{ tagCard: any, sourceSha: string, now?: Date }} current
      */
     planStatus(plan, { tagCard, sourceSha, now = new Date() }) {
-      return lib.planMatches(plan, { tagCard, sourceSha, now });
+      const tool = lib.toolsForField(plan.field, { providers: all }).find((entry) => entry.id === plan.tool.id);
+      if (!tool) return { ok: false, reason: 'tool-changed' };
+      return lib.planMatches(plan, {
+        tagCard,
+        sourceSha,
+        now,
+        toolVersion: tool.version,
+        providerVersion: providerVersionOf(all, tool.provider),
+      });
     },
 
     /** What the project recorded of how one file was made, by fingerprint. @param {string} fp */
