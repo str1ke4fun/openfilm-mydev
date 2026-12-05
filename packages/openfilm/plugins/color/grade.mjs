@@ -10,8 +10,9 @@
  *   input [clip…|all] [kind]  the footage's input transform: what it is (said from the file where it can be), or set
  *   balance <clip…|all>       its greys made grey and its middle at a usual exposure: an ASC CDL named `balance` in
  *                             the clip's own layer
- *   match <clip…> --to <clip|picture>   each channel brought to the reference's, for shots of one scene: an ASC CDL
- *                             named `match` in the clip's own layer
+ *   match <clip…> --to <clip|picture> [--at <s>]   each channel brought to the reference's, for shots of one scene: an
+ *                             ASC CDL named `match` in the clip's own layer; a reference video is read across it, or
+ *                             at the second `--at` names
  *   filter [clip…|all] [id|none] [strength]   the library's filters (none given: their list), or one put on clips at
  *                             a strength, 0–100: its file for the screen at the end of each clip's chain (src/color/adjust)
  *
@@ -83,10 +84,12 @@ const run = (/** @type {string} */ cmd, /** @type {string[]} */ args) => new Pro
   p.on('close', (code) => (code === 0 ? done(Buffer.concat(out)) : fail(new Error(`${cmd}: ${err.trim().split('\n').pop() || `exit ${code}`}`))));
 });
 
-/** A file's stream facts ffprobe tells: transfer, range, size. @param {string} file */
+/** A file's stream facts ffprobe tells: transfer, range, size, length. @param {string} file */
 async function facts(file) {
-  const s = JSON.parse(String(await run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,color_transfer,color_range', '-of', 'json', file]))).streams?.[0] ?? {};
-  return { w: Number(s.width) || 0, h: Number(s.height) || 0, transfer: String(s.color_transfer ?? ''), full: s.color_range === 'pc' };
+  const s = JSON.parse(String(await run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,color_transfer,color_range,duration:format=duration', '-of', 'json', file])));
+  const stream = s.streams?.[0] ?? {};
+  const length = Number(s.format?.duration ?? stream.duration);
+  return { w: Number(stream.width) || 0, h: Number(stream.height) || 0, transfer: String(stream.color_transfer ?? ''), full: stream.color_range === 'pc', length: Number.isFinite(length) && length > 0 ? length : 0 };
 }
 
 /** What a file's tags say its input is (`hlg`, `pq`), else null: log footage does not say. @param {string} file */
@@ -505,10 +508,16 @@ async function match(root, words) {
   const to = words.indexOf('--to');
   if (to < 0 || !words[to + 1]) throw new UsageError('match to what? `match <clip…> --to <clip|picture>`');
   const target = words[to + 1];
+  const at = words.indexOf('--at');
+  let seconds = null;
+  if (at >= 0) {
+    seconds = Number(words[at + 1]);
+    if (!Number.isFinite(seconds) || seconds < 0) throw new UsageError('--at takes a second of the reference: `--at 1.5`');
+  }
   const { value, rev } = await filmOf(root);
   const all = gradedClips(value);
-  const clips = chosen(all, words.filter((_, i) => i !== to && i !== to + 1));
-  const ref = await referenceOf(root, all, target);
+  const clips = chosen(all, words.filter((_, i) => i !== to && i !== to + 1 && i !== at && i !== at + 1));
+  const ref = await referenceOf(root, all, target, { seconds });
   const styles = new Map();
   const lines = [];
   for (const clip of clips) {
@@ -525,11 +534,18 @@ async function match(root, words) {
   return lines;
 }
 
+/** How many frames of a reference video are read across it when no second is named: enough for what it is made of. */
+const REFERENCE_FRAMES = 6;
+/** Where those frames are: the middles of six equal parts, the head and tail left out. */
+const REFERENCE_AT = Array.from({ length: REFERENCE_FRAMES }, (_, i) => (i + 0.5) / REFERENCE_FRAMES);
+
 /**
- * What a match is to: a clip of the film (by id) as it plays, or a picture of the project as it is: its spread in the
- * working space, and its picture measured. @param {string} root @param {FilmClip[]} all @param {string} target
+ * What a match is to: a clip of the film (by id) as it plays, or a file of the project as it is: its spread in the
+ * working space, and its picture measured. A file with a length (a video) is read at six frames across it, or at
+ * `seconds` when one is named; a still has only its 0 s. `seconds` are the file's own.
+ * @param {string} root @param {FilmClip[]} all @param {string} target @param {{ seconds?: number | null }} [how]
  */
-export async function referenceOf(root, all, target) {
+export async function referenceOf(root, all, target, { seconds = null } = {}) {
   const clip = all.find((c) => c.id === target.replace(/^film\.html#/, '')) ?? null;
   if (clip) {
     const { m, pics } = await finished(root, clip);
@@ -539,8 +555,11 @@ export async function referenceOf(root, all, target) {
   }
   const file = join(root, target);
   if (!existsSync(file)) throw new UsageError(`${target} is neither a clip of the film nor a picture of the project`);
-  const { rgb } = await frameOf(file, 0);
-  return { clip: null, spread: spreadOf(through(rgb, sdrToWorking())), shown: measure(rgb) };
+  const { length } = await facts(file);
+  const at = length ? (seconds === null ? REFERENCE_AT.map((f) => f * length) : [Math.min(Math.max(0, seconds), length)]) : [0];
+  const pics = await Promise.all(at.map((t) => frameOf(file, t)));
+  const rgb = joined(pics);
+  return { clip: null, spread: spreadOf(through(rgb, sdrToWorking())), shown: measure(rgb), seconds: at };
 }
 
 /**
