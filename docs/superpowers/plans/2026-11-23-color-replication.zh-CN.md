@@ -52,15 +52,15 @@ Spec：[SPEC-015](../specs/2026-11-23-color-replication-design.zh-CN.md)
 
 ### M1 模板核心（`src/color`）
 
-1. [ ] `packages/openfilm/src/color/look.mjs` + `look.test.mjs`（先写失败用例）
+1. [x] `packages/openfilm/src/color/look.mjs` + `look.test.mjs`（先写失败用例）
    - `readLook(raw)`：`version/slug/kind/space/tree` 校验；未知节点类型拒绝；`kind=screen` 的节点白名单；路径不得越出 `looks/`。
    - `strengthOf(look, t)`：参数空间插值；`t=0` 恒等、`t=1` 原样。
    - `lookCtf(look, { strength })`：复用 `edit.mjs` 的 `newCtf/cdlXml/primaryXml/toneXml/rgbCurveXml/hueCurveXml/setOp`。
    - `screenOpsOf(look)`：可画子集与 `exact/skipped`。
    - 确定性：同一清单与强度输出字节稳定（SHA-256）。
-2. [ ] `packages/openfilm/src/color/edit.mjs` 增加 `lut3dXml`；用 `parseColorTransform` 回读校验。
-3. [ ] `packages/openfilm/src/color/chain.mjs` 增加 `lookOf(url)` 与同 slug 替换辅助。
-4. [ ] golden 测试：示例清单 × 强度 `{0,0.25,0.5,0.75,1}` 的哈希固定；`t=0` 编译回读为恒等。
+2. [x] `packages/openfilm/src/color/edit.mjs` 增加 `lut3dXml`；用 `parseColorTransform` 回读校验。
+3. [x] `packages/openfilm/src/color/chain.mjs` 增加 `lookOf(url)` 与同 slug 替换辅助。
+4. [x] golden 测试：示例清单 × 强度 `{0,0.25,0.5,0.75,1}` 的哈希固定；`t=0` 编译回读为恒等。
 
 ### M2 参考与提取（`plugins/color`）
 
