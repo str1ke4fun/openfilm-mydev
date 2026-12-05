@@ -79,6 +79,31 @@ export const OpSchema = z.discriminatedUnion('op', [
   Lut3dOp,
 ]);
 
+const LabPoint = z.strictObject({ L: z.number(), a: z.number(), b: z.number() });
+
+// Tree semantics (SPEC-012 §5.4): measurements of what the tree does, made by the evaluator.
+// A generator change invalidates old annotations; the field is part of the contract.
+export const LookAnnotationsSchema = z.strictObject({
+  generator: z.string().min(1),
+  blackPoint: LabPoint,
+  midGrayL: z.number(),
+  whitePoint: LabPoint,
+  bands: z.strictObject({ shadow: LabPoint, mid: LabPoint, high: LabPoint }),
+  localChromaGains: z.strictObject({ red: z.number(), green: z.number(), blue: z.number() }),
+  mixLeak: z.number(),
+  saturation: z.number(),
+});
+
+// What the source measured, not what the tree does. Nullable so an absent number stays absent.
+export const LookSourceStatsSchema = z.strictObject({
+  generator: z.string().min(1),
+  Lp5: z.number().nullable(),
+  Lp50: z.number().nullable(),
+  Lp95: z.number().nullable(),
+  contrast: z.number().nullable(),
+  chromaP50: z.number().nullable(),
+});
+
 export const LookTreeSchema = z.strictObject({
   kind: z.literal('openfilm.look'),
   version: z.literal(1),
@@ -89,6 +114,8 @@ export const LookTreeSchema = z.strictObject({
   source: z.record(z.string(), z.unknown()).optional(),
   ops: z.array(OpSchema),
   assets: z.array(z.record(z.string(), z.unknown())).default([]),
+  annotations: LookAnnotationsSchema.optional(),
+  sourceStats: LookSourceStatsSchema.optional(),
   confidence: z.record(z.string(), z.unknown()).optional(),
   untested: z.array(z.string()).default([]),
 });

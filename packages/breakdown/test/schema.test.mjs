@@ -22,6 +22,7 @@ test('the v0 schemas, tag-card/1 and annotation/intent are exported', () => {
     'source-ref/0',
     'evidence/0',
     'material-card/0',
+    'color-card/0',
     'tag-card/1',
     'openfilm.look/1',
     'audio-map/0',
