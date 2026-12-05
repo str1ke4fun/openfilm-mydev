@@ -1,5 +1,10 @@
 // `sections`: spectral novelty over 1 s windows finds where the sound changes.
 // It reports boundaries and segments; it never names a section's role.
+//
+// SPEC-017 §3.3: a boundary is a model-selection result, not a single-threshold
+// verdict. Three feature views (spectral bands, chroma, energy) each propose
+// peaks; only a boundary at least two views agree on is published. One view
+// alone is a hypothesis, and no view at all is an abstention about structure.
 import { stft } from './spectrum.mjs';
 import { audioOf, round3 } from './audio-common.mjs';
 import { makeRecord } from '../record.mjs';
@@ -8,6 +13,7 @@ const FRAME_SIZE = 1024;
 const HOP = 512;
 const WINDOW = 1;
 const BANDS = 8;
+const CHROMA = 12;
 const MIN_FREQ = 50;
 const MAX_FREQ = 3800;
 const KERNEL = 2;
@@ -15,10 +21,29 @@ const KERNEL_SIGMA = 1.33;
 const MIN_SEGMENT = 2;
 const MIN_DURATION = 4;
 const NOVELTY_MIN = 0.2;
+const ENERGY_NOVELTY_MIN = 0.15;
 const PEAK_RATIO = 0.35;
+const CONSENSUS_TOL = 1;
+
+/** @param {Float32Array} mono @param {number} sr */
+function windowEnergy(mono, sr) {
+  const count = Math.max(1, Math.floor(mono.length / sr / WINDOW));
+  const stride = Math.max(1, Math.round(sr * WINDOW));
+  /** @type {number[]} */
+  const out = [];
+  for (let w = 0; w < count; w++) {
+    const start = w * stride;
+    const end = Math.min(mono.length, start + stride);
+    let sum = 0;
+    for (let i = start; i < end; i++) sum += mono[i] * mono[i];
+    out.push(Math.sqrt(sum / Math.max(1, end - start)));
+  }
+  return out;
+}
 
 /**
- * Band-energy features per 1 s window.
+ * Per-1 s-window feature vectors for the bands and chroma views, plus the
+ * window energy series.
  * @param {Float32Array} mono
  * @param {number} sr
  */
@@ -31,7 +56,9 @@ function features(mono, sr) {
   const duration = mono.length / sr;
   const count = Math.max(1, Math.floor(duration / WINDOW));
   /** @type {Float64Array[]} */
-  const sums = Array.from({ length: count }, () => new Float64Array(BANDS));
+  const bandSums = Array.from({ length: count }, () => new Float64Array(BANDS));
+  /** @type {Float64Array[]} */
+  const chromaSums = Array.from({ length: count }, () => new Float64Array(CHROMA));
   const seen = new Uint32Array(count);
   for (let f = 0; f < mag.length; f++) {
     const t = (f * hop + size / 2) / sr;
@@ -40,23 +67,34 @@ function features(mono, sr) {
     for (let b = 0; b < BANDS; b++) {
       let sum = 0;
       for (let k = edges[b]; k < edges[b + 1]; k++) sum += mag[f][k] ?? 0;
-      sums[w][b] += sum / Math.max(1, edges[b + 1] - edges[b]);
+      bandSums[w][b] += sum / Math.max(1, edges[b + 1] - edges[b]);
+    }
+    for (let k = lo; k <= hi; k++) {
+      const freq = k * binHz;
+      if (freq <= 0) continue;
+      const pc = ((Math.round(12 * Math.log2(freq / 440)) % CHROMA) + CHROMA) % CHROMA;
+      chromaSums[w][pc] += mag[f][k] ?? 0;
     }
   }
-  /** @type {Float64Array[]} */
-  const vectors = sums.map((row, w) => {
-    const vec = new Float64Array(BANDS);
+  /** @param {Float64Array} row @param {number} w */
+  const normalised = (row, w) => {
+    const vec = new Float64Array(row.length);
     const n = Math.max(1, seen[w]);
     let norm = 0;
-    for (let b = 0; b < BANDS; b++) {
-      vec[b] = Math.log1p(row[b] / n);
-      norm += vec[b] * vec[b];
+    for (let i = 0; i < row.length; i++) {
+      vec[i] = Math.log1p(row[i] / n);
+      norm += vec[i] * vec[i];
     }
     norm = Math.sqrt(norm);
-    if (norm > 0) for (let b = 0; b < BANDS; b++) vec[b] /= norm;
+    if (norm > 0) for (let i = 0; i < row.length; i++) vec[i] /= norm;
     return vec;
-  });
-  return { vectors, duration };
+  };
+  return {
+    duration,
+    bands: bandSums.map((row, w) => normalised(row, w)),
+    chroma: chromaSums.map((row, w) => normalised(row, w)),
+    energy: windowEnergy(mono, sr),
+  };
 }
 
 /**
@@ -107,34 +145,88 @@ function noveltyAt(S, i) {
 }
 
 /**
- * @param {Float64Array[]} vectors
+ * Local maxima above an absolute floor and a fraction of the view's own max.
+ * @param {number[]} novelty
+ * @param {number} min
+ * @returns {{ index: number, value: number }[]}
  */
-function boundaryPeaks(vectors) {
-  const S = similarity(vectors);
-  const novelty = S.map((_, i) => (i >= KERNEL && i < S.length - KERNEL ? noveltyAt(S, i) : 0));
+function peaksOf(novelty, min) {
   const max = Math.max(...novelty, 0);
-  if (max < NOVELTY_MIN) return [];
+  if (max < min) return [];
   /** @type {{ index: number, value: number }[]} */
   const peaks = [];
   for (let i = 1; i < novelty.length - 1; i++) {
     const value = novelty[i];
-    if (value < NOVELTY_MIN || value < PEAK_RATIO * max) continue;
-    if (value >= novelty[i - 1] && value >= novelty[i + 1]) peaks.push({ index: i, value });
+    if (value < min || value < PEAK_RATIO * max) continue;
+    if (value >= novelty[i - 1] && value >= novelty[i + 1]) peaks.push({ index: i, value: max ? value / max : 0 });
   }
-  peaks.sort((a, b) => b.value - a.value);
+  return peaks;
+}
+
+/** @param {Float64Array[]} vectors */
+function vectorPeaks(vectors) {
+  const S = similarity(vectors);
+  const novelty = S.map((_, i) => (i >= KERNEL && i < S.length - KERNEL ? noveltyAt(S, i) : 0));
+  return peaksOf(novelty, NOVELTY_MIN);
+}
+
+/**
+ * Energy is one scalar per window: compare the means on either side of i.
+ * @param {number[]} energy
+ */
+function energyPeaks(energy) {
+  const n = energy.length;
+  if (n < 2 * KERNEL + 2) return [];
+  const log = energy.map((value) => Math.log1p(value * 100));
   /** @type {number[]} */
-  const accepted = [];
-  for (const peak of peaks) {
-    if (accepted.every((index) => Math.abs(index - peak.index) * WINDOW >= MIN_SEGMENT)) {
-      accepted.push(peak.index);
+  const novelty = new Array(n).fill(0);
+  for (let i = KERNEL; i < n - KERNEL; i++) {
+    let left = 0;
+    let right = 0;
+    for (let k = 1; k <= KERNEL; k++) {
+      left += log[i - k];
+      right += log[i + k];
+    }
+    novelty[i] = Math.abs(left - right) / KERNEL;
+  }
+  return peaksOf(novelty, ENERGY_NOVELTY_MIN);
+}
+
+/** @param {{ index: number, value: number }[]} peaks */
+function timesOf(peaks) {
+  return peaks.map((peak) => ({ t: peak.index * WINDOW, value: peak.value }));
+}
+
+/**
+ * Cluster proposals from different views within ±1 s. A cluster is a boundary
+ * only when at least two views support it; one view is a candidate.
+ * @param {{ view: string, peaks: { t:number, value:number }[] }[]} proposals
+ */
+function consensus(proposals) {
+  /** @type {{ t: number, support: string[], score: number, candidates: string[] }[]} */
+  const clusters = [];
+  const all = proposals
+    .flatMap(({ view, peaks }) => peaks.map((peak) => ({ view, t: peak.t, value: peak.value })))
+    .sort((a, b) => a.t - b.t || a.view.localeCompare(b.view));
+  for (const peak of all) {
+    let cluster = clusters.find((entry) => Math.abs(entry.t - peak.t) <= CONSENSUS_TOL);
+    if (!cluster) {
+      cluster = { t: peak.t, support: [], score: 0, candidates: [] };
+      clusters.push(cluster);
+    }
+    cluster.candidates.push(peak.view);
+    if (!cluster.support.includes(peak.view)) {
+      cluster.support.push(peak.view);
+      cluster.score = (cluster.score * (cluster.support.length - 1) + peak.value) / cluster.support.length;
     }
   }
-  return accepted.sort((a, b) => a - b);
+  for (const cluster of clusters) cluster.support.sort();
+  return clusters;
 }
 
 export const sectionsCapability = {
   id: 'sections',
-  version: 1,
+  version: 2,
   inputs: ['pcm'],
   outputs: ['sections'],
   cost: /** @type {const} */ ('M'),
@@ -167,32 +259,73 @@ export const sectionsCapability = {
       ];
     }
 
-    const { vectors } = features(mono, sr);
-    const peaks = boundaryPeaks(vectors);
-    const boundaries = peaks
-      .map((index) => round3(index * WINDOW))
-      .filter((t) => t >= MIN_SEGMENT && t <= duration - MIN_SEGMENT);
+    const { bands, chroma, energy } = features(mono, sr);
+    const proposals = [
+      { view: 'bands', peaks: timesOf(vectorPeaks(bands)) },
+      { view: 'chroma', peaks: timesOf(vectorPeaks(chroma)) },
+      { view: 'energy', peaks: timesOf(energyPeaks(energy)) },
+    ];
+    const clusters = consensus(proposals);
+    const accepted = clusters
+      .filter((cluster) => cluster.support.length >= 2)
+      .map((cluster) => ({ t: round3(cluster.t), support: cluster.support, score: Math.round(cluster.score * 1000) / 1000 }))
+      .filter((entry) => entry.t >= MIN_SEGMENT && entry.t <= duration - MIN_SEGMENT)
+      .sort((a, b) => a.t - b.t);
+    const single = clusters
+      .filter((cluster) => cluster.support.length === 1)
+      .map((cluster) => ({ t: round3(cluster.t), support: cluster.support, score: Math.round(cluster.score * 1000) / 1000 }))
+      .filter((entry) => entry.t >= MIN_SEGMENT && entry.t <= duration - MIN_SEGMENT)
+      .sort((a, b) => a.t - b.t);
+    const boundaries = accepted.map((entry) => entry.t);
+    const viewCounts = Object.fromEntries(proposals.map(({ view, peaks }) => [view, peaks.length]));
+
     if (!boundaries.length) {
-      // No peak cleared the novelty floor. That is an abstention about
-      // structure, not a measurement that the file has no sections.
+      // No boundary cleared two views. That is an abstention about structure,
+      // not a measurement that the file has no sections.
       return [
         makeRecord(ctx, {
           cap: sectionsCapability,
           confidence: 'hypothesis',
-          m: { method: 'novelty', boundaries: [], segments: [{ t0: 0, t1: round3(duration) }] },
+          m: {
+            method: 'novelty',
+            boundaries: [],
+            candidates: single,
+            segments: [{ t0: 0, t1: round3(duration) }],
+            subsets: viewCounts,
+          },
           warnings: ['insufficient-structure', 'unstable-structure'],
         }),
       ];
     }
 
     const bounds = [0, ...boundaries, round3(duration)];
-    const segments = bounds.slice(0, -1).map((t0, i) => ({ t0, t1: bounds[i + 1] }));
+    const segments = bounds.slice(0, -1).map((t0, i) => ({
+      t0,
+      t1: bounds[i + 1],
+      energyP50: energyP50(energy, t0, bounds[i + 1]),
+    }));
     return [
       makeRecord(ctx, {
         cap: sectionsCapability,
         confidence: 'estimated',
-        m: { method: 'novelty', boundaries, segments },
+        m: { method: 'novelty', boundaries, details: accepted, candidates: single, segments, subsets: viewCounts },
+        warnings: single.length ? ['unstable-structure'] : [],
       }),
     ];
   },
 };
+
+/**
+ * Median window energy inside [t0, t1), rounded to 4 places.
+ * @param {number[]} energy
+ * @param {number} t0
+ * @param {number} t1
+ */
+function energyP50(energy, t0, t1) {
+  const inside = energy.slice(Math.max(0, Math.ceil(t0 / WINDOW)), Math.max(0, Math.ceil(t1 / WINDOW)));
+  if (!inside.length) return 0;
+  const sorted = [...inside].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  const value = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  return Math.round(value * 10000) / 10000;
+}

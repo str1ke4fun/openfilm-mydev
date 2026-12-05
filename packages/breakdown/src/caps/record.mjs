@@ -20,6 +20,7 @@ export function makeRecord(ctx, { cap, confidence, m, md, l, r, warnings, target
     cap: cap.id,
     target: target ?? ctx.target,
     paramsHash: ctx.paramsHash,
+    ...(typeof ctx.params?.calibrationId === 'string' ? { calibrationId: ctx.params.calibrationId } : {}),
     method: { id: cap.id, version: cap.version },
     confidence,
     ...(m ? { m } : {}),

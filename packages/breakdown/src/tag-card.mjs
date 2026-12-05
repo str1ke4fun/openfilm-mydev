@@ -3,6 +3,7 @@
 // also says what could fill a gap and what the current evidence may be used
 // for. Nothing here invents a value for a field that was never measured.
 import { gate, CONSUMER_ACTIONS } from './validity.mjs';
+import { jointOf } from './joint.mjs';
 import { toolsForField, consentFor } from './enrich/catalog.mjs';
 import { paramsHash } from './hash.mjs';
 
@@ -112,6 +113,9 @@ function unknownOf(field, state, reason, requiredFor, providers) {
  */
 export function projectTagCard({ source, records = [], providers = {}, enrichments = [], now = new Date() }) {
   const at = now instanceof Date ? now : new Date(now);
+  // Cross-capability confidence: the card reads the adjusted projection, while
+  // every producer record stays exactly as it was measured and stored.
+  const adjusted = jointOf(records);
   /** @type {Record<string, Fact>} */
   const facts = {};
   /** @type {Record<string, unknown>[]} */
@@ -119,7 +123,7 @@ export function projectTagCard({ source, records = [], providers = {}, enrichmen
   const warnings = new Set();
 
   for (const spec of FIELDS) {
-    const fact = factOf(spec, records, providers);
+    const fact = factOf(spec, adjusted, providers);
     for (const warning of /** @type {string[]} */ (fact.warnings ?? [])) warnings.add(warning);
     facts[spec.key] = {
       state: fact.state,
@@ -139,6 +143,7 @@ export function projectTagCard({ source, records = [], providers = {}, enrichmen
     const verdict = gate(id, {
       confidence,
       warnings: /** @type {string[]} */ (fact?.warnings ?? []),
+      ...(fact?.evidence?.length ? { evidenceId: fact.evidence[0] } : {}),
     });
     const reason = verdict.reason || (fact?.state !== 'known' ? String(fact?.reason ?? '') : '');
     return {

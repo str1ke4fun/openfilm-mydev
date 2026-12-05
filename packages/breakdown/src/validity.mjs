@@ -108,7 +108,7 @@ export function stateOf(confidence) {
 
 /**
  * @param {string} actionId
- * @param {{ confidence?: string, warnings?: string[], semanticVerified?: boolean }} [evidence]
+ * @param {{ confidence?: string, warnings?: string[], semanticVerified?: boolean, evidenceId?: string }} [evidence]
  * @returns {{ action: string, state: string, status: 'allowed' | 'limited' | 'blocked',
  *   allowed: boolean, requiresHuman: boolean, reason: string }}
  */
@@ -116,6 +116,7 @@ export function gate(actionId, evidence = {}) {
   const spec = CONSUMER_ACTIONS[actionId];
   if (!spec) throw new Error(`unknown consumer action: ${actionId}`);
   if (!evidence.confidence) throw new Error(`gate(${actionId}) needs a confidence`);
+  const evidenceId = typeof evidence.evidenceId === 'string' && evidence.evidenceId ? evidence.evidenceId : '';
 
   let state = stateOf(evidence.confidence);
   const warnings = Array.isArray(evidence.warnings) ? evidence.warnings : [];
@@ -126,7 +127,14 @@ export function gate(actionId, evidence = {}) {
 
   const requiresHuman = spec.requiresHuman === true;
   /** @param {'allowed' | 'limited' | 'blocked'} status @param {string} [reason] */
-  const verdict = (status, reason = '') => ({ action: actionId, state, status, allowed: status !== 'blocked', requiresHuman, reason });
+  const verdict = (status, reason = '') => ({
+    action: actionId,
+    state,
+    status,
+    allowed: status !== 'blocked',
+    requiresHuman,
+    reason: evidenceId && reason ? `evidence ${evidenceId}: ${reason}` : reason,
+  });
 
   if (actionId === 'display') return verdict('allowed');
 

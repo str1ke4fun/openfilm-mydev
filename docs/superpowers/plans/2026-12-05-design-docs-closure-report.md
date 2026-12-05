@@ -1,9 +1,9 @@
-# 设计文档闭环报告（L1–L3）
+# 设计文档闭环报告（L1–L4）
 
 > 分支：`feat/design-docs-closure`（worktree `.worktrees/feat/design-docs-closure`），基线 `dev` `6c80deb`。
-> 日期：2026-12-05。计划：[总闭环计划](2026-12-05-design-docs-closure.md)、[SPEC-015 计划](2026-11-23-color-replication.zh-CN.md)（22/22 勾选）、[SPEC-012 计划](2026-12-05-color-evidence-model.zh-CN.md)（15/15 勾选）、[G10 计划](2026-12-05-eval-gate.zh-CN.md)（10/10 勾选）。
-> 覆盖：L1 SPEC-015（本文 §1–§5）、L2 SPEC-012（本文 §L2）、L3 SPEC-016（本文 §L3）。
-> 口径：只有本报告列出的命令实际跑过、输出如下，才把 SPEC-015 / SPEC-012 / SPEC-016 的 `implementation` 写成「已实现」。
+> 日期：2026-12-05。计划：[总闭环计划](2026-12-05-design-docs-closure.md)、[SPEC-015 计划](2026-11-23-color-replication.zh-CN.md)（22/22 勾选）、[SPEC-012 计划](2026-12-05-color-evidence-model.zh-CN.md)（15/15 勾选）、[G10 计划](2026-12-05-eval-gate.zh-CN.md)（10/10 勾选）、[SPEC-017 计划](2026-12-05-validity-gate.zh-CN.md)（11/11 勾选）。
+> 覆盖：L1 SPEC-015（本文 §1–§5）、L2 SPEC-012（本文 §L2）、L3 SPEC-016（本文 §L3）、L4 SPEC-017（本文 §L4）。
+> 口径：只有本报告列出的命令实际跑过、输出如下，才把 SPEC-015 / SPEC-012 / SPEC-016 / SPEC-017 的 `implementation` 写成「已实现」；T1 未测的部分单独列出。
 
 ## 1. 落地项
 
@@ -177,3 +177,60 @@ pnpm check:docs                       # docs check ok: 44 documents, 387 interna
 ### 5. 提交
 
 - 本条提交：Eval: the G10 truth table, a veto at host and CLI, and SPEC-016 closed
+
+---
+
+## L4 · SPEC-017 有效性与消费门控（2026-12-05）
+
+### 1. 落地项
+
+| 里程碑 | 落地 | 位置 |
+| --- | --- | --- |
+| M2 标定 | 固定分桶 `[0, .5, .6, .7, .8, .9, 1]`、`nominalScore`、`calibrate()`（每桶 n/meanScore/accuracy、ECE、内容派生的 `calibrationId = cal_<16 hex>`）；`createBreakdown({ calibrationId })` 把它折进 `paramsHash` 与记录的可选字段；bench 用 6 个 T0 合成转场生成工件 | `src/calibration.mjs`、`bench/calibration.mjs`、`bench/results/2026-12-05-calibration.json`、`src/index.mjs`、`src/materialize.mjs`、`src/schema/evidence.mjs` |
+| M3 sections | 8 带、chroma（12 折）、线性能量三视图各自求 novelty 峰；±1 s 内 ≥2 视图一致才发布边界；单视图进 `candidates` + `unstable-structure`；`m` 带 `subsets`、`details[].support/score`、`segments[].energyP50` | `src/caps/audio/sections.mjs`（version 2） |
+| M4 provider | 缺 OCR provider 不读帧、`unsupported` + `no-ocr-provider`；无人脸 provider 时 `l.shotScale = 'unsupported'` + `no-face-provider`；provider 在但空检出保留 `estimated`，不写成“干净” | `src/caps/video/composition.mjs`、`test/provider-contract.test.mjs`、`test/composition.test.mjs` |
+| M5 联合置信 | `jointOf()`：`cadence.duplicateRatio ≥ 0.46` 或 `fpsHint ≤ 16` 时把 `motion`/`kenburns` 的 `exact`/`estimated` 降为 `hypothesis` + `low-effective-fps`，纯投影不改原记录；`projectTagCard()` 先过联合投影 | `src/joint.mjs`、`src/tag-card.mjs` |
+| M5 门控与 CLI | `gate()` 接受 `evidenceId`，拒绝理由前缀 `evidence <id>: `；affordances 传入字段最强的证据 ID；`breakdown card` 文本在 `gap` 行后列出被挡的 `delete-source`/`reframe`/`clean-reuse`；`--json` 结构不变 | `src/validity.mjs`、`src/tag-card.mjs`、`packages/openfilm/src/breakdown-cli.mjs` |
+| 测试 | 标定 7、sections 6（含三视图共识与单视图候选）、联合 5、validity/tag-card 新增 3、provider 契约 1、CLI blocked 1 | `test/calibration.test.mjs`、`sections.test.mjs`、`joint.test.mjs`、`validity.test.mjs`、`tag-card.test.mjs`、`provider-contract.test.mjs`、`breakdown-cli.test.mjs` |
+
+### 2. 验证输出
+
+```text
+node --test packages/breakdown/test/*.test.mjs
+  tests 217  pass 217  fail 0
+node packages/breakdown/bench/calibration.mjs
+  calibration T0 synthetic-transitions-6: cal_0cf7b749abd510ac ece 0.1634 events 6 matched 6 correct 6 missed 0
+  written packages/breakdown/bench/results/2026-12-05-calibration.json
+node packages/openfilm/scripts/sync-breakdown.mjs
+  breakdown vendor synced: 10 written, 0 removed
+node --test packages/openfilm/src/breakdown-cli.test.mjs packages/openfilm/src/breakdown-host.test.mjs
+  tests 47  pass 47  fail 0
+pnpm --filter @openfilm/breakdown typecheck   # 通过（无输出）
+pnpm --filter openfilm typecheck              # 通过（无输出）
+pnpm check:docs                               # docs check ok: 44 documents, 395 internal links, 0 errors
+```
+
+标定分级（`packages/breakdown/bench/results/2026-12-05-calibration.json`；数字以 JSON 为准）：
+
+- 6 个事件全部匹配、全部正确；声明 `estimated`（0.8）的样本全部落在 `0.9–1` 桶，n=3、meanScore 0.9333、accuracy 1。
+- 整体 ECE 0.1634，方向是**欠自信**：机制证明“声明值可以被量”，不是“声明值已经准”。
+- 工件带 `layer: T0` 与语料来源；`calibrationId` 只由内容派生，样本变则 id 变。
+
+### 3. 未做项
+
+- T1 真实标注语料与跨语料留出评测：没有授权数据，ECE 只覆盖 T0 合成。
+- 真实 OCR / 人脸 / ASR provider：本轮只把“缺失即 unsupported”的契约测死，不新增 provider。
+- motion 按分辨率/帧率标定：联合置信只处理 `duplicateRatio`/`fpsHint` 这一条可观测协变量。
+- `delete-source` 的实际删除命令不存在；门控落在公共 `gate()` 与卡片 affordance，未来任何删除/覆盖命令必须调用它。
+- L3 遗留的 `candidate` 消费过滤（卡片/LLM 工具读取 `gateCaps().candidates`）未接线；本轮没有把 candidate 能力放进卡片路径。
+
+### 4. 已知缺口
+
+- 4 s 单音 + 4 s 噪声只有能量视图看到变化，因此按规则留作候选而非边界；三视图共识依赖素材在 ≥2 个特征空间都有变化，安静素材可能因此弃权。
+- 标定工件是构建期 JSON；运行时只接受调用方传入的 `calibrationId`，不校验该 id 是否对应仓库内工件——缓存键正确，信任链仍靠宿主。
+- `jointOf()` 只下调内存投影；存储中的 motion/kenburns 记录保持原置信，读取时需经 `projectTagCard()` 才能看到联合结果。
+- sections 的 novelty 边缘窗口被屏蔽，避免首尾伪峰；这也意味着开头/结尾 2 s 内的真实边界不会发布。
+
+### 5. 提交
+
+- 本条提交：Validity: a calibration artifact, multi-view sections, and joint confidence (SPEC-017 closed)

@@ -1,0 +1,204 @@
+{
+  "schema": "bench/calibration/0",
+  "date": "2026-12-05",
+  "artifact": {
+    "schema": "calibration/0",
+    "id": "synthetic-transitions-6",
+    "layer": "T0",
+    "source": {
+      "corpus": "packages/breakdown/bench/synthetic/cases.mjs",
+      "version": "2026-12-05",
+      "note": "six synthetic transitions with exact truth; one event each"
+    },
+    "version": 1,
+    "samples": 6,
+    "buckets": [
+      {
+        "lo": 0,
+        "hi": 0.5,
+        "n": 0,
+        "meanScore": null,
+        "accuracy": null
+      },
+      {
+        "lo": 0.5,
+        "hi": 0.6,
+        "n": 0,
+        "meanScore": null,
+        "accuracy": null
+      },
+      {
+        "lo": 0.6,
+        "hi": 0.7,
+        "n": 1,
+        "meanScore": 0.67,
+        "accuracy": 1
+      },
+      {
+        "lo": 0.7,
+        "hi": 0.8,
+        "n": 1,
+        "meanScore": 0.7,
+        "accuracy": 1
+      },
+      {
+        "lo": 0.8,
+        "hi": 0.9,
+        "n": 1,
+        "meanScore": 0.85,
+        "accuracy": 1
+      },
+      {
+        "lo": 0.9,
+        "hi": 1,
+        "n": 3,
+        "meanScore": 0.9333,
+        "accuracy": 1
+      }
+    ],
+    "ece": 0.1634,
+    "calibrationId": "cal_0cf7b749abd510ac"
+  },
+  "cases": [
+    {
+      "name": "synthetic-cut",
+      "record": "estimated",
+      "events": [
+        {
+          "predicted": {
+            "t0": 3.95,
+            "t1": 3.95,
+            "kind": "cut",
+            "confidence": 0.95
+          },
+          "truth": {
+            "t0": 4,
+            "t1": 4,
+            "kind": "cut"
+          },
+          "matched": true,
+          "correct": true
+        }
+      ],
+      "missed": []
+    },
+    {
+      "name": "synthetic-dissolve",
+      "record": "estimated",
+      "events": [
+        {
+          "predicted": {
+            "t0": 3.97,
+            "t1": 4.45,
+            "kind": "dissolve",
+            "confidence": 0.95
+          },
+          "truth": {
+            "t0": 4,
+            "t1": 4.4,
+            "kind": "dissolve"
+          },
+          "matched": true,
+          "correct": true
+        }
+      ],
+      "missed": []
+    },
+    {
+      "name": "synthetic-fade",
+      "record": "estimated",
+      "events": [
+        {
+          "predicted": {
+            "t0": 3.97,
+            "t1": 4.53,
+            "kind": "fade",
+            "confidence": 0.85
+          },
+          "truth": {
+            "t0": 4,
+            "t1": 4.5,
+            "kind": "fade"
+          },
+          "matched": true,
+          "correct": true
+        }
+      ],
+      "missed": []
+    },
+    {
+      "name": "synthetic-wipe",
+      "record": "estimated",
+      "events": [
+        {
+          "predicted": {
+            "t0": 4.05,
+            "t1": 4.45,
+            "kind": "wipe",
+            "confidence": 0.67
+          },
+          "truth": {
+            "t0": 4,
+            "t1": 4.4,
+            "kind": "wipe"
+          },
+          "matched": true,
+          "correct": true
+        }
+      ],
+      "missed": []
+    },
+    {
+      "name": "synthetic-flash",
+      "record": "estimated",
+      "events": [
+        {
+          "predicted": {
+            "t0": 3.97,
+            "t1": 4.13,
+            "kind": "flash",
+            "confidence": 0.9
+          },
+          "truth": {
+            "t0": 4,
+            "t1": 4.06,
+            "kind": "flash"
+          },
+          "matched": true,
+          "correct": true
+        }
+      ],
+      "missed": []
+    },
+    {
+      "name": "synthetic-jump",
+      "record": "estimated",
+      "events": [
+        {
+          "predicted": {
+            "t0": 3.95,
+            "t1": 3.95,
+            "kind": "jump",
+            "confidence": 0.7
+          },
+          "truth": {
+            "t0": 4,
+            "t1": 4,
+            "kind": "jump"
+          },
+          "matched": true,
+          "correct": true
+        }
+      ],
+      "missed": []
+    }
+  ],
+  "totals": {
+    "cases": 6,
+    "events": 6,
+    "matched": 6,
+    "correct": 6,
+    "missed": 0,
+    "meanScore": 0.837
+  }
+}

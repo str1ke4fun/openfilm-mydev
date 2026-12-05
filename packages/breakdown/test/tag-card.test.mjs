@@ -126,6 +126,30 @@ test('the revision depends on the evidence, not on when the card was read', () =
   assert.equal(more.facts.cadence.state, 'known');
 });
 
+test('a repeated-frame cadence weakens motion on the card', () => {
+  const motion = { ...record({ confidence: 'exact', m: { dx: 3.5 } }), cap: 'motion', evidenceId: 'clip.mp4:motion:ph' };
+  const cadence = {
+    ...record({ confidence: 'estimated', m: { duplicateRatio: 0.5, fpsHint: 12 } }),
+    cap: 'cadence',
+    evidenceId: 'clip.mp4:cadence:ph',
+  };
+  const card = projectTagCard({ source, records: [record(), motion, cadence], providers: { frame: {} }, now: at });
+
+  assert.equal(card.facts.motion.confidence, 'hypothesis');
+  assert.equal(card.facts.motion.state, 'partial');
+  assert.equal(card.facts.cadence.confidence, 'estimated');
+  assert.ok(card.warnings.includes('low-effective-fps'));
+});
+
+test('a refusal names the evidence behind it', () => {
+  const card = projectTagCard({ source, records: [record({ confidence: 'estimated' })], providers: { frame: {} }, now: at });
+  const cut = card.affordances.find((entry) => entry.id === 'cut-by-shot');
+  assert.equal(cut.status, 'blocked');
+  assert.match(cut.reason, /^evidence clip\.mp4:shots:ph: /);
+  assert.equal(card.affordances.find((entry) => entry.id === 'reframe').status, 'blocked');
+  assert.equal(card.affordances.find((entry) => entry.id === 'clean-reuse').status, 'blocked');
+});
+
 test('field order is stable across projections', () => {
   const card = projectTagCard({ source, records: [record()], providers: { frame: {} }, now: at });
   assert.deepEqual(Object.keys(card.facts), [

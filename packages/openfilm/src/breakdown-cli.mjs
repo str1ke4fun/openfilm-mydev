@@ -583,6 +583,20 @@ function factsSummary(tagCard) {
   return { total: states.length, known: count('known'), partial: count('partial'), unknown: count('unknown'), unsupported: count('unsupported') };
 }
 
+/** Irreversible actions a human should see refused, even in a short card. */
+const DESTRUCTIVE_AFFORDANCES = new Set(['delete-source', 'reframe', 'clean-reuse']);
+
+/**
+ * The card's refusals, one readable line each. The JSON envelope leaves the
+ * affordances structured; only the text view flattens them.
+ * @param {any} tagCard
+ */
+function blockedLines(tagCard) {
+  return (tagCard?.affordances ?? [])
+    .filter((/** @type {any} */ entry) => DESTRUCTIVE_AFFORDANCES.has(entry.id) && entry.status === 'blocked')
+    .map((/** @type {any} */ entry) => `blocked  ${entry.id}  ${entry.reason ?? 'blocked'}`);
+}
+
 /** @param {Context} ctx @param {string[]} words */
 async function cardCommand(ctx, words) {
   const parsed = wordsOf(ctx, 'card', words, { force: { type: 'boolean' } }, { positionals: true });
@@ -676,6 +690,7 @@ async function cardCommand(ctx, words) {
   lines.push(`used  ${media.used.clips} clip${media.used.clips === 1 ? '' : 's'}`);
   lines.push(`facts  known ${summary.known}/${summary.total} · partial ${summary.partial} · unknown ${summary.unknown} · unsupported ${summary.unsupported}  ·  revision ${tagCard.revision}`);
   for (const gap of tagCard.unknowns) lines.push(`gap  ${gap.field}  ${gap.state}  ${gap.reason}`);
+  lines.push(...blockedLines(tagCard));
   for (const warning of entry.warnings) lines.push(`! ${warning}`);
   return { code: /** @type {const} */ (0), lines };
 }

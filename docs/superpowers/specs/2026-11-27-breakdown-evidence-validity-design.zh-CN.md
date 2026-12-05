@@ -3,14 +3,21 @@ id: SPEC-017
 title: 拆解证据的有效性、弃权与消费门控
 type: spec
 status: 草案
-implementation: 部分实现
+implementation: 已实现（2026-12-05，M1–M5；T1 未测）
 date: 2026-11-27
 related: [SPEC-013, SPEC-016, SPEC-018, RES-019, RES-018, R-511, R-513, R-517, R-518]
 ---
 
 # 拆解证据的有效性、弃权与消费门控
 
-> **实现进展（2026-11-27 落地 M1）**：生产侧 M1 与消费门控骨架已落地；M2 跨语料标定、M3 结构模型选择、M4 语义 provider、M5 联合置信顺延。
+> **实现进展（2026-12-05 回填 M2–M5）**：[实施计划](../plans/2026-12-05-validity-gate.zh-CN.md) 的 11 项已全部完成，验证见[闭环报告 §L4](../plans/2026-12-05-design-docs-closure-report.md)。
+> - M2 标定：`src/calibration.mjs` 提供固定分桶、`nominalScore`、`calibrate()` 与内容派生的 `calibrationId`；`createBreakdown({ calibrationId })` 把它折进 `paramsHash`，记录只在标定时带该字段。T0 合成 6 个转场事件、全部命中，ECE 0.1634（欠自信）；数字见 `bench/results/2026-12-05-calibration.json`。**只证明 T0，不证明 T1 泛化。**
+> - M3 sections：8 带、chroma（12 折）与线性能量三视图各自求 novelty 峰，±1 s 内 ≥2 视图一致的边界才发布；单视图留作 `candidates` 并告警 `unstable-structure`；`m` 带 `subsets`、`details[].support/score` 与 `segments[].energyP50`。
+> - M4 provider：`ocr` 缺 provider 时不读帧、返回 `unsupported` + `no-ocr-provider`；`composition` 无人脸 provider 时 `l.shotScale = 'unsupported'` + `no-face-provider`；provider 在但空检出保留 `estimated`，不写成“干净”，破坏性 affordance 仍 blocked。
+> - M5 联合置信：`src/joint.mjs` 的 `jointOf()` 在 `cadence.duplicateRatio ≥ 0.46` 或 `fpsHint ≤ 16` 时把 `motion`/`kenburns` 降为 `hypothesis` + `low-effective-fps`（纯投影，不改原记录）；`gate()` 的拒绝理由带 `evidence <id>: ` 前缀；`tag-card` 传入证据 ID；CLI 文本在 `gap` 行后列出被挡的 `delete-source`/`reframe`/`clean-reuse`。
+> 仍未落地：T1 真实标注语料与跨语料留出评测、真实 OCR/人脸 provider 本体、按分辨率/帧率标定 motion、`delete-source` 的实际删除命令（门控只存在于 `gate()` 与卡片 affordance）。
+>
+> **实现进展（2026-11-27 落地 M1）**：生产侧 M1 与消费门控骨架已落地；M2 跨语料标定、M3 结构模型选择、M4 语义 provider、M5 联合置信顺延（已由 2026-12-05 回填补齐）。
 > 已落地：6 值置信度与 cap 上限（`packages/breakdown/src/schema/evidence.mjs:5`、`execute.mjs:8-22`）；`unsupported` 不落库、不进卡（`index.mjs:137`、`materialize.mjs:37,304-308`）；缺 provider 时各 cap 返回 `unsupported|unverified|hypothesis`；拍点置换显著性（`caps/audio/beat-grid.mjs:42-57`）；tempo 候选八度（`caps/audio/tempo.mjs:60-69`）。
 > 本次落地（[实施计划](../plans/2026-11-27-breakdown-evidence-validity.zh-CN.md)）：
 > - 有效性模型：`packages/breakdown/src/validity.mjs` 的 `stateOf`（`model` → `hypothesis`，未知置信度报错）、§4.2 的 `CONSUMER_ACTIONS` 与 `gate()`（`allowed / limited / blocked`；`requiresHuman` 独立于 `allowed`；`reframe` / `clean-reuse` 另需 `semanticVerified`）、§4.3 的 12 个告警码与 `assertWarning`。

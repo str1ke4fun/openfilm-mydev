@@ -94,6 +94,8 @@ pnpm --filter openfilm build:ui             # 只在本 SPEC 改到 UI 时
 
 ## L4 · SPEC-017 有效性与门控
 
+> 状态：已完成（2026-12-05；T1 未测）。M2 标定只跑了 T0 合成语料（ECE 0.1634，`cal_0cf7b749abd510ac`）；M3 sections 改为三视图共识；M4 补齐 provider 缺失契约；M5 联合置信、证据 ID 与 CLI blocked 行落地。逐项计划见 [2026-12-05-validity-gate.zh-CN.md](2026-12-05-validity-gate.zh-CN.md)，记录见闭环报告 §L4。
+
 1. M2 跨语料标定：置信分桶、ECE、区域竞争。
 2. M3 sections：区间切分与 per-section 证据。
 3. M4 provider：真实 provider 接入与失败降级。
@@ -151,4 +153,5 @@ pnpm --filter openfilm build:ui             # 只在本 SPEC 改到 UI 时
 | L1 SPEC-015 | 已完成（2026-12-05） | [closure report](2026-12-05-design-docs-closure-report.md) |
 | L2 SPEC-012 | 已完成（2026-12-05） | [closure report §L2](2026-12-05-design-docs-closure-report.md) |
 | L3 SPEC-016 | 已完成（2026-12-05） | [closure report §L3](2026-12-05-design-docs-closure-report.md) |
-| L4–L10 | 待开始 | — |
+| L4 SPEC-017 | 已完成（2026-12-05；T1 未测） | [closure report §L4](2026-12-05-design-docs-closure-report.md) |
+| L5–L10 | 待开始 | — |

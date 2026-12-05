@@ -8,7 +8,17 @@ import { audioCardCaps } from './caps/audio/index.mjs';
 import { parseSourceRef } from './schema/source.mjs';
 import { MaterialCardSchema } from './schema/card.mjs';
 
-/** @typedef {{ registry: import('./registry.mjs').Registry, providers: import('./providers/types.mjs').Providers, evaluator: import('./providers/types.mjs').Evaluator, store: import('./providers/types.mjs').EvidenceStore, budget: import('./budget.mjs').Budget }} Engine */
+/** @typedef {{ registry: import('./registry.mjs').Registry, providers: import('./providers/types.mjs').Providers, evaluator: import('./providers/types.mjs').Evaluator, store: import('./providers/types.mjs').EvidenceStore, budget: import('./budget.mjs').Budget, calibrationId?: string }} Engine */
+
+/**
+ * A calibration id is a parameter: it changes `paramsHash` and is written on
+ * every record, so evidence and the key that stores it stay in one calibration.
+ * @param {Record<string, unknown>} params
+ * @param {string} [calibrationId]
+ */
+function withCalibration(params, calibrationId) {
+  return calibrationId ? { ...params, calibrationId } : params;
+}
 
 /** @param {unknown} v */
 const finite = (v, fallback = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
@@ -204,7 +214,7 @@ async function materializeOne(engine, source, kind, opts) {
   const providers = opts.providers ?? engine.providers;
   const store = opts.store ?? engine.store;
   const budget = opts.budget ?? engine.budget;
-  const params = opts.params ?? {};
+  const params = withCalibration(opts.params ?? {}, engine.calibrationId);
   const ids = opts.caps ?? (kind === 'color' ? colorCardCaps : audioCardCaps);
   const target = kind === 'color' ? { type: /** @type {const} */ ('clip') } : { type: /** @type {const} */ ('file') };
   const fingerprint = inputFingerprint({ target, tech: source.tech, duration: source.duration });
@@ -397,7 +407,7 @@ export async function runCapabilities(engine, ids, source, opts = {}) {
     source,
     target: opts.target ?? { type: 'clip' },
     targetFor: opts.targetFor,
-    paramsFor: () => opts.params ?? {},
+    paramsFor: () => withCalibration(opts.params ?? {}, engine.calibrationId),
     providers: engine.providers,
     evaluator: engine.evaluator,
     store: engine.store,

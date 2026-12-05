@@ -83,6 +83,41 @@ test('steady noise has no structure, and says so without pretending', async () =
   assert.deepEqual(record.m.segments, [{ t0: 0, t1: seconds }]);
 });
 
+test('a boundary is published only when at least two feature views agree', async () => {
+  const seconds = 8;
+  const samples = sequence([{ seconds: 4, freq: 300 }, { seconds: 4, freq: 3000 }]);
+  const src = syntheticSource({ id: 'sections-consensus', duration: seconds });
+  const b = engine(samples, 'sections-consensus', seconds);
+  const [record] = await b.run('sections', { source: src });
+
+  assert.equal(record.confidence, 'estimated');
+  assert.ok(record.m.boundaries.some((t) => Math.abs(t - 4) <= 1), `near 4: ${record.m.boundaries}`);
+  for (const detail of record.m.details) {
+    assert.ok(detail.support.length >= 2, `one view is not a boundary: ${JSON.stringify(detail)}`);
+    assert.ok(detail.support.every((view) => ['bands', 'chroma', 'energy'].includes(view)));
+  }
+  assert.deepEqual(Object.keys(record.m.subsets).sort(), ['bands', 'chroma', 'energy']);
+  for (const segment of record.m.segments) assert.equal(typeof segment.energyP50, 'number');
+
+  const [again] = await engine(samples, 'sections-consensus', seconds).run('sections', { source: src });
+  assert.deepEqual(again.m, record.m, 'the same PCM gives the same sections');
+});
+
+test('a single view is a candidate, not a boundary', async () => {
+  const seconds = 8;
+  const mixed = new Float32Array(seconds * SR);
+  mixed.set(sequence([{ seconds: 4, freq: 300 }], SR), 0);
+  mixed.set(noise(4, SR, 0xabc), 4 * SR);
+  const src = syntheticSource({ id: 'sections-one-view', duration: seconds });
+  const [record] = await engine(mixed, 'sections-one-view', seconds).run('sections', { source: src });
+
+  assert.equal(record.confidence, 'hypothesis');
+  assert.deepEqual(record.m.boundaries, []);
+  assert.ok(record.m.candidates.length >= 1, 'the view that saw it is kept as a candidate');
+  assert.ok(record.m.candidates.every((entry) => entry.support.length === 1));
+  assert.ok(record.warnings.includes('unstable-structure'));
+});
+
 test('too-short audio is reported, not segmented', async () => {
   const seconds = 2;
   const src = syntheticSource({ id: 'sections-short', duration: seconds });

@@ -29,6 +29,8 @@ export const EvidenceRecordSchema = z.strictObject({
   cap: z.string().min(1),
   target: TargetSchema,
   paramsHash: z.string().min(1),
+  /** Present when the run was calibrated; the id is folded into paramsHash. */
+  calibrationId: z.string().min(1).optional(),
   method: MethodSchema,
   confidence: ConfidenceSchema,
   m: z.record(z.string(), z.unknown()).optional(),

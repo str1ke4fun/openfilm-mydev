@@ -101,11 +101,12 @@ test('a medium face box is a medium shot', async () => {
   assert.equal(records[0].l.shotScale, 'ms');
 });
 
-test('without a face provider the scale is omitted and named', async () => {
+test('without a face provider the scale is unsupported, not an empty value', async () => {
   const engine = createBreakdown({ providers: { frame: makeProvider() } });
   const { records } = await engine.probe('composition', { source, budget: budget() });
   for (const record of records) {
-    assert.equal(record.l.shotScale, undefined);
+    assert.equal(record.l.shotScale, 'unsupported');
+    assert.equal(record.m.subjectBox, undefined, 'no invented subject box');
     assert.ok(record.warnings.includes('no-face-provider'));
   }
 });

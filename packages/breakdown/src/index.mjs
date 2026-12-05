@@ -20,7 +20,8 @@ import { parseSourceRef } from './schema/source.mjs';
  *   store?: import('./providers/types.mjs').EvidenceStore,
  *   budget?: import('./budget.mjs').Budget,
  *   capabilities?: import('./registry.mjs').Capability[],
- *   registerBuiltins?: boolean
+ *   registerBuiltins?: boolean,
+ *   calibrationId?: string
  * }} [options]
  */
 export function createBreakdown({
@@ -30,7 +31,11 @@ export function createBreakdown({
   budget = createBudget(),
   capabilities = [],
   registerBuiltins = true,
+  calibrationId,
 } = {}) {
+  if (calibrationId != null && (typeof calibrationId !== 'string' || !calibrationId)) {
+    throw new Error('calibrationId must be a non-empty string');
+  }
   const registry = new Registry();
   if (registerBuiltins) {
     registerColorCapabilities(registry);
@@ -40,7 +45,7 @@ export function createBreakdown({
   }
   for (const cap of capabilities) registry.register(cap);
 
-  const engine = { registry, providers, evaluator, store, budget };
+  const engine = { registry, providers, evaluator, store, budget, calibrationId };
 
   return {
     registry,
@@ -112,6 +117,9 @@ export function createBreakdown({
     async probe(id, { source, params = {}, target, budget, force = false }) {
       const parsed = parseSourceRef(source);
       const cap = registry.get(id);
+      // A calibration id is part of the parameters: evidence measured under one
+      // calibration must not be served to a caller running under another.
+      if (calibrationId) params = { ...params, calibrationId };
       const t = target ?? targetOf(kindOf(id));
       const rangeMode = t.type === 'range';
       // A range probe still runs its whole-file dependencies on their natural
@@ -293,6 +301,8 @@ export { GATE_TABLE } from './eval/truth-table.mjs';
 export { parseTagCard, TagCardSchema, FactSchema } from './schema/tag-card.mjs';
 export { projectTagCard } from './tag-card.mjs';
 export { WARNING_CODES, CONSUMER_ACTIONS, gate, stateOf, assertWarning, isWarning } from './validity.mjs';
+export { DUPLICATE_LIMIT, FPS_FLOOR, jointOf } from './joint.mjs';
+export { BIN_EDGES, CORPUS_LAYERS, bucketOf, calibrate, nominalScore } from './calibration.mjs';
 export { ENRICH_TOOLS, toolsForField, consentFor } from './enrich/catalog.mjs';
 export { buildPlan, planMatches } from './enrich/plan.mjs';
 export { SCHEMAS, JSON_SCHEMAS, jsonSchema } from './schema/index.mjs';

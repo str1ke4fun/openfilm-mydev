@@ -466,6 +466,26 @@ test('card builds the card for one file, writes it to the index, and reports the
   assert.match(text, /! vad-model-missing/);
 });
 
+test('the card text names the destructive actions it refuses', async (t) => {
+  const root = await project(t, { tracks: [{ clips: [{ src: 'assets/a.mp4' }] }], files: ['assets/a.mp4'] });
+  const host = cardHostOf([{ ...oneVideo[0], abs: join(root, 'assets/a.mp4') }]);
+
+  const json = await breakdownCommand(['card', 'assets/a.mp4', '--json'], { cwd: root, makeHost: host.makeHost });
+  assert.equal(json.code, 0, (json.stderr ?? []).join('\n'));
+  const value = JSON.parse(json.lines.join('\n'));
+  const affordance = (id) => value.tagCard.affordances.find((entry) => entry.id === id);
+  assert.equal(affordance('delete-source').status, 'limited');
+  assert.equal(affordance('reframe').status, 'blocked');
+  assert.equal(affordance('clean-reuse').status, 'blocked');
+  assert.equal(affordance('display').status, 'allowed');
+
+  const text = (await breakdownCommand(['card', 'assets/a.mp4'], { cwd: root, makeHost: host.makeHost })).lines.join('\n');
+  assert.match(text, /^gap {2}text {2}unsupported {2}no-ocr-provider$/m);
+  assert.match(text, /^blocked {2}reframe {2}state 'unsupported': nothing was measured$/m);
+  assert.match(text, /^blocked {2}clean-reuse {2}state 'unsupported': nothing was measured$/m);
+  assert.doesNotMatch(text, /^blocked {2}delete-source/m, 'exact structure may still delete, with a human');
+});
+
 test('card answers from stored evidence when nothing changed, and probe records do not move its values', async (t) => {
   const root = await project(t, { tracks: [{ clips: [{ src: 'assets/a.mp4' }] }], files: ['assets/a.mp4'] });
   const file = { ...oneVideo[0], abs: join(root, 'assets/a.mp4') };
