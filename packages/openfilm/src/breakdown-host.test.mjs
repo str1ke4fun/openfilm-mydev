@@ -323,3 +323,21 @@ test('the analysis lock keeps a second writer out and takes over a stale one', a
   await assert.rejects(withAnalysisLock(root, async () => 'no', { waitMs: 300, takeoverMs: 60_000 }), (error) => error.code === 'busy');
   await rm(lock, { force: true });
 });
+
+test('the host projects audio evidence into an audio map without measuring', async (t) => {
+  const root = await project(t, { 'assets/a.mp4': '' });
+  const inspect = async () => ({ sha256: 'e'.repeat(64), duration: 4, tech: { width: 48, height: 27, fps: 8 } });
+  const host = await createBreakdownHost({ project: root, providers: synthetic(), inspect });
+  const source = await host.sourceOf(await host.lookup('assets/a.mp4'));
+  await host.probe('stats', { source });
+  await host.probe('silence', { source });
+
+  const map = await host.audioMapOf(source);
+  assert.equal(map.schema, 'audio-map/0');
+  assert.equal(map.source.sha256, source.sha256);
+  assert.ok(!map.coverage.ran.includes('stats'), 'visual evidence stays out of the audio map');
+  assert.ok(map.coverage.ran.includes('silence'));
+  const hit = lib.segmentAt(map, 1);
+  assert.equal(hit?.labels.silence, 1, 'the projected map answers an interval query');
+  assert.deepEqual(await host.audioMapOf(source), map, 'reading the map measures nothing');
+});

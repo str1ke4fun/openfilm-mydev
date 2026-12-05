@@ -320,3 +320,49 @@ pnpm check:docs                     # docs check ok: 44 documents, 403 internal 
 ### 5. 提交
 
 - 本条提交：Audio: chroma chords, YIN melody, model placeholders, and an analysis index (SPEC-013 closed)
+
+## L8 · SPEC-011 Audio Map 生产者（2026-12-05）
+
+### 1. 落地项
+
+- `packages/breakdown/src/audio-map.mjs`：`buildAudioMap({ source, records })` 把已有音频证据投影为冻结的 `audio-map/0`。边界取 `0`、`duration`、`sections.boundaries`、`silence.segments`、`music_activity.runs`、`vad.segments`、`chords.segments` 的并集（3 位小数、去重、排序）；基础段是这些边界的非重叠划分。
+- 标签挂在基础段：`silence`（重叠 ≥ 50% 时独占区间，按 §3.2 不与有声标签并发）、`music`、`speech`、`chord:<root>:<quality>`（`quality: 'none'` 不产生标签）；分数是区间重叠比例，`evidenceIds` 记录产生标签的每条证据。`items` 收 `onset.times`（`event`）与 `beatGrid.beats`（`beat`，`value` 为序号），按时间排序。`confidence` 是 `cap → 置信枚举` 的投影，同 cap 多值时为 `mixed`；`coverage` 列出 `ran` 与已知但未跑的 `skipped`。
+- 读取：`queryAudioMap(map, t0, t1)` 返回相交的**原始**段（不裁剪、不改边界）与起点在区间内的事件；`segmentAt(map, t)` 返回含该时刻的段（文件末尾返回 `null`）。`joinAudioVisual(map, visual)` 只在 `sha256` 相同且 `t0`/`t1` 完全一致时返回 `{ audio, visual }` 对，不生成合并卡。
+- 导出与宿主：`packages/breakdown/src/index.mjs` 导出 `buildAudioMap`/`queryAudioMap`/`segmentAt`/`joinAudioVisual` 与 `isAudioCap`；`breakdown-host.mjs` 新增 `audioMapOf(source)`，只筛选音频证据并投影，不运行能力、不写文件。`packages/breakdown/README.md` 更新能力清单。
+- 测试：`packages/breakdown/test/audio-map.test.mjs` 6 例，用手工构造的证据记录（不依赖 DSP）：边界并集与 7 段划分、标签与证据 ID、静音独占、`none` 和弦无标签、items/置信/coverage、空证据单段、区间查询返回同一段对象、视觉 join 的键与不合并、跨素材不 join。宿主测试新增 1 例：`probe('stats')` 的证据不进音频图，`silence` 证据使 `segmentAt` 可回答区间标签，重复读取结果不变。
+
+### 2. 验证输出
+
+```text
+node --test packages/breakdown/test/audio-map.test.mjs
+  tests 6  pass 6  fail 0
+node --test packages/breakdown/test/*.test.mjs
+  tests 238  pass 238  fail 0
+node packages/openfilm/scripts/sync-breakdown.mjs
+  breakdown vendor synced: 2 written, 0 removed
+node --test packages/openfilm/src/breakdown-host.test.mjs
+  tests 14  pass 14  fail 0
+pnpm --filter breakdown typecheck   # 通过（无输出）
+pnpm --filter openfilm typecheck    # 通过（无输出）
+pnpm check:docs                     # docs check ok: 44 documents, 407 internal links, 0 errors
+```
+
+补充：`node --test packages/openfilm/src/*.test.mjs` 全量为 491 例，476 通过；3 个失败都在 `look.test.mjs` 的 `look --full` 截图路径（浏览器字体/渲染），该文件与 `look.mjs` 在本分支未被修改（`git diff 6c80deb` 为空），属环境预存失败，与本循环无关。
+
+### 3. 未做项
+
+- §5 的完整 `audio-evidence/0`（独立 `evidence`/`labels`/`relations`/`features` 数组与 `grids`）没有实现：本轮只落地冻结的 `audio-map/0` 投影；M/L/R 分层与 `intent` 文件等 schema 定稿后再做。
+- 音乐结构命名（`section` 类型）与 `stems`/`asr`/`events` 探针：没有模型或真值，地图里不会伪造 `singing`/`sfx`。
+- 文本投影（§8.1）与 `audio ask`/`openfilm audio` CLI：先有纯函数与 JSON，CLI 留给后续计划。
+- 按原子评测与置信校准：沿用 SPEC-013 的合成基准，没有新增真值。
+
+### 4. 已知缺口
+
+- 地图是证据的投影：没有 `vad` 输出时不会出现 `speech`，`coverage.skipped` 是唯一提示；调用方必须把 `skipped` 当作“未测”而不是“没有”。
+- 边界来自估计器时整张图的置信仍是各能力自己的枚举；没有全局自动升级，也不做边界 ±0.3 s 的误差带字段。
+- `silence` 用 50% 重叠阈值独占区间；当静音检测与音乐检测边界冲突时，静音优先，证据里仍保留 silence 记录的 ID。
+- join 只认完全一致的 `(sha256, t0, t1)`，不做包含/重叠匹配；这保持了“不合并卡”，但调用方要先对齐边界。
+
+### 5. 提交
+
+- 本条提交：Audio: an audio-map producer, reversible range queries, and a non-merging visual join (SPEC-011 closed)

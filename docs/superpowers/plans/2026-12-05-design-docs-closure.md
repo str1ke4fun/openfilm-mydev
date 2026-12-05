@@ -123,12 +123,16 @@ pnpm --filter openfilm build:ui             # 只在本 SPEC 改到 UI 时
 
 ## L7 · SPEC-019 区间与派生的 Studio 面
 
+> 状态：HOLD（2026-12-05，等 C3 裁决）。SPEC-019 的 M1–M2 数据接口已落地；M3 的区间条、物化按钮、容器级精切、B 类配方与 6 个 look 警告都挂在同一个 Studio 面上。路线图 C3 的裁决原文是：「不要在 014 与 019 里各写一套 UI 契约。先维持 HOLD，等透传设计立项时写一份统一的 Studio 面 spec，引用 `tag-card/1` 与 range 契约；在此之前两处只保留数据接口。」本轮不另写第二套 UI 契约，M3 拆成独立计划后再做（届时 `range-boundary-unsafe` / `range-mid-speech` / `range-not-frame-aligned` / `derived-missing` / `derived-parent-changed` / `derived-generation-high` 与容器级 trim 可先于 UI 落地）。
+
 1. M3：区间条、物化按钮、容器级精切、B 类配方、6 个 look 警告。
 2. 只读数据接口先行；UI 遵循路线图 C3 的统一 Studio 面裁决，不另写第二套契约。
 
 验收：区间可查询、可重跑、可按需物化；删除派生资产不破坏源素材。
 
 ## L8 · SPEC-011 Audio Map 生产者
+
+> 状态：已完成（2026-12-05）。`buildAudioMap` 把已有音频证据投影为 `audio-map/0`（边界并集、基础段多标签、items、置信与 coverage）；`queryAudioMap`/`segmentAt` 返回原始段，`joinAudioVisual` 只按 `(sha256, t0, t1)` 配对、不合并卡；宿主 `audioMapOf(source)` 只重排证据不测量。M/L/R 独立分层、intent 与文本投影/CLI 留给后续计划。逐项计划见 [2026-12-05-audio-map-producer.zh-CN.md](2026-12-05-audio-map-producer.zh-CN.md)，记录见闭环报告 §L8。
 
 1. `audio-map/0` 从 L0/L1 证据产出可查询的树；边界可逆。
 2. M/L/R + intent 与音乐结构；与视觉卡按 `(asset.sha256, t0, t1)` join，不合并卡。
@@ -160,4 +164,6 @@ pnpm --filter openfilm build:ui             # 只在本 SPEC 改到 UI 时
 | L4 SPEC-017 | 已完成（2026-12-05；T1 未测） | [closure report §L4](2026-12-05-design-docs-closure-report.md) |
 | L5 SPEC-018 | 已完成（2026-12-05；真实厂商客户端未测） | [closure report §L5](2026-12-05-design-docs-closure-report.md) |
 | L6 SPEC-013 | 已完成（2026-12-05；ONNX 模型未测） | [closure report §L6](2026-12-05-design-docs-closure-report.md) |
-| L7–L10 | 待开始 | — |
+| L7 SPEC-019 | HOLD（2026-12-05，等路线图 C3 的统一 Studio 面裁决） | — |
+| L8 SPEC-011 | 已完成（2026-12-05；M/L/R 分层与 intent 未做） | [closure report §L8](2026-12-05-design-docs-closure-report.md) |
+| L9–L10 | 待开始 | — |

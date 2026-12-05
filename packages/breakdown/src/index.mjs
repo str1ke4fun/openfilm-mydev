@@ -248,7 +248,7 @@ const AUDIO_CAPS = new Set([
 ]);
 
 /** @param {string} id */
-function isAudioCap(id) {
+export function isAudioCap(id) {
   return AUDIO_CAPS.has(id);
 }
 
@@ -311,4 +311,5 @@ export { ENRICH_TOOLS, toolsForField, consentFor } from './enrich/catalog.mjs';
 export { buildPlan, planMatches } from './enrich/plan.mjs';
 export { parsePrices, quoteFor } from './enrich/pricing.mjs';
 export { SCHEMAS, JSON_SCHEMAS, jsonSchema } from './schema/index.mjs';
+export { buildAudioMap, joinAudioVisual, queryAudioMap, segmentAt } from './audio-map.mjs';
 export { paramsHash, cacheKey, inputFingerprint } from './hash.mjs';

@@ -220,6 +220,7 @@ async function removeLock(file) {
  *   lookup(key: string, options?: { sha256?: string }): Promise<MediaFile>,
  *   sourceOf(file: string | MediaFile, options?: { sha256?: string }): Promise<any>,
  *   recordsOf(sha256: string): Promise<any[]>,
+ *   audioMapOf(source: any): Promise<any>,
  *   indexAnalysis(): Promise<Record<string, any>>,
  *   tagCardOf(source: any): Promise<any>,
  *   buildEnrichPlan(parts: { tagCard: any, field: string, toolId: string, source: any }): Promise<any>,
@@ -381,6 +382,16 @@ export async function createBreakdownHost({
     async recordsOf(sha256) {
       const sets = await store.list({ source: String(sha256).toLowerCase() });
       return sets.flatMap((set) => set.records);
+    },
+
+    /**
+     * Project the audio evidence of one source into `audio-map/0`. Reading
+     * measures nothing: the map only rearranges records that already exist.
+     * @param {any} source
+     */
+    async audioMapOf(source) {
+      const records = (await this.recordsOf(source.sha256)).filter((record) => lib.isAudioCap(record.cap));
+      return lib.buildAudioMap({ source: { sha256: source.sha256, duration: source.duration }, records });
     },
 
     /**
