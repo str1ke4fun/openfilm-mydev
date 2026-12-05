@@ -17,8 +17,9 @@ import { fileURLToPath } from 'node:url';
 import { parseColorTransform } from '../../src/color/ctf.mjs';
 import { compile } from '../../src/color/ops.mjs';
 import { cdlXml, hueCurveXml, toneXml } from '../../src/color/edit.mjs';
+import { intoWorking } from '../../src/color/page-grade.mjs';
 import { screenOpsOf } from '../../src/color/look.mjs';
-import { deltaE00, quantile, srgbToLab } from './quality.mjs';
+import { deltaE00, quantile, srgbToLab, wasserstein1d } from './quality.mjs';
 
 /** OpenFilm's own output, for measuring in the display's light what a tree leaves. */
 const TRANSFORMS = fileURLToPath(new URL('../../src/color/transforms/', import.meta.url));
@@ -236,9 +237,12 @@ function hueOf(fitted, target) {
     if (Math.abs(ratio - 1) > 0.02) sats.push([center, ratio]);
   });
   const changed = hues.length > 2 || sats.length > 2;
+  /* A hue-hue curve is a non-decreasing mapping: bins pulling opposite ways become a plateau, never a fold. */
+  const points = hues.sort((x, y) => x[0] - y[0]);
+  for (let i = 1; i < points.length; i++) points[i][1] = Math.max(points[i][1], points[i - 1][1]);
   return {
     used,
-    node: changed ? { type: 'hueCurve', name: '', hueHue: { points: hues.sort((x, y) => x[0] - y[0]) }, hueSat: { points: sats.sort((x, y) => x[0] - y[0]) } } : null,
+    node: changed ? { type: 'hueCurve', name: '', hueHue: { points }, hueSat: { points: sats.sort((x, y) => x[0] - y[0]) } } : null,
   };
 }
 
@@ -266,14 +270,88 @@ function measureFit(source, target, tree) {
   };
 }
 
+/** A neutral chart in the working space: every level and every hue, the content a distribution fit is compared on. */
+export function chartOf(w = 72, h = 48) {
+  const rgb = new Float32Array(w * h * 3), o = [0, 0, 0];
+  for (let y = 0; y < h; y++) {
+    const hue = y / h;
+    for (let x = 0; x < w; x++) {
+      const v = 0.04 + (x / (w - 1)) * 0.9;
+      const c = (1 - Math.abs(2 * v - 1)) * 0.75;
+      const hp = hue * 6, k = (/** @type {number} */ n) => (n + hp) % 6;
+      const f = (/** @type {number} */ n) => v - c * Math.max(0, Math.min(k(n), 4 - k(n), 1));
+      const srgb = [f(5), f(3), f(1)].map((u) => clamp01(u));
+      intoWorking(srgb[0], srgb[1], srgb[2], o);
+      const i = (y * w + x) * 3;
+      rgb[i] = o[0]; rgb[i + 1] = o[1]; rgb[i + 2] = o[2];
+    }
+  }
+  return { w, h, rgb };
+}
+
+/** One picture's pixels as triples. @param {{ rgb: Float32Array }[]} pictures */
+const pixelsOf = (pictures) => pictures.flatMap(({ rgb }) => {
+  const out = [];
+  for (let i = 0; i < rgb.length; i += 3) out.push([rgb[i], rgb[i + 1], rgb[i + 2]]);
+  return out;
+});
+
+/**
+ * For material that is not the same scene: the mean absolute Lab quantile difference (5, 25, 50, 75, 95 %) and the
+ * per-channel Wasserstein distance between what the tree draws and what the reference shows. `paired: false`, so the
+ * numbers are never read as a ΔE00 of corresponding pixels.
+ * @param {number[][]} source @param {number[][]} target @param {Record<string, any>[]} tree
+ */
+function measureDistribution(source, target, tree) {
+  const run = runOf(tree), out = [0, 0, 0], disp = [0, 0, 0];
+  const channel = () => ({ L: /** @type {number[]} */ ([]), a: /** @type {number[]} */ ([]), b: /** @type {number[]} */ ([]) });
+  const cand = channel(), ref = channel();
+  const labOf = (/** @type {number[]} */ c) => {
+    OUT(c[0], c[1], c[2], disp);
+    return srgbToLab(clamp01(disp[0]), clamp01(disp[1]), clamp01(disp[2]));
+  };
+  for (let i = 0; i < source.length; i++) {
+    run(source[i][0], source[i][1], source[i][2], out);
+    const a = labOf([out[0], out[1], out[2]]), b = labOf(target[i]);
+    cand.L.push(a.L); cand.a.push(a.a); cand.b.push(a.b);
+    ref.L.push(b.L); ref.a.push(b.a); ref.b.push(b.b);
+  }
+  const qs = [0.05, 0.25, 0.5, 0.75, 0.95];
+  /** @type {Record<string, number>} */ const quantileDelta = {};
+  /** @type {Record<string, number>} */ const wasserstein = {};
+  for (const k of /** @type {const} */ (['L', 'a', 'b'])) {
+    const cs = Float64Array.from(cand[k]).sort(), rs = Float64Array.from(ref[k]).sort();
+    quantileDelta[k] = qs.reduce((sum, q) => sum + Math.abs(quantile(cs, q) - quantile(rs, q)), 0) / qs.length;
+    wasserstein[k] = wasserstein1d(rs, cs);
+  }
+  return { paired: false, quantileDelta, wasserstein };
+}
+
+/**
+ * The pixels of `sources` and `targets` when they are not the same scene (an external reference): the chart's pixels
+ * against as many of the reference's, by stride, to a common length. The fit uses their distributions, not their order.
+ * @param {{ rgb: Float32Array }[]} sources @param {{ rgb: Float32Array }[]} targets @param {number} [max]
+ */
+function spreadOf(sources, targets, max = MAX_SAMPLES) {
+  const src = pixelsOf(sources), all = pixelsOf(targets);
+  if (!src.length || !all.length) throw new Error('a look needs pictures that pair: a chart and a reference');
+  const n = Math.min(src.length, max);
+  const stride = (/** @type {unknown[]} */ xs) => Math.max(1, Math.floor(xs.length / n));
+  const pick = (/** @type {number[][]} */ xs) => xs.filter((_, i) => i % stride(xs) === 0);
+  const s = pick(src), t = pick(all), len = Math.min(s.length, t.length);
+  return { source: s.slice(0, len), target: t.slice(0, len) };
+}
+
 /**
  * A look fitted from pictures that pair (each source in the working space, its target the same picture after the
  * reference's grade): the CDL, the tone and the hue curves, their fit measured in ΔE00, and the manifest SPEC-015
- * §5.1 defines. @param {{ w: number, h: number, rgb: Float32Array }[]} sources @param {{ w: number, h: number, rgb: Float32Array }[]} targets
- * @param {{ slug: string, name?: Record<string, string>, kind?: 'layer' | 'screen', source?: Record<string, any>, created?: string, tool?: Record<string, string> }} opts
+ * §5.1 defines. With `paired: false`, `sources` is the neutral chart and `targets` the reference's pictures: the same
+ * statistics are fitted, but the fit is reported as Lab quantiles and Wasserstein distances, not as paired ΔE00.
+ * @param {{ w: number, h: number, rgb: Float32Array }[]} sources @param {{ w: number, h: number, rgb: Float32Array }[]} targets
+ * @param {{ slug: string, name?: Record<string, string>, kind?: 'layer' | 'screen', source?: Record<string, any>, created?: string, tool?: Record<string, string>, paired?: boolean }} opts
  */
-export function fitLook(sources, targets, { slug, name, kind = 'layer', source, created = new Date().toISOString(), tool = { name: 'openfilm', version: '0.4.0' } }) {
-  const { source: src, target: dst } = pairsOf(sources, targets);
+export function fitLook(sources, targets, { slug, name, kind = 'layer', source, created = new Date().toISOString(), tool = { name: 'openfilm', version: '0.4.0' }, paired = true }) {
+  const { source: src, target: dst } = paired ? pairsOf(sources, targets) : spreadOf(sources, targets);
   const cdl = { ...cdlOf(src, dst), name: `${slug}-white` };
   cdl.saturation = saturationOf(applied(runOf([cdl]), src), dst);
 
@@ -283,11 +361,15 @@ export function fitLook(sources, targets, { slug, name, kind = 'layer', source, 
   const hue = hueOf(applied(runOf(tree), src), dst);
   if (hue.node) tree.push({ ...hue.node, name: `${slug}-hue` });
 
-  const fit = measureFit(src, dst, tree);
+  const fit = paired ? measureFit(src, dst, tree) : measureDistribution(src, dst, tree);
   const warnings = [];
-  if (fit.deltaE00_p95 > 3) warnings.push(`the parameters leave a residual (p95 ${fit.deltaE00_p95.toFixed(2)}): this version makes no LUT for it`);
+  const error = paired
+    ? fit.deltaE00_p95
+    : ((fit.quantileDelta?.L ?? 0) + (fit.quantileDelta?.a ?? 0) + (fit.quantileDelta?.b ?? 0)) / 3;
+  if (paired && error > 3) warnings.push(`the parameters leave a residual (p95 ${error.toFixed(2)}): this version makes no LUT for it`);
+  if (!paired) warnings.push('fitted by distribution against a neutral chart: there is no counterpart pixel, so the numbers are Lab quantiles, not ΔE00');
   if (hue.used < 4) warnings.push('too little colour in the reference to fit hue curves: hues are left as they are');
-  const confidence = Math.round(clamp(0.95 - fit.deltaE00_p95 * 0.08 - (hue.used < 4 ? 0.1 : 0), 0.2, 0.95) * 100) / 100;
+  const confidence = Math.round(clamp(0.95 - error * (paired ? 0.08 : 0.2) - (hue.used < 4 ? 0.1 : 0), 0.2, 0.95) * 100) / 100;
   const manifest = {
     version: 1,
     slug,
@@ -299,10 +381,11 @@ export function fitLook(sources, targets, { slug, name, kind = 'layer', source, 
     strength: { default: 1, steps: [0.25, 0.5, 0.75, 1] },
     analysis: {
       reference: {
+        paired,
         luma: { median: median(dst.map(luma)) },
         saturation: { mean: dst.reduce((a, p) => a + (Math.max(...p) - Math.min(...p)), 0) / dst.length },
       },
-      fit: { ...fit, residual: false },
+      fit: paired ? { ...fit, residual: false } : fit,
       confidence,
       warnings,
       screen: { exact: true, skipped: [] },
@@ -314,12 +397,16 @@ export function fitLook(sources, targets, { slug, name, kind = 'layer', source, 
   return manifest;
 }
 
-/** A template's line in a list: slug, name, kind, confidence and the fit's p95. @param {Record<string, any>} look */
+/** A template's line in a list: slug, name, kind, confidence and the fit's p95 (a distribution's Lab delta when unpaired). @param {Record<string, any>} look */
 export function lookSummary(look) {
   const fit = look.analysis?.fit ?? {};
-  const p95 = typeof fit.deltaE00_p95 === 'number' ? fit.deltaE00_p95.toFixed(1) : '—';
+  const paired = fit.paired !== false;
   const confidence = typeof look.analysis?.confidence === 'number' ? look.analysis.confidence.toFixed(2) : '—';
+  const q = fit.quantileDelta;
+  const metric = paired
+    ? `ΔE00 p95 ${typeof fit.deltaE00_p95 === 'number' ? fit.deltaE00_p95.toFixed(1) : '—'}`
+    : `Lab Δ q ${q ? (((q.L ?? 0) + (q.a ?? 0) + (q.b ?? 0)) / 3).toFixed(1) : '—'}`;
   const screen = look.analysis?.screen;
   const note = screen && !screen.exact ? `  · screen: ${screen.skipped.join(', ')} left out` : '';
-  return `${look.slug}  ${look.name?.en ?? look.slug}  ${look.kind}  confidence ${confidence}  ΔE00 p95 ${p95}${note}`;
+  return `${look.slug}  ${look.name?.en ?? look.slug}  ${look.kind}  confidence ${confidence}  ${metric}${note}`;
 }

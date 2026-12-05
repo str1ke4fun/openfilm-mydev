@@ -8,7 +8,7 @@ import { parseColorTransform } from '../../../src/color/ctf.mjs';
 import { compile } from '../../../src/color/ops.mjs';
 import { intoWorking } from '../../../src/color/page-grade.mjs';
 import { lookCtf, readLook } from '../../../src/color/look.mjs';
-import { fitLook, lookSummary } from '../look.mjs';
+import { fitLook, lookSummary, chartOf } from '../look.mjs';
 
 const TRANSFORMS = fileURLToPath(new URL('../../../src/color/transforms/', import.meta.url));
 const OUT = compile(parseColorTransform(readFileSync(`${TRANSFORMS}out-rec709.ctf`, 'utf8'), 'out-rec709.ctf'));
@@ -97,4 +97,14 @@ test('lookSummary says what a template is, for a list', () => {
 test('fitLook refuses pictures that do not pair', () => {
   assert.throws(() => fitLook([picture()], [picture(36, 24)], { slug: 'bad' }), /pair/);
   assert.throws(() => fitLook([], [], { slug: 'bad' }), /pair/);
+});
+
+test('fitLook unpaired fits a neutral chart to an external reference and says the fit is not paired', () => {
+  const made = fitLook([chartOf()], [graded(picture())], { slug: 'from-picture', paired: false, created: '2026-12-05T00:00:00.000Z' });
+  assert.equal(made.analysis.reference.paired, false);
+  assert.equal(made.analysis.fit.paired, false);
+  assert.ok(made.analysis.fit.quantileDelta.L >= 0);
+  assert.ok(made.analysis.fit.wasserstein.L >= 0);
+  assert.ok(made.tree.some((n) => n.type === 'cdl'), made.tree.map((n) => n.type).join(' '));
+  assert.match(lookSummary(readLook(made)), /Lab Δ q /);
 });
