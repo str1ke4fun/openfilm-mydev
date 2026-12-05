@@ -3447,6 +3447,44 @@ export const en = {
     delete: 'Delete',
     cancel: 'Cancel',
   },
+  /* the first time an edit could lose something the person did not expect (lib/risk-checks) */
+  risk: {
+    title: {
+      import: 'Before these files come in',
+      detach: 'Taking the sound off a video',
+      export: 'Before the film is exported',
+    },
+    originalsReadOnly: 'Your original files are only read: nothing in them is rewritten.',
+    referenceExcluded: 'Files marked as reference are kept out of the film by default.',
+    audioLost: 'The video will have no sound of its own; its sound moves to a track of its own.',
+    timelineRecoverable: 'The original file is not changed, and the timeline can be undone.',
+    overwriteAvoided: 'If an exported file already has that name, a number is added instead of overwriting it.',
+    aiDisclosure: 'If the film states that it was made with AI, keep that statement when it is published.',
+    confirm: 'I understand',
+    cancel: 'Cancel',
+  },
+  /* a model as Settings → Services describes it (lib/model-cards) */
+  model: {
+    badge: {
+      text: 'Text',
+      image: 'Image',
+      audio: 'Audio',
+      video: 'Video',
+      tools: 'Tools',
+      context: 'Long context',
+    },
+    cost: {
+      free: 'Free',
+      metered: 'Metered',
+      unknown: 'Billed by the service',
+    },
+    privacy: {
+      local: 'Runs locally',
+      cloud: 'Sent to the service',
+      either: 'Local or cloud',
+      unknown: 'Privacy unknown',
+    },
+  },
   /* what an agent's `openfilm get` asks before it spends (see SpendAsks) */
   asks: {
     videoTitle: 'Your agent wants to make a video clip',

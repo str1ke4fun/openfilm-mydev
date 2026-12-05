@@ -25,6 +25,12 @@ function groupModels(models) {
       ...(model.spec ? { spec: model.spec } : {}),
       ...(model.features?.dialogue ? { dialogue: true } : {}),
       ...(model.features ? { features: model.features } : {}),
+      /* the card's own facts (novice-onboarding §4.2): what it takes and makes, its limits, cost and privacy.
+         Listed one by one, so nothing else a model carries — a key above all — reaches the page. */
+      ...(model.io ? { io: model.io } : {}),
+      ...(model.limits ? { limits: model.limits } : {}),
+      ...(model.cost ? { cost: model.cost } : {}),
+      ...(model.privacy ? { privacy: model.privacy } : {}),
     });
   }
   return grouped;

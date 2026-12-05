@@ -132,6 +132,8 @@ import { ViewerZoom, ViewerZoomButton } from './ViewerZoom';
 import type { PlaybackClock } from './LiveTime';
 import { ExportCenter } from './export/ExportCenter';
 import { PasteAttrsDialog } from './PasteAttrsDialog';
+import { useRiskNotice } from './RiskNotice';
+import { detachChecklist, exportChecklist, riskSeen } from '@/lib/risk-checks';
 import { ExportTray, type ExportTrayHandle } from './export/ExportTray';
 import { FilmStageSelect, type FilmStageControl, type FilmStageSelectRequest, type LayerGeometry, type StageClipEdit, type StagePick } from './FilmStageSelect';
 import { openSection } from './inspector-fields';
@@ -1512,22 +1514,25 @@ export function ProjectView({ projectId, onProject }: {
       return err;
     });
   }, [edit, editModel, t]);
+  /* the first detach, or the first export, says what it could cost (lib/risk-checks) */
+  const risk = useRiskNotice();
   /**
    * Videos' sounds taken apart from their pictures, as an editor unlinks them (lib/timeline-edit planDetachAudio): each
    * the same file's sound alone, at the same seconds and speed, on a sound track that has room for it (a new one under
    * the sound tracks only when none has), linked to its video (`data-link`) so they still move, trim, split and delete
    * together; the videos silent from then on. One edit, one step to undo.
    */
-  const detachAudio = React.useCallback((blocks: readonly TimelineBlock[]): Promise<string | null> => {
+  const detachAudio = React.useCallback(async (blocks: readonly TimelineBlock[]): Promise<string | null> => {
     const clips = new Map((filmRef.current?.tracks ?? []).flatMap((tr) => tr.clips.map((c) => [c.id, c] as const)));
     const videos = blocks.flatMap((b) => {
       const clip = b.clipId ? clips.get(b.clipId) : undefined;
       return clip ? [clip] : [];
     });
+    if (!(await risk.ask(detachChecklist({ clips: videos.length, seen: riskSeen('detach') })))) return null;
     const ops = videos.length ? planDetachAudio(editModel(), videos) : [];
-    if (!ops.length) return Promise.resolve(t('timeline.detachFail'));
+    if (!ops.length) return t('timeline.detachFail');
     return edit(ops, clipStep('history.stepDetachAudio', videos.slice(0, 2).map((c) => c.id)));
-  }, [edit, editModel, t]);
+  }, [edit, editModel, risk.ask, t]);
   /**
    * Clips made one compound clip (studio/server/compound.mjs): their own film written under parts/, then one edit puts
    * it where they were (undone and redone as any); and one taken apart, its clips back where it plays them.
@@ -5224,10 +5229,11 @@ export function ProjectView({ projectId, onProject }: {
      changes: the buttons call the edit's functions as the latest render made them */
   const barDoes = useSteady({
     coverFromFrame,
-    askExport: () => {
-      if (previewError) toast.showError(`${t('project.filmCannotExport')} ${previewError}`);
-      else if (totalMs > 0) setExportOpen(true);
-      else toast.show(t('project.filmNotReady'));
+    askExport: async () => {
+      if (previewError) { toast.showError(`${t('project.filmCannotExport')} ${previewError}`); return; }
+      if (!(totalMs > 0)) { toast.show(t('project.filmNotReady')); return; }
+      if (!(await risk.ask(exportChecklist({ seen: riskSeen('export') })))) return;
+      setExportOpen(true);
     },
   });
   /* the film's export wherever a workbench of the film is shown (the edit, Screening…); not over the canvas, which
@@ -5814,6 +5820,7 @@ export function ProjectView({ projectId, onProject }: {
         missingFiles={[...mediaTrouble].flatMap(([src, why]) => (why === 'missing' ? [src] : []))}
       />
       <PasteAttrsDialog attrs={pasteAttrsOpen ? copiedAttrs : null} onPaste={doPasteAttrs} onCancel={() => setPasteAttrsOpen(false)} />
+      {risk.element}
       </>, slots.overLibrary)}
     </>
   );

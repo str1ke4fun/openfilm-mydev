@@ -90,6 +90,21 @@ const NEXT = {
   failed: ['Retry', 'Copy diagnostics', 'Choose another provider'],
 };
 
+/** The same actions as words the chat can say (`apps/desktop/chat/src/i18n`), one for one with NEXT. */
+const NEXT_KEYS = {
+  absent: ['readiness.agent.install', 'readiness.agent.chooseProgram', 'readiness.agent.useAnother'],
+  found: ['readiness.agent.checkAgain'],
+  'cli-broken': ['readiness.agent.repair', 'readiness.agent.chooseProgram', 'readiness.agent.openDiagnostics'],
+  'needs-login': ['readiness.agent.login', 'readiness.agent.switchAccount'],
+  'profile-missing': ['readiness.agent.openFolder', 'readiness.agent.initialize', 'readiness.agent.checkAgain'],
+  'provider-missing': ['readiness.provider.applyBuiltin', 'readiness.provider.add', 'readiness.provider.openFolder'],
+  'key-missing': ['readiness.provider.enterKey', 'readiness.provider.signIn', 'readiness.provider.chooseAnother'],
+  'model-invalid': ['readiness.provider.chooseModel', 'readiness.provider.fixDefault'],
+  testing: ['readiness.provider.testing', 'readiness.provider.cancel'],
+  ready: ['readiness.agent.startChatting', 'readiness.agent.setDefault'],
+  failed: ['readiness.provider.retry', 'readiness.provider.copyDiagnostics', 'readiness.provider.chooseAnother'],
+};
+
 function firstMissingKey(input) {
   const sources = input.keySources ?? {};
   const missing = Object.entries(sources).find(([, source]) => source === 'missing');
@@ -124,7 +139,11 @@ export function harnessState(input = {}) {
     case 'ready': cause = 'The harness and its provider can start a conversation.'; break;
     default: cause = 'The harness is not ready.'; break;
   }
-  return { state, stage: STAGE[state] ?? 'detect', cause, evidencePath, nextActions: [...(NEXT[state] ?? NEXT.failed)] };
+  return {
+    state, stage: STAGE[state] ?? 'detect', cause, evidencePath,
+    nextActions: [...(NEXT[state] ?? NEXT.failed)],
+    nextKeys: [...(NEXT_KEYS[state] ?? NEXT_KEYS.failed)],
+  };
 }
 
 /**

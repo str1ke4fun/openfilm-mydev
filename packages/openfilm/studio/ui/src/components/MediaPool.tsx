@@ -83,6 +83,8 @@ import {
   type MediaProxy,
 } from '@/lib/workspace-resources';
 import { ConfirmDialog } from './ConfirmDialog';
+import { useRiskNotice } from './RiskNotice';
+import { importChecklist, riskSeen } from '@/lib/risk-checks';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { CLEAR, KIND_ICON, MediaPreview, useNearViewport } from './MediaPreview';
 import { useMediaImage } from '@/lib/media-queue';
@@ -303,6 +305,7 @@ export function MediaPool({
   browser,
 }: MediaPoolProps) {
   const t = useT();
+  const risk = useRiskNotice();
   const clipboard = useResourceClipboard();
   const [transferring, setTransferring] = React.useState(false);
   const [transferTarget, setTransferTarget] = React.useState<{ paths: string[]; mode: 'copy' | 'link' } | null>(null);
@@ -490,6 +493,8 @@ export function MediaPool({
   const importFiles = async (list: File[], intoRel = at) => {
     if (!list.length) return;
     if (browser?.protectedPath?.(folderPath(intoRel))) { setNotice(t('assetLibrary.externalReadOnly')); return; }
+    /* the first import says originals are read, not rewritten, and reference footage stays out (lib/risk-checks) */
+    if (!(await risk.ask(importChecklist({ files: list.length, seen: riskSeen('import') })))) return;
     setNotice(null);
     /* a card each, at once, where it goes: a picture shows itself while it is sent */
     const batch: Upload[] = list.map((file) => {
@@ -1369,6 +1374,7 @@ export function MediaPool({
           {t('media.dropHint')}
         </div>
       ) : null}
+      {risk.element}
       {transferTarget ? <ResourceDestinationDialog mode={transferTarget.mode} onBrowse={browser?.browseFolders} folders={folders.filter(rel => !browser?.protectedPath?.(folderPath(rel)) && !transferTarget.paths.some(path => folderPath(rel) === path || folderPath(rel).startsWith(`${path}/`)))} onClose={() => setTransferTarget(null)} onChoose={path => { void transferAll(transferTarget.paths, path, transferTarget.mode); setTransferTarget(null); }} /> : null}
       {menu ? <ContextMenu x={menu.x} y={menu.y} flipTo={menu.flipTo} items={menu.items} onClose={() => { setMenu(null); menuFrom.current = null; }} dense={menu.dense} trigger={menuFrom} /> : null}
       <ConfirmDialog

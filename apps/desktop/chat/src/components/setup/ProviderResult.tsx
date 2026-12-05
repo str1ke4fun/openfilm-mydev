@@ -16,12 +16,14 @@ import { errorKey, type ApplyResult, type HarnessEntry } from '@/lib/setup-wizar
 
 type ProbeNote = { state: 'testing' | 'done' | 'removed'; ok?: boolean; text?: string } | null;
 
-export function ProviderResult({ result, harness, onDone, onRetry, onRescan }: {
+export function ProviderResult({ result, harness, onDone, onRetry, onRescan, onModify }: {
   result: ApplyResult;
   harness: HarnessEntry;
   onDone: () => void;
   onRetry: () => void;
   onRescan: () => void;
+  /** the one way back in: close the wizard and open the environment, where anything still off is said */
+  onModify?: () => void;
 }) {
   const t = useT();
   const [note, setNote] = React.useState<ProbeNote>(null);
@@ -114,6 +116,12 @@ export function ProviderResult({ result, harness, onDone, onRetry, onRescan }: {
               <button type="button" onClick={() => { void remove(); }} disabled={busy}
                 className="inline-flex h-8 items-center rounded-full px-2.5 text-[12px] text-[var(--text-muted)] transition hover:text-[var(--err,#e06666)] disabled:opacity-50">
                 {t('wizard.result.remove')}
+              </button>
+            ) : null}
+            {onModify ? (
+              <button type="button" onClick={onModify}
+                className="h-8 rounded-full px-2.5 text-[12px] text-[var(--text-muted)] transition hover:text-[var(--text)]">
+                {t('wizard.result.environment')}
               </button>
             ) : null}
             <button type="button" onClick={onDone}

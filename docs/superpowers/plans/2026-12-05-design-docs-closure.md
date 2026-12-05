@@ -150,9 +150,11 @@ pnpm --filter openfilm build:ui             # 只在本 SPEC 改到 UI 时
 
 ## L10 · 首启与 Provider 收尾
 
-1. SPEC-002 P1：同步 DSH desktop profile；删除遗留 `HarnessProviders.tsx`。
-2. SPEC-003/004 P1/P2：预算、用户 catalog、UI 模型元数据、diarization、企业签名路线。
-3. SPEC-006：剪辑风险清单、能力/成本/隐私模型卡、环境准备入口。
+> 状态：已完成（2026-12-05；SPEC-006 批量 compose 项因无该入口未做）。三项依次独立提交：SPEC-002 P1 同步 DSH desktop profile 并删除遗留 `HarnessProviders.tsx`；SPEC-003/004 补预算、用户 catalog、UI 模型元数据与 defined 模型元数据往返（diarization 生产接线与企业签名路线留待条件成熟）；SPEC-006 落地首次导入/删原声/导出的风险清单、能力/成本/隐私模型卡，以及聊天与向导共用的环境准备面板。记录见闭环报告 §L10。
+
+1. SPEC-002 P1：同步 DSH desktop profile；删除遗留 `HarnessProviders.tsx`。（已完成）
+2. SPEC-003/004 P1/P2：预算、用户 catalog、UI 模型元数据、diarization、企业签名路线。（前三项已完成；后两项留待条件成熟）
+3. SPEC-006：剪辑风险清单、能力/成本/隐私模型卡、环境准备入口。（已完成；批量 compose 无入口，未做）
 
 验收：新增设置可回滚；未知字段往返不丢；UI 元数据编辑不泄露 key。
 
@@ -169,4 +171,4 @@ pnpm --filter openfilm build:ui             # 只在本 SPEC 改到 UI 时
 | L7 SPEC-019 | HOLD（2026-12-05，等路线图 C3 的统一 Studio 面裁决） | — |
 | L8 SPEC-011 | 已完成（2026-12-05；M/L/R 分层与 intent 未做） | [closure report §L8](2026-12-05-design-docs-closure-report.md) |
 | L9 SPEC-008 | 已完成（2026-12-05；遗留文档归档未做） | [closure report §L9](2026-12-05-design-docs-closure-report.md) |
-| L10 | 待开始 | — |
+| L10 首启与 Provider 收尾 | 已完成（2026-12-05；diarization/签名未做，批量 compose 无入口） | [closure report §L10](2026-12-05-design-docs-closure-report.md) |

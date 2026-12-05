@@ -52,6 +52,23 @@ test('models are grouped by capability, with the spec and dialogue the old UI re
   assert.equal(runtime.models.asr, undefined);
 });
 
+test('a grouped model carries the card fields Settings shows, and never a key', () => {
+  const described = {
+    ...flat,
+    models: [{
+      id: 'img-1', name: 'Image One', capability: 'image', io: { inputs: ['text', 'image'], outputs: ['image'] },
+      limits: { maxRefs: 4 }, cost: { kind: 'metered' }, privacy: 'cloud', apiKey: 'sk-hidden',
+    }],
+  };
+  const runtime = createRuntimeProvider(described, adapter(), {}, {});
+  const model = runtime.models.image[0];
+  assert.deepEqual(model.io, { inputs: ['text', 'image'], outputs: ['image'] });
+  assert.deepEqual(model.limits, { maxRefs: 4 });
+  assert.deepEqual(model.cost, { kind: 'metered' });
+  assert.equal(model.privacy, 'cloud');
+  assert.equal(JSON.stringify(model).includes('sk-hidden'), false, 'a key on a model is not sent to the page');
+});
+
 test('modelFor picks the requested model or the first for the capability', () => {
   const runtime = createRuntimeProvider(flat, adapter(), {}, {});
   assert.equal(runtime.modelFor('image').id, 'img-1');

@@ -39,6 +39,29 @@ export interface RosterAgent {
   byok?: { models: Array<{ id: string; name: string; format: 'responses' | 'chat' | 'anthropic'; baseUrl: string; model: string; levels: string[]; effort: string; last4: string }> };
 }
 
+/** One harness's readiness row (apps/desktop/src/setup-status.mjs `harnessState`): the staged state, why, and what
+ *  can be done next, its actions as the chat's words (`nextKeys`) and as plain English (`nextActions`). */
+export interface SetupRow {
+  id: string;
+  label: string;
+  state: string;
+  stage: string;
+  cause: string;
+  evidencePath: string | null;
+  nextActions: string[];
+  nextKeys: string[];
+  dismissed: boolean;
+}
+
+/** What `setup.read()` answers: every harness's row, the person's dismissals, and their default agent. */
+export interface SetupPanel {
+  rows: SetupRow[];
+  defaultAgent: string | null;
+  dismissed: string[];
+  ready: boolean;
+  checkedAt?: string;
+}
+
 /** One provider of a harness (apps/desktop/src/harness-profile.mjs `publicProfile`): never the key, only its source. */
 export interface HarnessProvider {
   id: string;
@@ -271,8 +294,8 @@ export interface DesktopBridge {
   };
   /** Readiness (apps/desktop/src/setup-ipc.mjs): each harness's state, dismissals, the default agent. */
   setup?: {
-    read(): Promise<unknown>;
-    check(): Promise<unknown>;
+    read(): Promise<SetupPanel>;
+    check(): Promise<SetupPanel>;
     dismiss(id: string): Promise<unknown>;
     setDefaultAgent(id: string | null): Promise<unknown>;
     scan(deep?: boolean): Promise<{ ok: boolean; report?: unknown; code?: string; error?: string }>;

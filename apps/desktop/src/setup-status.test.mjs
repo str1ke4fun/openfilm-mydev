@@ -32,6 +32,9 @@ test('every state carries a stage, a cause, evidence when there is a file, and a
     assert.equal(typeof result.cause, 'string');
     assert.ok(result.cause, state);
     assert.ok(Array.isArray(result.nextActions) && result.nextActions.length > 0, state);
+    /* the same actions as i18n keys, one for one, so the panel can speak the person's language */
+    assert.ok(Array.isArray(result.nextKeys) && result.nextKeys.length === result.nextActions.length, state);
+    for (const key of result.nextKeys) assert.match(key, /^readiness\./, state);
     assert.ok('evidencePath' in result, state);
   }
   assert.equal(harnessState({ found: false }).evidencePath, null);

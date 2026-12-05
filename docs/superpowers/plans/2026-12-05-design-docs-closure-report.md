@@ -408,3 +408,54 @@ python: missing [] count 0
 ### 5. 提交
 
 - 本条提交：Docs: move release notes under docs/ops and brand images under docs/assets (SPEC-008 closed)
+
+
+## L10 · 首启与 Provider 收尾（2026-12-05）
+
+### 1. 落地项
+
+**SPEC-002 P1**（前序提交 `9e758f8`）
+
+- 同步 DSH 的 `desktop` profile：只有显式调用 `setup.sync` 才把 overlay 复制进去，先做备份；删除遗留 `HarnessProviders.tsx` 与失效组件。
+
+**SPEC-003/004**（前序提交 `51eef0e`）
+
+- `route.when` 门控、项目预算、用户 catalog 合并与版本、defined 模型元数据往返；未知键原样保留，不泄露 key。
+- 未做：diarization 生产接线、企业签名路线；依赖外部条件，留到条件成熟。
+
+**SPEC-006**（本条提交）
+
+- 剪辑风险清单：`packages/openfilm/studio/ui/src/lib/risk-checks.ts` 是纯规则（首次导入、首次删原声、首次导出的检查点；`openfilm.risk.seen` 记住已看过的），`components/RiskNotice.tsx` 复用了 `ConfirmDialog`。门设在 `MediaPool.importFiles`（选择器、拖放、菜单三处导入都经过它）、`ProjectView.detachAudio`、`ProjectView.askExport`；取消即中止，确认才继续。AI 披露项只在调用方明确传入 `aiDisclosure` 时出现。
+- 模型卡：`lib/model-cards.ts` 从目录的 `io/limits/features/cost/privacy` 得出能力、成本、隐私徽章（固定顺序；长上下文阈值为 200k），未知词不猜。`studio/server/providers/media/runtime.mjs` 的 `groupModels` 显式透传这些字段，测试断言序列化结果不包含 key。Settings → Services 的模型菜单多一行徽章；服务未连接时的行保持原样（点它是去连接）。
+- 环境准备入口：`apps/desktop/src/setup-status.mjs` 每个状态新增 `nextKeys`，与 `nextActions` 一一对应且都是 `readiness.*` 路径，`aggregate` 的行因此带上它。聊天新增 `state/environment-panel.ts`（外部 store）与 `components/EnvironmentPanel.tsx`：打开时读 `setup.read()`，可 `check()` 复检，列出每个智能体的状态、原因、证据路径与下一步；页脚通向“打开智能体设置”和“设置一个智能体”。ReadinessPanel 页脚与“稍后”状态、以及向导结果的“打开运行环境”都打开同一面板。
+
+### 2. 验证输出
+
+```text
+node --test packages/openfilm/studio/ui/src/lib/risk-checks.test.ts \
+  packages/openfilm/studio/ui/src/lib/model-cards.test.ts \
+  apps/desktop/src/setup-status.test.mjs apps/desktop/src/setup-ipc.test.mjs \
+  packages/openfilm/studio/server/providers/media/runtime.test.mjs
+  tests 37  pass 37  fail 0
+
+pnpm --filter openfilm typecheck          # 通过（无输出）
+pnpm --filter @openfilm/desktop typecheck # 通过（无输出）
+pnpm --filter openfilm build:ui           # built in 8.47s
+pnpm --filter @openfilm/desktop build:shell # built in 9.65s
+```
+
+### 3. 未做项
+
+- 批量 compose 的风险清单：当前代码没有批量 compose 入口，按“不虚构”跳过；等该入口出现时挂上同一套 `risk-checks`。
+- SPEC-003/004 的 diarization 生产接线与企业签名路线：依赖外部条件，本循环不冒进。
+
+### 4. 已知缺口
+
+- 模型卡的覆盖面取决于目录字段的填写完整度：没有 `io/limits/features/cost/privacy` 的模型不显示卡片（符合 spec §4.2 的“不手写”）。
+- 环境面板的 `nextKeys` 是下一步的名称，不含点击执行；动作仍在既有的 Settings → Agents 与向导里。
+- `nextActions`（英文原文）保留在 IPC 里供诊断与外部脚本使用；面板显示的是本地化后的 `nextKeys`。
+- 风险清单只记住“看过”，不按项目区分；这是首次使用提示的语义，不是逐项目的确认记录。
+
+### 5. 提交
+
+- 本条提交：Studio: risk checklists, model cards, and one environment panel (SPEC-006 closed)
