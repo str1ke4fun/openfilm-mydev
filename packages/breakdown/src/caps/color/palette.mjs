@@ -1,7 +1,29 @@
 // `palette`: k-means palette in Lab, deterministic farthest-point seeding.
 import { R2, R3, forEachPixel } from './common.mjs';
-import { hexOfLab, rgbToLab } from '../../evaluator/reference.mjs';
+import { deltaE00, hexOfLab, rgbToLab } from '../../evaluator/reference.mjs';
 import { makeRecord } from '../record.mjs';
+
+/**
+ * Nearest-neighbour ΔE00 mean between two palettes, symmetrized (SPEC-012 §3.2). Swatches are
+ * matched one-way each time and averaged, so a coarse palette is not punished for sharing a color.
+ * @param {{ lab?: number[] }[]} a
+ * @param {{ lab?: number[] }[]} b
+ * @returns {number | null} null when either side has no usable swatch
+ */
+export function paletteDistance(a, b) {
+  const labs = (/** @type {{ lab?: number[] }[]} */ list) =>
+    (Array.isArray(list) ? list : []).filter((p) => Array.isArray(p?.lab) && p.lab.length >= 3);
+  const A = labs(a);
+  const B = labs(b);
+  if (!A.length || !B.length) return null;
+  const oneWay = (from, to) =>
+    from.reduce((sum, p) => {
+      let best = Infinity;
+      for (const q of to) best = Math.min(best, deltaE00(p.lab[0], p.lab[1], p.lab[2], q.lab[0], q.lab[1], q.lab[2]));
+      return sum + best;
+    }, 0) / from.length;
+  return R3((oneWay(A, B) + oneWay(B, A)) / 2);
+}
 
 /**
  * @param {import('../../providers/types.mjs').Frame[]} frames
