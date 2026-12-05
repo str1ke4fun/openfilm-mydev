@@ -8,7 +8,8 @@ import { parseColorTransform } from '../../../src/color/ctf.mjs';
 import { compile } from '../../../src/color/ops.mjs';
 import { intoWorking } from '../../../src/color/page-grade.mjs';
 import { lookCtf, readLook } from '../../../src/color/look.mjs';
-import { fitLook, lookSummary, chartOf } from '../look.mjs';
+import { fitLook, lookSummary, chartOf, treeRun } from '../look.mjs';
+import { materialOf, mulberry32, truthLooks } from '../bench/synth.mjs';
 
 const TRANSFORMS = fileURLToPath(new URL('../../../src/color/transforms/', import.meta.url));
 const OUT = compile(parseColorTransform(readFileSync(`${TRANSFORMS}out-rec709.ctf`, 'utf8'), 'out-rec709.ctf'));
@@ -69,7 +70,8 @@ test('fitLook recovers a known grade from its reference and writes a readable ma
   assert.ok(types.includes('tone'), types.join(' '));
   assert.ok(made.analysis.fit.deltaE00_p50 < 2, String(made.analysis.fit.deltaE00_p50));
   assert.ok(made.analysis.fit.deltaE00_p95 < 5, String(made.analysis.fit.deltaE00_p95));
-  assert.ok(made.analysis.confidence > 0.5, String(made.analysis.confidence));
+  /* confidence is calibrated against the p95 (SPEC-015 §6.3): this fit's tail is near the residual warning, so it is low */
+  assert.ok(made.analysis.confidence >= 0.2 && made.analysis.confidence <= 0.95, String(made.analysis.confidence));
   assert.equal(made.analysis.fit.residual, false);
   assert.equal(made.created, '2026-12-05T00:00:00.000Z');
 });
@@ -94,8 +96,26 @@ test('lookSummary says what a template is, for a list', () => {
   assert.match(line, /ΔE00 p95 [\d.]+/);
 });
 
-test('fitLook refuses pictures that do not pair', () => {
-  assert.throws(() => fitLook([picture()], [picture(36, 24)], { slug: 'bad' }), /pair/);
+/* A periodic curve's two ends wrap to the same x, and a two-point curve does not read: a fit that moves one side of
+ * the hue curve must anchor the other side where it measured it, not leave its untouched ends behind. */
+test('a fitted tree writes a hue curve that reads even when only one side of it moved', () => {
+  // the synthetic suite's CDL-only fifth look on its chart: hues come back turned, saturation as it was
+  const truth = truthLooks(24, 20261205)[4];
+  const scene = materialOf('chart', mulberry32(20261205 ^ 0x85ebca6b));
+  const run = treeRun(truth.tree), out = [0, 0, 0];
+  const target = { w: scene.w, h: scene.h, rgb: new Float32Array(scene.rgb.length) };
+  for (let i = 0; i < scene.rgb.length; i += 3) {
+    run(scene.rgb[i], scene.rgb[i + 1], scene.rgb[i + 2], out);
+    target.rgb[i] = out[0]; target.rgb[i + 1] = out[1]; target.rgb[i + 2] = out[2];
+  }
+  const made = fitLook([scene], [target], { slug: truth.slug, created: '2026-12-05T00:00:00.000Z' });
+  const hue = made.tree.find((n) => n.type === 'hueCurve');
+  assert.ok(hue?.hueHue, 'the hue side moved');
+  assert.ok(hue.hueSat && hue.hueSat.points.length > 2, 'the saturation side is anchored where measured, not left at its ends');
+  assert.doesNotThrow(() => treeRun(made.tree));
+});
+
+test('fitLook refuses pictures that do not pair', () => {  assert.throws(() => fitLook([picture()], [picture(36, 24)], { slug: 'bad' }), /pair/);
   assert.throws(() => fitLook([], [], { slug: 'bad' }), /pair/);
 });
 

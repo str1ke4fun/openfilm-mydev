@@ -242,7 +242,22 @@ const offset = [0,1,2].map(k => ref.spread.mean[k] - mine.mean[k] * slope[k]);
 | 评测素材的版权与分发 | 能否随仓库提供 | 法务/发布 |
 | 阈值（ΔE00 2/5 等）是否按交付标准固定？ | 验收口径 | 产品/色彩 |
 
-## 11. 参考文献（未联网核验）
+## 11. 实测基线（2026-12-05）
+
+合成基准（§6.2 的线 A）已有可复跑的实现与基线，结果唯一保存在 [`bench/results/2026-12-05.json`](../../../packages/openfilm/plugins/color/bench/results/2026-12-05.json)；本节只引用，不手抄整表。复跑：
+
+```sh
+node packages/openfilm/plugins/color/bench/synth.mjs --looks 24 --seed 20261205 \
+  --out packages/openfilm/plugins/color/bench/results/<date>.json
+```
+
+- 规模：24 个真值 look × 6 类素材（chart / skin / foliage / sky / night / highkey），144 次拟合；PRNG 与场景、真值清单都由种子决定。
+- 度量：算子多标签 F1（micro/macro）、CDL/Tone 参数误差、同场景函数空间 ΔE00、另一场景的泛化比、置信度分箱与 ECE、单次拟合成本。
+- 口径：同场景误差以每条真值的第一次拟合计；泛化比 = 另一场景 p95 ÷ 同场景 p95（下限 0.5 防除零）；接受阈值 p95 ≤ 2。数字随拟合器实现变化，**以 JSON 为准**；改动拟合器后重跑并替换文件，不手改数字。
+- 首轮基线暴露并修复了两个拟合器缺陷：单侧移动的色相曲线写出两点周期曲线不可读；拟合器用 HSV 色相而求值器用 HSY 色相（约 60° 错位）。修复后 144 次拟合全部可读，同场景 p95 中位数降到 1 附近。
+- 已知缺口：真实参考片基准（≥10 段，配对/非配对、`match`/滤镜/人工模板对比）与人眼 2AFC 尚未做；残差 LUT 仍未实现。
+
+## 12. 参考文献（未联网核验）
 
 以下为领域常用方法，条目用于命名与检索，引用格式待复核：
 

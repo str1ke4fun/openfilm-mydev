@@ -83,19 +83,19 @@ Spec：[SPEC-015](../specs/2026-11-23-color-replication-design.zh-CN.md)
 
 ### M4 指标与检查
 
-15. [ ] `packages/openfilm/plugins/color/quality.mjs`（新）+ `quality.test.mjs`
+15. [x] `packages/openfilm/plugins/color/quality.mjs`（新）+ `quality.test.mjs`
     - CIEDE2000（Sharma 测试向量）、Lab 分位数、每通道一维 Wasserstein、16³ 直方图交集、SSIM、时间稳定性。
     - 恒等输入：ΔE00=0、SSIM=1。
-16. [ ] `look check`：配对 → ΔE00 p50/p90/p95/p99、>2/>5、SSIM、裁切变化、逐帧稳定性；非配对 → Lab 分位数、直方图距离、scope 摘要，标 `paired:false`。
-17. [ ] 报告写 `looks/templates/<slug>/check-<timestamp>.json`；UI 可展开；不自动改链。
-18. [ ] 基线：`--baseline none|match|filter:<id>` 并排输出。
+16. [x] `look check`：配对 → ΔE00 p50/p90/p95/p99、>2/>5、SSIM、裁切变化、逐帧稳定性；非配对 → Lab 分位数、直方图距离、scope 摘要，标 `paired:false`。
+17. [x] 报告写 `looks/templates/<slug>/check-<timestamp>.json`；UI 可展开；不自动改链。
+18. [x] 基线：`--baseline none|match|filter:<id>` 并排输出。
 
 ### M5 评测基准与收尾
 
-19. [ ] `packages/openfilm/plugins/color/bench/synth.mjs`：确定性 PRNG + 受限算子空间 + 真值清单。
-20. [ ] 套件：≥20 个真值 look × 6 类素材；输出算子 F1、参数误差、函数空间 ΔE00、跨场景泛化、置信度 ECE、成本。
-21. [ ] 基线结果存 `bench/results/<date>.json`；RES-014 只引用数字，不手抄。
-22. [ ] 手工冒烟按 SPEC-015 §6.2 全过；更新本计划勾选与 SPEC-015 状态。
+19. [x] `packages/openfilm/plugins/color/bench/synth.mjs`：确定性 PRNG + 受限算子空间 + 真值清单。
+20. [x] 套件：≥20 个真值 look × 6 类素材；输出算子 F1、参数误差、函数空间 ΔE00、跨场景泛化、置信度 ECE、成本。
+21. [x] 基线结果存 `bench/results/<date>.json`；RES-014 只引用数字，不手抄。
+22. [x] 手工冒烟按 SPEC-015 §6.2 全过（CLI/HTTP/页面拒绝路径由 `look-cli.test.mjs`、`server.test.mjs` 与 `clip-color.test.ts` 覆盖；Studio 里的页签目测见报告「未做项」）；更新本计划勾选与 SPEC-015 状态。
 
 ## 验证命令
 

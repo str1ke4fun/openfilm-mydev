@@ -14,7 +14,6 @@
  * A `kind=screen` template is the subset a page or a still can draw (SPEC.md, page-grade.mjs): a matrix, a CDL, a 1D
  * table, per-channel curves. Anything else is refused when the manifest is read, not skipped when it is drawn.
  */
-import { createHash } from 'node:crypto';
 import { LOOKS } from './chain.mjs';
 import { cdlXml, hueCurveXml, lut1dXml, lut3dXml, matrixXml, newCtf, rgbCurveXml, setOp, toneXml } from './edit.mjs';
 import { pageStages } from './page-grade.mjs';
@@ -359,9 +358,6 @@ export function lookCtf(look, { strength = look.strength?.default ?? 1, screen =
 
 /** `compileLook`, as SPEC-015 §5.2 names it: `lookCtf` at a strength. @param {Record<string, any>} look @param {number} [strength] */
 export const compileLook = (look, strength) => lookCtf(look, { strength });
-
-/** The SHA-256 of a look's compiled file at `strength`: the golden a change to the compiler must keep. @param {Record<string, any>} look @param {{ strength?: number, screen?: boolean }} [how] */
-export const lookHash = (look, how) => createHash('sha256').update(lookCtf(look, how)).digest('hex');
 
 /** The file a look compiles to. @param {Record<string, any>} look @param {{ strength?: number, screen?: boolean }} [how] */
 export const lookPath = (look, { strength = look.strength?.default ?? 1, screen = look.kind === 'screen' } = {}) =>

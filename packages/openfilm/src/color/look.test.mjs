@@ -5,7 +5,12 @@ import { parseColorTransform } from './ctf.mjs';
 import { compile } from './ops.mjs';
 import { lookOf, withLook, withChain, chainOf } from './chain.mjs';
 import { lut3dXml } from './edit.mjs';
-import { lookCtf, lookHash, lookPath, readLook, screenOpsOf, strengthOf } from './look.mjs';
+import { lookCtf, lookPath, readLook, screenOpsOf, strengthOf } from './look.mjs';
+
+/* The SHA-256 of a compiled file, kept here: `look.mjs` is bundled for the browser too, where node:crypto is absent. */
+const lookHash = (/** @type {Record<string, any>} */ look, /** @type {{ strength?: number, screen?: boolean }} */ how) =>
+  createHash('sha256').update(lookCtf(look, how)).digest('hex');
+
 
 /** A manifest of the shape SPEC-015 §5.1 gives, its tree mixing every node kind. */
 const manifest = () => ({

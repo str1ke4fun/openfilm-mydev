@@ -1,0 +1,3977 @@
+{
+  "suite": "synth",
+  "date": "2026-12-05",
+  "seed": 20261205,
+  "looks": 24,
+  "materials": [
+    "chart",
+    "skin",
+    "foliage",
+    "sky",
+    "night",
+    "highkey"
+  ],
+  "truth": [
+    {
+      "slug": "truth-01",
+      "shape": "cdl",
+      "tree": [
+        "cdl"
+      ]
+    },
+    {
+      "slug": "truth-02",
+      "shape": "tone",
+      "tree": [
+        "cdl",
+        "tone"
+      ]
+    },
+    {
+      "slug": "truth-03",
+      "shape": "hue",
+      "tree": [
+        "cdl",
+        "hueCurve"
+      ]
+    },
+    {
+      "slug": "truth-04",
+      "shape": "all",
+      "tree": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ]
+    },
+    {
+      "slug": "truth-05",
+      "shape": "cdl",
+      "tree": [
+        "cdl"
+      ]
+    },
+    {
+      "slug": "truth-06",
+      "shape": "tone",
+      "tree": [
+        "cdl",
+        "tone"
+      ]
+    },
+    {
+      "slug": "truth-07",
+      "shape": "hue",
+      "tree": [
+        "cdl",
+        "hueCurve"
+      ]
+    },
+    {
+      "slug": "truth-08",
+      "shape": "all",
+      "tree": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ]
+    },
+    {
+      "slug": "truth-09",
+      "shape": "cdl",
+      "tree": [
+        "cdl"
+      ]
+    },
+    {
+      "slug": "truth-10",
+      "shape": "tone",
+      "tree": [
+        "cdl",
+        "tone"
+      ]
+    },
+    {
+      "slug": "truth-11",
+      "shape": "hue",
+      "tree": [
+        "cdl",
+        "hueCurve"
+      ]
+    },
+    {
+      "slug": "truth-12",
+      "shape": "all",
+      "tree": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ]
+    },
+    {
+      "slug": "truth-13",
+      "shape": "cdl",
+      "tree": [
+        "cdl"
+      ]
+    },
+    {
+      "slug": "truth-14",
+      "shape": "tone",
+      "tree": [
+        "cdl",
+        "tone"
+      ]
+    },
+    {
+      "slug": "truth-15",
+      "shape": "hue",
+      "tree": [
+        "cdl",
+        "hueCurve"
+      ]
+    },
+    {
+      "slug": "truth-16",
+      "shape": "all",
+      "tree": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ]
+    },
+    {
+      "slug": "truth-17",
+      "shape": "cdl",
+      "tree": [
+        "cdl"
+      ]
+    },
+    {
+      "slug": "truth-18",
+      "shape": "tone",
+      "tree": [
+        "cdl",
+        "tone"
+      ]
+    },
+    {
+      "slug": "truth-19",
+      "shape": "hue",
+      "tree": [
+        "cdl",
+        "hueCurve"
+      ]
+    },
+    {
+      "slug": "truth-20",
+      "shape": "all",
+      "tree": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ]
+    },
+    {
+      "slug": "truth-21",
+      "shape": "cdl",
+      "tree": [
+        "cdl"
+      ]
+    },
+    {
+      "slug": "truth-22",
+      "shape": "tone",
+      "tree": [
+        "cdl",
+        "tone"
+      ]
+    },
+    {
+      "slug": "truth-23",
+      "shape": "hue",
+      "tree": [
+        "cdl",
+        "hueCurve"
+      ]
+    },
+    {
+      "slug": "truth-24",
+      "shape": "all",
+      "tree": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ]
+    }
+  ],
+  "metrics": {
+    "operator": {
+      "microF1": 0.8310911808669657,
+      "precision": 0.7296587926509186,
+      "recall": 0.9652777777777778,
+      "macroF1": 0.8168981481481475
+    },
+    "parameter": {
+      "cdl": {
+        "n": 36,
+        "slope": 0.007060573526545452,
+        "offset": 0.002399077343179262,
+        "saturation": 0.032750787974702655
+      },
+      "tone": {
+        "n": 72,
+        "amount": 0.056173993668552934
+      }
+    },
+    "functional": {
+      "p50": 0.2803150101211033,
+      "p95": 1.0891503600166015,
+      "p95p90": 3.1856903341409084,
+      "over2": 0.05073151765046297,
+      "residual3": 18,
+      "worst": 7.800149399609557
+    },
+    "generalization": {
+      "ratio": 0.9927323049867041,
+      "ratioP90": 1.011882561143735,
+      "within2x": 1,
+      "delta": -0.0026415354325973264
+    },
+    "calibration": {
+      "ece": 0.20090277777777782,
+      "accept": 2,
+      "accuracy": 0.7152777777777778,
+      "bins": [
+        {
+          "from": 0.2,
+          "to": 0.4,
+          "n": 30,
+          "confidence": 0.24000000000000005,
+          "accuracy": 0
+        },
+        {
+          "from": 0.4,
+          "to": 0.6,
+          "n": 29,
+          "confidence": 0.4927586206896552,
+          "accuracy": 0.6206896551724138
+        },
+        {
+          "from": 0.6,
+          "to": 0.8,
+          "n": 40,
+          "confidence": 0.6945,
+          "accuracy": 1
+        },
+        {
+          "from": 0.8,
+          "to": 1.01,
+          "n": 45,
+          "confidence": 0.8711111111111111,
+          "accuracy": 1
+        }
+      ]
+    },
+    "cost": {
+      "fitMsWall": 16.08,
+      "fitMsP95": 19.25,
+      "suiteMs": 3434.8151
+    }
+  },
+  "rows": [
+    {
+      "look": "truth-01",
+      "shape": "cdl",
+      "material": "chart",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.5,
+      "sameP50": 0.6615185826081676,
+      "sameP95": 2.967629843137988,
+      "over2": 0.13802083333333334,
+      "crossP95": 2.9664092055923215,
+      "ratio": 0.9995886826827514,
+      "confidence": 0.27,
+      "accurate": false,
+      "cdl": {
+        "slope": 0.055245223887526985,
+        "offset": 0.015823761517620674,
+        "saturation": 0.06879121363908114
+      },
+      "tone": null,
+      "fitMs": 38.94
+    },
+    {
+      "look": "truth-01",
+      "shape": "cdl",
+      "material": "skin",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "f1": 0.6666666666666666,
+      "sameP50": 0.053844405185825915,
+      "sameP95": 0.2847236505177414,
+      "over2": 0,
+      "crossP95": 0.26127267430492396,
+      "ratio": 0.5225453486098479,
+      "confidence": 0.81,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.006583304528369305,
+        "offset": 0.0023159542775303458,
+        "saturation": 0.15588294961908633
+      },
+      "tone": null,
+      "fitMs": 16.79
+    },
+    {
+      "look": "truth-01",
+      "shape": "cdl",
+      "material": "foliage",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.5,
+      "sameP50": 0.23474888808189243,
+      "sameP95": 0.6718208859969781,
+      "over2": 0.009765625,
+      "crossP95": 0.674529424680786,
+      "ratio": 1.0040316381051304,
+      "confidence": 0.72,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.014395753951175391,
+        "offset": 0.014860981151368753,
+        "saturation": 0.14572960782474031
+      },
+      "tone": null,
+      "fitMs": 17.88
+    },
+    {
+      "look": "truth-01",
+      "shape": "cdl",
+      "material": "sky",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.5,
+      "sameP50": 0.3652375275510754,
+      "sameP95": 1.0790141224254926,
+      "over2": 0,
+      "crossP95": 1.073834854455914,
+      "ratio": 0.9951999998313866,
+      "confidence": 0.62,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.025177983842690693,
+        "offset": 0.010315496598641094,
+        "saturation": 0.11907732237205404
+      },
+      "tone": null,
+      "fitMs": 17.7
+    },
+    {
+      "look": "truth-01",
+      "shape": "cdl",
+      "material": "night",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.5,
+      "sameP50": 0.035226608795234884,
+      "sameP95": 0.23159506262630652,
+      "over2": 0,
+      "crossP95": 0.224538118281016,
+      "ratio": 0.449076236562032,
+      "confidence": 0.82,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.019941022855667085,
+        "offset": 0.0018821980456897615,
+        "saturation": 0.15666166016242855
+      },
+      "tone": null,
+      "fitMs": 17.49
+    },
+    {
+      "look": "truth-01",
+      "shape": "cdl",
+      "material": "highkey",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.5,
+      "sameP50": 0.44227042225161095,
+      "sameP95": 1.066055773687116,
+      "over2": 0,
+      "crossP95": 1.0668655097293775,
+      "ratio": 1.0007595625503354,
+      "confidence": 0.62,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.041283915659810676,
+        "offset": 0.022653084400658215,
+        "saturation": 0.14796655291007732
+      },
+      "tone": null,
+      "fitMs": 21.26
+    },
+    {
+      "look": "truth-02",
+      "shape": "tone",
+      "material": "chart",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.6382252731014353,
+      "sameP95": 1.6675245225494144,
+      "over2": 0.009440104166666666,
+      "crossP95": 1.6761119652943828,
+      "ratio": 1.005149814967542,
+      "confidence": 0.58,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.11071659024048693,
+      "fitMs": 16.11
+    },
+    {
+      "look": "truth-02",
+      "shape": "tone",
+      "material": "skin",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone"
+      ],
+      "f1": 1,
+      "sameP50": 0.22783039040605985,
+      "sameP95": 1.8444408917103927,
+      "over2": 0,
+      "crossP95": 1.747335289911351,
+      "ratio": 0.9473522831577468,
+      "confidence": 0.44,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.10097241194428387,
+      "fitMs": 16.01
+    },
+    {
+      "look": "truth-02",
+      "shape": "tone",
+      "material": "foliage",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.19705382366584426,
+      "sameP95": 0.40249669877070543,
+      "over2": 0,
+      "crossP95": 0.38901158119775675,
+      "ratio": 0.7780231623955135,
+      "confidence": 0.88,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.09027226273317752,
+      "fitMs": 30.21
+    },
+    {
+      "look": "truth-02",
+      "shape": "tone",
+      "material": "sky",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.14298657437810974,
+      "sameP95": 0.5155567656935857,
+      "over2": 0,
+      "crossP95": 0.5131464557546619,
+      "ratio": 0.9953248408336157,
+      "confidence": 0.86,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.08306144167615846,
+      "fitMs": 17.8
+    },
+    {
+      "look": "truth-02",
+      "shape": "tone",
+      "material": "night",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.12983992264845753,
+      "sameP95": 0.7241736276210502,
+      "over2": 0,
+      "crossP95": 0.7235323775109903,
+      "ratio": 0.999114507784319,
+      "confidence": 0.81,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.11389603396094115,
+      "fitMs": 19.24
+    },
+    {
+      "look": "truth-02",
+      "shape": "tone",
+      "material": "highkey",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone"
+      ],
+      "f1": 1,
+      "sameP50": 0.08653819148752959,
+      "sameP95": 0.17013023209849104,
+      "over2": 0,
+      "crossP95": 0.17312266290168463,
+      "ratio": 0.34624532580336925,
+      "confidence": 0.84,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.04742437959223286,
+      "fitMs": 15.56
+    },
+    {
+      "look": "truth-03",
+      "shape": "hue",
+      "material": "chart",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.6372904391006392,
+      "sameP95": 3.19897892743561,
+      "over2": 0.15201822916666666,
+      "crossP95": 3.198084402214374,
+      "ratio": 0.9997203716431001,
+      "confidence": 0.21,
+      "accurate": false,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 16.61
+    },
+    {
+      "look": "truth-03",
+      "shape": "hue",
+      "material": "skin",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.05516774368834519,
+      "sameP95": 0.3526977356870868,
+      "over2": 0,
+      "crossP95": 0.31328611669572776,
+      "ratio": 0.6265722333914555,
+      "confidence": 0.9,
+      "accurate": true,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 13.68
+    },
+    {
+      "look": "truth-03",
+      "shape": "hue",
+      "material": "foliage",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.32078767379760864,
+      "sameP95": 1.4488422077788232,
+      "over2": 0.037434895833333336,
+      "crossP95": 1.4557109426635022,
+      "ratio": 1.0047408439979184,
+      "confidence": 0.53,
+      "accurate": true,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 13.55
+    },
+    {
+      "look": "truth-03",
+      "shape": "hue",
+      "material": "sky",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.6492403065393972,
+      "sameP95": 2.743886377523992,
+      "over2": 0.15950520833333334,
+      "crossP95": 2.739914736600407,
+      "ratio": 0.9985525490573817,
+      "confidence": 0.22,
+      "accurate": false,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 19.21
+    },
+    {
+      "look": "truth-03",
+      "shape": "hue",
+      "material": "night",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.0849717910272974,
+      "sameP95": 0.5681571693119781,
+      "over2": 0,
+      "crossP95": 0.5699643604098469,
+      "ratio": 1.003180794321503,
+      "confidence": 0.84,
+      "accurate": true,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 21.35
+    },
+    {
+      "look": "truth-03",
+      "shape": "hue",
+      "material": "highkey",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 1.0688495565555822,
+      "sameP95": 2.866797630176108,
+      "over2": 0.1640625,
+      "crossP95": 2.8807173654685343,
+      "ratio": 1.0048554997903956,
+      "confidence": 0.29,
+      "accurate": false,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 19.25
+    },
+    {
+      "look": "truth-04",
+      "shape": "all",
+      "material": "chart",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 1.1705032688837267,
+      "sameP95": 6.7466236603182885,
+      "over2": 0.333984375,
+      "crossP95": 6.709369852416937,
+      "ratio": 0.9944781553296846,
+      "confidence": 0.2,
+      "accurate": false,
+      "cdl": null,
+      "tone": 0.08161598403014775,
+      "fitMs": 18.38
+    },
+    {
+      "look": "truth-04",
+      "shape": "all",
+      "material": "skin",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.3753180624925759,
+      "sameP95": 1.0992865976077102,
+      "over2": 0,
+      "crossP95": 1.0666516376069302,
+      "ratio": 0.9703126008524066,
+      "confidence": 0.62,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.010611589841972066,
+      "fitMs": 15.36
+    },
+    {
+      "look": "truth-04",
+      "shape": "all",
+      "material": "foliage",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.9199795257928217,
+      "sameP95": 2.2038145259146313,
+      "over2": 0.06998697916666667,
+      "crossP95": 2.2437761662251607,
+      "ratio": 1.0181329416975071,
+      "confidence": 0.45,
+      "accurate": false,
+      "cdl": null,
+      "tone": 0.03161606449771339,
+      "fitMs": 18.58
+    },
+    {
+      "look": "truth-04",
+      "shape": "all",
+      "material": "sky",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.8868369676527401,
+      "sameP95": 6.9662713490763135,
+      "over2": 0.3238932291666667,
+      "crossP95": 7.113334041360061,
+      "ratio": 1.021110675268664,
+      "confidence": 0.2,
+      "accurate": false,
+      "cdl": null,
+      "tone": 0.05003818486993595,
+      "fitMs": 17.93
+    },
+    {
+      "look": "truth-04",
+      "shape": "all",
+      "material": "night",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.059314690692950575,
+      "sameP95": 0.3472538261235309,
+      "over2": 0,
+      "crossP95": 0.34842881771364753,
+      "ratio": 0.6968576354272951,
+      "confidence": 0.9,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.0009130321652469862,
+      "fitMs": 15.97
+    },
+    {
+      "look": "truth-04",
+      "shape": "all",
+      "material": "highkey",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.5442695012600292,
+      "sameP95": 1.7293150174752874,
+      "over2": 0.0263671875,
+      "crossP95": 1.7527395267668169,
+      "ratio": 1.0135455420526724,
+      "confidence": 0.46,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.043247279447684105,
+      "fitMs": 15.89
+    },
+    {
+      "look": "truth-05",
+      "shape": "cdl",
+      "material": "chart",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.5,
+      "sameP50": 0.2102546939658816,
+      "sameP95": 2.1585328129813015,
+      "over2": 0.064453125,
+      "crossP95": 2.1495826184496782,
+      "ratio": 0.9958535749478548,
+      "confidence": 0.46,
+      "accurate": false,
+      "cdl": {
+        "slope": 0.02079811111031264,
+        "offset": 0.005578223370126905,
+        "saturation": 0.02656977616647116
+      },
+      "tone": null,
+      "fitMs": 16.2
+    },
+    {
+      "look": "truth-05",
+      "shape": "cdl",
+      "material": "skin",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl"
+      ],
+      "f1": 1,
+      "sameP50": 0.02780149803086049,
+      "sameP95": 0.15784605253727862,
+      "over2": 0,
+      "crossP95": 0.14780903673463539,
+      "ratio": 0.29561807346927077,
+      "confidence": 0.84,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.0038705100772952195,
+        "offset": 0.0005022684711139709,
+        "saturation": 0.058425018026271536
+      },
+      "tone": null,
+      "fitMs": 12.83
+    },
+    {
+      "look": "truth-05",
+      "shape": "cdl",
+      "material": "foliage",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.5,
+      "sameP50": 0.11696472350388859,
+      "sameP95": 0.3438669988328035,
+      "over2": 0,
+      "crossP95": 0.35291513263070223,
+      "ratio": 0.7058302652614045,
+      "confidence": 0.9,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.0061400195577268795,
+        "offset": 0.005122314904332578,
+        "saturation": 0.05503108516030131
+      },
+      "tone": null,
+      "fitMs": 15.63
+    },
+    {
+      "look": "truth-05",
+      "shape": "cdl",
+      "material": "sky",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.5,
+      "sameP50": 0.14796734928903477,
+      "sameP95": 0.7682895279150668,
+      "over2": 0,
+      "crossP95": 0.7684344949024463,
+      "ratio": 1.0001886879647741,
+      "confidence": 0.7,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.010060600609791822,
+        "offset": 0.0036218359347726116,
+        "saturation": 0.024525013934544093
+      },
+      "tone": null,
+      "fitMs": 14.77
+    },
+    {
+      "look": "truth-05",
+      "shape": "cdl",
+      "material": "night",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.5,
+      "sameP50": 0.02908948451470142,
+      "sameP95": 0.13772326389062686,
+      "over2": 0,
+      "crossP95": 0.13519175083606763,
+      "ratio": 0.27038350167213526,
+      "confidence": 0.95,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.00634197534890694,
+        "offset": 0.0004983237749330282,
+        "saturation": 0.05412279986849122
+      },
+      "tone": null,
+      "fitMs": 15.77
+    },
+    {
+      "look": "truth-05",
+      "shape": "cdl",
+      "material": "highkey",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.5,
+      "sameP50": 0.2011336433808543,
+      "sameP95": 0.6636022756505898,
+      "over2": 0,
+      "crossP95": 0.6627844915812058,
+      "ratio": 0.9987676593354321,
+      "confidence": 0.82,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.015786156975245175,
+        "offset": 0.00790722292135958,
+        "saturation": 0.031876951634148165
+      },
+      "tone": null,
+      "fitMs": 17.79
+    },
+    {
+      "look": "truth-06",
+      "shape": "tone",
+      "material": "chart",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.9633016105115187,
+      "sameP95": 4.2001195970759815,
+      "over2": 0.1826171875,
+      "crossP95": 4.207789409992256,
+      "ratio": 1.001826093933519,
+      "confidence": 0.2,
+      "accurate": false,
+      "cdl": null,
+      "tone": 0.03831772634948092,
+      "fitMs": 19.89
+    },
+    {
+      "look": "truth-06",
+      "shape": "tone",
+      "material": "skin",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone"
+      ],
+      "f1": 1,
+      "sameP50": 0.26624568135456145,
+      "sameP95": 0.7433418762931789,
+      "over2": 0,
+      "crossP95": 0.7121264738439957,
+      "ratio": 0.9580066676656979,
+      "confidence": 0.7,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.03205670869942174,
+      "fitMs": 15.7
+    },
+    {
+      "look": "truth-06",
+      "shape": "tone",
+      "material": "foliage",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.4923043757313724,
+      "sameP95": 2.0092477943018405,
+      "over2": 0.051106770833333336,
+      "crossP95": 2.0025416347425242,
+      "ratio": 0.9966623531560742,
+      "confidence": 0.4,
+      "accurate": false,
+      "cdl": null,
+      "tone": 0.013757919809745367,
+      "fitMs": 17.17
+    },
+    {
+      "look": "truth-06",
+      "shape": "tone",
+      "material": "sky",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.45873786350187745,
+      "sameP95": 2.291060830200662,
+      "over2": 0.07389322916666667,
+      "crossP95": 2.246191177509685,
+      "ratio": 0.9804153376900749,
+      "confidence": 0.43,
+      "accurate": false,
+      "cdl": null,
+      "tone": 0.009244183392331072,
+      "fitMs": 15.02
+    },
+    {
+      "look": "truth-06",
+      "shape": "tone",
+      "material": "night",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.08651529387719892,
+      "sameP95": 0.541293004361412,
+      "over2": 0,
+      "crossP95": 0.5062546871839168,
+      "ratio": 0.9352692222231256,
+      "confidence": 0.85,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.019844895976090286,
+      "fitMs": 15.7
+    },
+    {
+      "look": "truth-06",
+      "shape": "tone",
+      "material": "highkey",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.5898135940364067,
+      "sameP95": 1.390771541376234,
+      "over2": 0.0087890625,
+      "crossP95": 1.4076642633402396,
+      "ratio": 1.0121462953917575,
+      "confidence": 0.55,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.025486232687411407,
+      "fitMs": 17.47
+    },
+    {
+      "look": "truth-07",
+      "shape": "hue",
+      "material": "chart",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.3863079670181452,
+      "sameP95": 2.7311539361811867,
+      "over2": 0.130859375,
+      "crossP95": 2.7317999244669964,
+      "ratio": 1.0002365257692918,
+      "confidence": 0.32,
+      "accurate": false,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 15.98
+    },
+    {
+      "look": "truth-07",
+      "shape": "hue",
+      "material": "skin",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl"
+      ],
+      "f1": 0.6666666666666666,
+      "sameP50": 0.07570002458153854,
+      "sameP95": 0.7797059195439232,
+      "over2": 0,
+      "crossP95": 0.675296828608738,
+      "ratio": 0.8660917041693647,
+      "confidence": 0.69,
+      "accurate": true,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 13.02
+    },
+    {
+      "look": "truth-07",
+      "shape": "hue",
+      "material": "foliage",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.35010374854458187,
+      "sameP95": 2.3254053009043885,
+      "over2": 0.0625,
+      "crossP95": 2.2665831520181925,
+      "ratio": 0.9747045605928054,
+      "confidence": 0.42,
+      "accurate": false,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 13.66
+    },
+    {
+      "look": "truth-07",
+      "shape": "hue",
+      "material": "sky",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.6453747012868444,
+      "sameP95": 3.062195007598536,
+      "over2": 0.125,
+      "crossP95": 3.051361588532515,
+      "ratio": 0.9964622047129138,
+      "confidence": 0.2,
+      "accurate": false,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 16.16
+    },
+    {
+      "look": "truth-07",
+      "shape": "hue",
+      "material": "night",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.08273460415357922,
+      "sameP95": 0.541338702953756,
+      "over2": 0,
+      "crossP95": 0.5271465371459086,
+      "ratio": 0.9737832049871747,
+      "confidence": 0.75,
+      "accurate": true,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 14.62
+    },
+    {
+      "look": "truth-07",
+      "shape": "hue",
+      "material": "highkey",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.44795229880017995,
+      "sameP95": 1.3541910777917765,
+      "over2": 0.004557291666666667,
+      "crossP95": 1.3337725744379048,
+      "ratio": 0.9849219924065905,
+      "confidence": 0.65,
+      "accurate": true,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 15.52
+    },
+    {
+      "look": "truth-08",
+      "shape": "all",
+      "material": "chart",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.533368945259908,
+      "sameP95": 2.1502015758097075,
+      "over2": 0.0634765625,
+      "crossP95": 2.1360427919085367,
+      "ratio": 0.9934151364874528,
+      "confidence": 0.46,
+      "accurate": false,
+      "cdl": null,
+      "tone": 0.018886107677376772,
+      "fitMs": 16.35
+    },
+    {
+      "look": "truth-08",
+      "shape": "all",
+      "material": "skin",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.026451024823472138,
+      "sameP95": 0.11937736585498249,
+      "over2": 0,
+      "crossP95": 0.11377501357837502,
+      "ratio": 0.22755002715675005,
+      "confidence": 0.85,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.02117519237355543,
+      "fitMs": 15.35
+    },
+    {
+      "look": "truth-08",
+      "shape": "all",
+      "material": "foliage",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.41978670778423494,
+      "sameP95": 2.4694128471105556,
+      "over2": 0.09309895833333333,
+      "crossP95": 2.446302095323543,
+      "ratio": 0.9906411956129352,
+      "confidence": 0.39,
+      "accurate": false,
+      "cdl": null,
+      "tone": 0.019675669524489764,
+      "fitMs": 15.61
+    },
+    {
+      "look": "truth-08",
+      "shape": "all",
+      "material": "sky",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.5138304360205936,
+      "sameP95": 1.1579622354767565,
+      "over2": 0,
+      "crossP95": 1.1568055609683554,
+      "ratio": 0.999001112063102,
+      "confidence": 0.6,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.019124685800387,
+      "fitMs": 16.74
+    },
+    {
+      "look": "truth-08",
+      "shape": "all",
+      "material": "night",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.09555657179013456,
+      "sameP95": 0.43815045543556647,
+      "over2": 0.0003255208333333333,
+      "crossP95": 0.4552800292495028,
+      "ratio": 0.9105600584990056,
+      "confidence": 0.77,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.023550315174625736,
+      "fitMs": 16.19
+    },
+    {
+      "look": "truth-08",
+      "shape": "all",
+      "material": "highkey",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.2943843388876452,
+      "sameP95": 0.5978737993354414,
+      "over2": 0,
+      "crossP95": 0.5976726523570455,
+      "ratio": 0.9996635628143942,
+      "confidence": 0.74,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.02947441831231117,
+      "fitMs": 14.28
+    },
+    {
+      "look": "truth-09",
+      "shape": "cdl",
+      "material": "chart",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone"
+      ],
+      "f1": 0.6666666666666666,
+      "sameP50": 0.12620110680067514,
+      "sameP95": 0.39214793748284377,
+      "over2": 0,
+      "crossP95": 0.39142335788227917,
+      "ratio": 0.7828467157645583,
+      "confidence": 0.89,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.005430173433023433,
+        "offset": 0.0018257795275776212,
+        "saturation": 0.0063159363938943835
+      },
+      "tone": null,
+      "fitMs": 14.25
+    },
+    {
+      "look": "truth-09",
+      "shape": "cdl",
+      "material": "skin",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl"
+      ],
+      "f1": 1,
+      "sameP50": 0.005942169144132949,
+      "sameP95": 0.028903598374462144,
+      "over2": 0,
+      "crossP95": 0.026152040563826723,
+      "ratio": 0.052304081127653446,
+      "confidence": 0.87,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.002129150557175256,
+        "offset": 0.00001797161761355262,
+        "saturation": 0.013964274278500888
+      },
+      "tone": null,
+      "fitMs": 12.99
+    },
+    {
+      "look": "truth-09",
+      "shape": "cdl",
+      "material": "foliage",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "f1": 0.6666666666666666,
+      "sameP50": 0.02980979597818344,
+      "sameP95": 0.060738643693107594,
+      "over2": 0,
+      "crossP95": 0.06233060976993891,
+      "ratio": 0.12466121953987783,
+      "confidence": 0.95,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.002313956793449331,
+        "offset": 0.0012068430294939678,
+        "saturation": 0.014365153132261388
+      },
+      "tone": null,
+      "fitMs": 13.23
+    },
+    {
+      "look": "truth-09",
+      "shape": "cdl",
+      "material": "sky",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl"
+      ],
+      "f1": 1,
+      "sameP50": 0.0922986819950387,
+      "sameP95": 0.197386566073112,
+      "over2": 0,
+      "crossP95": 0.1979821259187419,
+      "ratio": 0.3959642518374838,
+      "confidence": 0.93,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.0015235389714032637,
+        "offset": 0.0008340925877556594,
+        "saturation": 0.0064656770487773185
+      },
+      "tone": null,
+      "fitMs": 12.47
+    },
+    {
+      "look": "truth-09",
+      "shape": "cdl",
+      "material": "night",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "f1": 0.6666666666666666,
+      "sameP50": 0.005174702759842546,
+      "sameP95": 0.059322621014428166,
+      "over2": 0,
+      "crossP95": 0.05391986039911783,
+      "ratio": 0.10783972079823566,
+      "confidence": 0.95,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.0006578575114185581,
+        "offset": 0.00013235223645316832,
+        "saturation": 0.008387682293537257
+      },
+      "tone": null,
+      "fitMs": 13.59
+    },
+    {
+      "look": "truth-09",
+      "shape": "cdl",
+      "material": "highkey",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl"
+      ],
+      "f1": 1,
+      "sameP50": 0.0743264688369894,
+      "sameP95": 0.18294176993271097,
+      "over2": 0,
+      "crossP95": 0.18336071202029233,
+      "ratio": 0.36672142404058466,
+      "confidence": 0.84,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.00304515733203344,
+        "offset": 0.001945708708724404,
+        "saturation": 0.013244669722845104
+      },
+      "tone": null,
+      "fitMs": 12.77
+    },
+    {
+      "look": "truth-10",
+      "shape": "tone",
+      "material": "chart",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.9283595882296967,
+      "sameP95": 4.618445644292203,
+      "over2": 0.2503255208333333,
+      "crossP95": 4.599847574273562,
+      "ratio": 0.9959730889024045,
+      "confidence": 0.2,
+      "accurate": false,
+      "cdl": null,
+      "tone": 0.07301130196135229,
+      "fitMs": 17.19
+    },
+    {
+      "look": "truth-10",
+      "shape": "tone",
+      "material": "skin",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.13451370263901297,
+      "sameP95": 0.43352216266311355,
+      "over2": 0,
+      "crossP95": 0.4200070770470316,
+      "ratio": 0.8400141540940632,
+      "confidence": 0.78,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.030006179027323537,
+      "fitMs": 15.15
+    },
+    {
+      "look": "truth-10",
+      "shape": "tone",
+      "material": "foliage",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.3205736448240896,
+      "sameP95": 1.1474003099407681,
+      "over2": 0.019205729166666668,
+      "crossP95": 1.1676376151359023,
+      "ratio": 1.0176375280883259,
+      "confidence": 0.7,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.021815653815759464,
+      "fitMs": 18.55
+    },
+    {
+      "look": "truth-10",
+      "shape": "tone",
+      "material": "sky",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.6516467281106008,
+      "sameP95": 2.220652894425212,
+      "over2": 0.08170572916666667,
+      "crossP95": 2.242915650522152,
+      "ratio": 1.010025320099701,
+      "confidence": 0.45,
+      "accurate": false,
+      "cdl": null,
+      "tone": 0.022042134951334797,
+      "fitMs": 17.76
+    },
+    {
+      "look": "truth-10",
+      "shape": "tone",
+      "material": "night",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.15274159933681736,
+      "sameP95": 0.47175508541672495,
+      "over2": 0.0003255208333333333,
+      "crossP95": 0.4556666451777042,
+      "ratio": 0.9113332903554084,
+      "confidence": 0.87,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.07724765153821712,
+      "fitMs": 19.57
+    },
+    {
+      "look": "truth-10",
+      "shape": "tone",
+      "material": "highkey",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.4704615082354012,
+      "sameP95": 1.3589000407874905,
+      "over2": 0.0166015625,
+      "crossP95": 1.36194291435448,
+      "ratio": 1.0022392180996815,
+      "confidence": 0.55,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.04026761234113329,
+      "fitMs": 17.61
+    },
+    {
+      "look": "truth-11",
+      "shape": "hue",
+      "material": "chart",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.8515874531645828,
+      "sameP95": 6.270347533395837,
+      "over2": 0.3111979166666667,
+      "crossP95": 6.260135942827185,
+      "ratio": 0.9983714474334533,
+      "confidence": 0.2,
+      "accurate": false,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 13.9
+    },
+    {
+      "look": "truth-11",
+      "shape": "hue",
+      "material": "skin",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl"
+      ],
+      "f1": 0.6666666666666666,
+      "sameP50": 0.07938142952473898,
+      "sameP95": 0.4863655277832784,
+      "over2": 0,
+      "crossP95": 0.44046871131154947,
+      "ratio": 0.8809374226230989,
+      "confidence": 0.76,
+      "accurate": true,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 13.13
+    },
+    {
+      "look": "truth-11",
+      "shape": "hue",
+      "material": "foliage",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.7021090169196156,
+      "sameP95": 2.3103004197172425,
+      "over2": 0.080078125,
+      "crossP95": 2.3514497985528156,
+      "ratio": 1.017811267523645,
+      "confidence": 0.43,
+      "accurate": false,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 15.85
+    },
+    {
+      "look": "truth-11",
+      "shape": "hue",
+      "material": "sky",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.3481008691081795,
+      "sameP95": 0.922997827606938,
+      "over2": 0.012369791666666666,
+      "crossP95": 0.9131621861449857,
+      "ratio": 0.9893438086550503,
+      "confidence": 0.76,
+      "accurate": true,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 15.92
+    },
+    {
+      "look": "truth-11",
+      "shape": "hue",
+      "material": "night",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.037341839470082606,
+      "sameP95": 0.3926716948462932,
+      "over2": 0,
+      "crossP95": 0.35717436626776394,
+      "ratio": 0.7143487325355279,
+      "confidence": 0.89,
+      "accurate": true,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 13.8
+    },
+    {
+      "look": "truth-11",
+      "shape": "hue",
+      "material": "highkey",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.9051824607061731,
+      "sameP95": 3.1546836164532683,
+      "over2": 0.15885416666666666,
+      "crossP95": 3.2086892023101723,
+      "ratio": 1.0171191765713803,
+      "confidence": 0.22,
+      "accurate": false,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 15.5
+    },
+    {
+      "look": "truth-12",
+      "shape": "all",
+      "material": "chart",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 1.104551696503619,
+      "sameP95": 6.906946436038527,
+      "over2": 0.294921875,
+      "crossP95": 6.902313664857668,
+      "ratio": 0.9993292591416829,
+      "confidence": 0.2,
+      "accurate": false,
+      "cdl": null,
+      "tone": 0.05923629303297653,
+      "fitMs": 17.26
+    },
+    {
+      "look": "truth-12",
+      "shape": "all",
+      "material": "skin",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.3347614646663891,
+      "sameP95": 1.4940621169211834,
+      "over2": 0.0006510416666666666,
+      "crossP95": 1.417985029921472,
+      "ratio": 0.9490803721357426,
+      "confidence": 0.52,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.0906170291101031,
+      "fitMs": 15.25
+    },
+    {
+      "look": "truth-12",
+      "shape": "all",
+      "material": "foliage",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 1.2255743423099883,
+      "sameP95": 4.906887114845414,
+      "over2": 0.21940104166666666,
+      "crossP95": 4.804412356050796,
+      "ratio": 0.9791161368916378,
+      "confidence": 0.2,
+      "accurate": false,
+      "cdl": null,
+      "tone": 0.09840305825291519,
+      "fitMs": 17.55
+    },
+    {
+      "look": "truth-12",
+      "shape": "all",
+      "material": "sky",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.42592314516985486,
+      "sameP95": 1.5855260966433824,
+      "over2": 0.022135416666666668,
+      "crossP95": 1.5739240944320574,
+      "ratio": 0.9926825536105102,
+      "confidence": 0.6,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.06220789009508342,
+      "fitMs": 17.51
+    },
+    {
+      "look": "truth-12",
+      "shape": "all",
+      "material": "night",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.14235497075377374,
+      "sameP95": 1.160287305002011,
+      "over2": 0,
+      "crossP95": 1.1586265244720897,
+      "ratio": 0.9985686471594046,
+      "confidence": 0.7,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.10377025602209755,
+      "fitMs": 18.38
+    },
+    {
+      "look": "truth-12",
+      "shape": "all",
+      "material": "highkey",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.4216074901016109,
+      "sameP95": 2.282023057584823,
+      "over2": 0.0615234375,
+      "crossP95": 2.3166205921200396,
+      "ratio": 1.0151609048910457,
+      "confidence": 0.33,
+      "accurate": false,
+      "cdl": null,
+      "tone": 0.05618155751920024,
+      "fitMs": 16.77
+    },
+    {
+      "look": "truth-13",
+      "shape": "cdl",
+      "material": "chart",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.5,
+      "sameP50": 0.15005263949192105,
+      "sameP95": 0.8809139808878288,
+      "over2": 0,
+      "crossP95": 0.8807151594266788,
+      "ratio": 0.9997743009357739,
+      "confidence": 0.77,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.014243213915215214,
+        "offset": 0.003971832062058731,
+        "saturation": 0.019945870272294997
+      },
+      "tone": null,
+      "fitMs": 15.77
+    },
+    {
+      "look": "truth-13",
+      "shape": "cdl",
+      "material": "skin",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl"
+      ],
+      "f1": 1,
+      "sameP50": 0.015995622187141432,
+      "sameP95": 0.054820559943819167,
+      "over2": 0,
+      "crossP95": 0.0511263985202052,
+      "ratio": 0.1022527970404104,
+      "confidence": 0.87,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.009571216417943637,
+        "offset": 0.0002616161092751287,
+        "saturation": 0.04086102302511474
+      },
+      "tone": null,
+      "fitMs": 13.65
+    },
+    {
+      "look": "truth-13",
+      "shape": "cdl",
+      "material": "foliage",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.5,
+      "sameP50": 0.14320168196461985,
+      "sameP95": 0.3452022599291929,
+      "over2": 0,
+      "crossP95": 0.3354670949226969,
+      "ratio": 0.6709341898453938,
+      "confidence": 0.9,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.0089492426370118,
+        "offset": 0.0033969395206792548,
+        "saturation": 0.04034657025102839
+      },
+      "tone": null,
+      "fitMs": 17.56
+    },
+    {
+      "look": "truth-13",
+      "shape": "cdl",
+      "material": "sky",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.5,
+      "sameP50": 0.11069334694873029,
+      "sameP95": 0.6767814362646742,
+      "over2": 0,
+      "crossP95": 0.6718851107652885,
+      "ratio": 0.9927652780690768,
+      "confidence": 0.82,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.006021608585845217,
+        "offset": 0.002482200408828178,
+        "saturation": 0.02513549455854558
+      },
+      "tone": null,
+      "fitMs": 14.66
+    },
+    {
+      "look": "truth-13",
+      "shape": "cdl",
+      "material": "night",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "f1": 0.6666666666666666,
+      "sameP50": 0.0246385891317497,
+      "sameP95": 0.1928095210339299,
+      "over2": 0,
+      "crossP95": 0.1809959809974397,
+      "ratio": 0.3619919619948794,
+      "confidence": 0.93,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.0011995560172207338,
+        "offset": 0.0002626432026433453,
+        "saturation": 0.033624624315257146
+      },
+      "tone": null,
+      "fitMs": 15.18
+    },
+    {
+      "look": "truth-13",
+      "shape": "cdl",
+      "material": "highkey",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl"
+      ],
+      "f1": 1,
+      "sameP50": 0.18672007566676335,
+      "sameP95": 0.5503010441281356,
+      "over2": 0,
+      "crossP95": 0.5545179556670292,
+      "ratio": 1.0076629175682823,
+      "confidence": 0.75,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.0106405006947915,
+        "offset": 0.005647395990509404,
+        "saturation": 0.04145514355460134
+      },
+      "tone": null,
+      "fitMs": 13.27
+    },
+    {
+      "look": "truth-14",
+      "shape": "tone",
+      "material": "chart",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.46858648327897723,
+      "sameP95": 1.754350870173695,
+      "over2": 0.029296875,
+      "crossP95": 1.7554330558311442,
+      "ratio": 1.0006168581643773,
+      "confidence": 0.56,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.15578826140545238,
+      "fitMs": 16.9
+    },
+    {
+      "look": "truth-14",
+      "shape": "tone",
+      "material": "skin",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.13036232085920813,
+      "sameP95": 0.4134372761203097,
+      "over2": 0,
+      "crossP95": 0.4042483234906807,
+      "ratio": 0.8084966469813614,
+      "confidence": 0.78,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.09779915977668807,
+      "fitMs": 14.31
+    },
+    {
+      "look": "truth-14",
+      "shape": "tone",
+      "material": "foliage",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.6841665456368542,
+      "sameP95": 1.0464433890273412,
+      "over2": 0,
+      "crossP95": 1.0469333571058355,
+      "ratio": 1.0004682222503691,
+      "confidence": 0.63,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.12564202952058293,
+      "fitMs": 15.93
+    },
+    {
+      "look": "truth-14",
+      "shape": "tone",
+      "material": "sky",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.32513874218134836,
+      "sameP95": 0.9655862322414265,
+      "over2": 0,
+      "crossP95": 0.9656805170100262,
+      "ratio": 1.0000976451045505,
+      "confidence": 0.65,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.13084010473900579,
+      "fitMs": 17.1
+    },
+    {
+      "look": "truth-14",
+      "shape": "tone",
+      "material": "night",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.032713881277744286,
+      "sameP95": 0.3516964271447157,
+      "over2": 0,
+      "crossP95": 0.3471012902240402,
+      "ratio": 0.6942025804480804,
+      "confidence": 0.9,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.07462237142563737,
+      "fitMs": 17.79
+    },
+    {
+      "look": "truth-14",
+      "shape": "tone",
+      "material": "highkey",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone"
+      ],
+      "f1": 1,
+      "sameP50": 0.11649958911926606,
+      "sameP95": 0.48244851616471374,
+      "over2": 0,
+      "crossP95": 0.47786544869553566,
+      "ratio": 0.9557308973910713,
+      "confidence": 0.76,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.032515652717704534,
+      "fitMs": 15.3
+    },
+    {
+      "look": "truth-15",
+      "shape": "hue",
+      "material": "chart",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.7144910395301529,
+      "sameP95": 1.879066422800807,
+      "over2": 0.036783854166666664,
+      "crossP95": 1.8950806922000394,
+      "ratio": 1.0085224605181133,
+      "confidence": 0.53,
+      "accurate": true,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 16.46
+    },
+    {
+      "look": "truth-15",
+      "shape": "hue",
+      "material": "skin",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl"
+      ],
+      "f1": 0.6666666666666666,
+      "sameP50": 0.09912381596888692,
+      "sameP95": 0.7284497024154634,
+      "over2": 0,
+      "crossP95": 0.6413937654012476,
+      "ratio": 0.8804914921022723,
+      "confidence": 0.71,
+      "accurate": true,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 13.25
+    },
+    {
+      "look": "truth-15",
+      "shape": "hue",
+      "material": "foliage",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.799543570790386,
+      "sameP95": 3.9392482306112577,
+      "over2": 0.23600260416666666,
+      "crossP95": 4.007172598102419,
+      "ratio": 1.0172429772166507,
+      "confidence": 0.2,
+      "accurate": false,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 16.06
+    },
+    {
+      "look": "truth-15",
+      "shape": "hue",
+      "material": "sky",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.8050599765116186,
+      "sameP95": 2.6108052443521337,
+      "over2": 0.13639322916666666,
+      "crossP95": 2.640221660200876,
+      "ratio": 1.0112671812316825,
+      "confidence": 0.35,
+      "accurate": false,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 12.72
+    },
+    {
+      "look": "truth-15",
+      "shape": "hue",
+      "material": "night",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.043140811948717925,
+      "sameP95": 0.2880754419595314,
+      "over2": 0,
+      "crossP95": 0.2794624737517205,
+      "ratio": 0.558924947503441,
+      "confidence": 0.91,
+      "accurate": true,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 13.61
+    },
+    {
+      "look": "truth-15",
+      "shape": "hue",
+      "material": "highkey",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.5895769876614825,
+      "sameP95": 2.2077089957445573,
+      "over2": 0.07454427083333333,
+      "crossP95": 2.1888414023424243,
+      "ratio": 0.9914537679383918,
+      "confidence": 0.45,
+      "accurate": false,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 16.52
+    },
+    {
+      "look": "truth-16",
+      "shape": "all",
+      "material": "chart",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.7230577042984221,
+      "sameP95": 3.5148877756287917,
+      "over2": 0.18522135416666666,
+      "crossP95": 3.5167005666041073,
+      "ratio": 1.0005157464735817,
+      "confidence": 0.2,
+      "accurate": false,
+      "cdl": null,
+      "tone": 0.047890517617973166,
+      "fitMs": 17.27
+    },
+    {
+      "look": "truth-16",
+      "shape": "all",
+      "material": "skin",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.15646747078237433,
+      "sameP95": 0.7827876989966663,
+      "over2": 0,
+      "crossP95": 0.7220781429747266,
+      "ratio": 0.922444417433036,
+      "confidence": 0.69,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.020463810738080648,
+      "fitMs": 15.74
+    },
+    {
+      "look": "truth-16",
+      "shape": "all",
+      "material": "foliage",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.5327079688978823,
+      "sameP95": 1.773508345505925,
+      "over2": 0.03515625,
+      "crossP95": 1.7951730208099528,
+      "ratio": 1.012215716581727,
+      "confidence": 0.55,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.02664649352941702,
+      "fitMs": 16.78
+    },
+    {
+      "look": "truth-16",
+      "shape": "all",
+      "material": "sky",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.39070648623811804,
+      "sameP95": 1.8218283186404547,
+      "over2": 0.041666666666666664,
+      "crossP95": 1.7934508828163105,
+      "ratio": 0.9844236498391237,
+      "confidence": 0.54,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.02246579734287586,
+      "fitMs": 15.73
+    },
+    {
+      "look": "truth-16",
+      "shape": "all",
+      "material": "night",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.08859746816647351,
+      "sameP95": 0.712683953130429,
+      "over2": 0,
+      "crossP95": 0.7140993586199375,
+      "ratio": 1.0019860212697247,
+      "confidence": 0.81,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.07212743350963734,
+      "fitMs": 18.44
+    },
+    {
+      "look": "truth-16",
+      "shape": "all",
+      "material": "highkey",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.4075226876938022,
+      "sameP95": 1.4751319135728616,
+      "over2": 0.021158854166666668,
+      "crossP95": 1.5021778970081445,
+      "ratio": 1.018334620237302,
+      "confidence": 0.63,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.03465041150213482,
+      "fitMs": 16.02
+    },
+    {
+      "look": "truth-17",
+      "shape": "cdl",
+      "material": "chart",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.5,
+      "sameP50": 0.23124001253246823,
+      "sameP95": 1.6448137807983068,
+      "over2": 0.015950520833333332,
+      "crossP95": 1.6458750320166897,
+      "ratio": 1.0006452105586494,
+      "confidence": 0.59,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.026120559799793774,
+        "offset": 0.007333787475087686,
+        "saturation": 0.02838160658630584
+      },
+      "tone": null,
+      "fitMs": 16.96
+    },
+    {
+      "look": "truth-17",
+      "shape": "cdl",
+      "material": "skin",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl"
+      ],
+      "f1": 1,
+      "sameP50": 0.03764772136144324,
+      "sameP95": 0.25651049596195247,
+      "over2": 0,
+      "crossP95": 0.21527508202595136,
+      "ratio": 0.4305501640519027,
+      "confidence": 0.82,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.006397998314262354,
+        "offset": 0.0009056214040242122,
+        "saturation": 0.07260564904642197
+      },
+      "tone": null,
+      "fitMs": 12.9
+    },
+    {
+      "look": "truth-17",
+      "shape": "cdl",
+      "material": "foliage",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.5,
+      "sameP50": 0.17420156033095474,
+      "sameP95": 1.0295182569823789,
+      "over2": 0.016276041666666668,
+      "crossP95": 1.0780668753101543,
+      "ratio": 1.0471566366098999,
+      "confidence": 0.63,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.007537842524721598,
+        "offset": 0.006723714152936912,
+        "saturation": 0.06805971981913439
+      },
+      "tone": null,
+      "fitMs": 16.44
+    },
+    {
+      "look": "truth-17",
+      "shape": "cdl",
+      "material": "sky",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.5,
+      "sameP50": 0.13872969591075968,
+      "sameP95": 0.2875579306022794,
+      "over2": 0,
+      "crossP95": 0.28386773641349705,
+      "ratio": 0.5677354728269941,
+      "confidence": 0.81,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.010958191284617799,
+        "offset": 0.0045745092606592165,
+        "saturation": 0.0515385397545991
+      },
+      "tone": null,
+      "fitMs": 17.84
+    },
+    {
+      "look": "truth-17",
+      "shape": "cdl",
+      "material": "night",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.5,
+      "sameP50": 0.025614456836345473,
+      "sameP95": 0.1475549064228425,
+      "over2": 0,
+      "crossP95": 0.14449048778992055,
+      "ratio": 0.2889809755798411,
+      "confidence": 0.94,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.007826901945443887,
+        "offset": 0.000384392865157554,
+        "saturation": 0.07456754657321629
+      },
+      "tone": null,
+      "fitMs": 17
+    },
+    {
+      "look": "truth-17",
+      "shape": "cdl",
+      "material": "highkey",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.5,
+      "sameP50": 0.24218965587707023,
+      "sameP95": 0.8406777943063437,
+      "over2": 0,
+      "crossP95": 0.8455977367463802,
+      "ratio": 1.0058523520822813,
+      "confidence": 0.78,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.01932887580594193,
+        "offset": 0.010704543201556808,
+        "saturation": 0.06397185903980818
+      },
+      "tone": null,
+      "fitMs": 16.9
+    },
+    {
+      "look": "truth-18",
+      "shape": "tone",
+      "material": "chart",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.5297015809008537,
+      "sameP95": 2.109636508559171,
+      "over2": 0.055013020833333336,
+      "crossP95": 2.0934220963683385,
+      "ratio": 0.9923141204065025,
+      "confidence": 0.47,
+      "accurate": false,
+      "cdl": null,
+      "tone": 0.11886189135633085,
+      "fitMs": 16.89
+    },
+    {
+      "look": "truth-18",
+      "shape": "tone",
+      "material": "skin",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.2607094814929837,
+      "sameP95": 0.6244247067241412,
+      "over2": 0,
+      "crossP95": 0.5720847919172217,
+      "ratio": 0.9161789816397476,
+      "confidence": 0.73,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.15124885847885253,
+      "fitMs": 14.8
+    },
+    {
+      "look": "truth-18",
+      "shape": "tone",
+      "material": "foliage",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.6573331834638263,
+      "sameP95": 1.9462797837073431,
+      "over2": 0.032552083333333336,
+      "crossP95": 1.9320706409851862,
+      "ratio": 0.9926993319043315,
+      "confidence": 0.41,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.1641556275409746,
+      "fitMs": 18.92
+    },
+    {
+      "look": "truth-18",
+      "shape": "tone",
+      "material": "sky",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.3679211662750876,
+      "sameP95": 1.3012223970852976,
+      "over2": 0,
+      "crossP95": 1.3020434867600301,
+      "ratio": 1.000631014096108,
+      "confidence": 0.67,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.1333576280554879,
+      "fitMs": 16.99
+    },
+    {
+      "look": "truth-18",
+      "shape": "tone",
+      "material": "night",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.07078236855870196,
+      "sameP95": 0.396113444922053,
+      "over2": 0.0003255208333333333,
+      "crossP95": 0.38045565417732585,
+      "ratio": 0.7609113083546517,
+      "confidence": 0.88,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.13230995806477508,
+      "fitMs": 19.25
+    },
+    {
+      "look": "truth-18",
+      "shape": "tone",
+      "material": "highkey",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.19522459706521628,
+      "sameP95": 0.5918863248263315,
+      "over2": 0,
+      "crossP95": 0.5900061297206847,
+      "ratio": 0.9968233847838965,
+      "confidence": 0.84,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.044849263799274224,
+      "fitMs": 16.01
+    },
+    {
+      "look": "truth-19",
+      "shape": "hue",
+      "material": "chart",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 1.2138706289113008,
+      "sameP95": 7.800149399609557,
+      "over2": 0.3499348958333333,
+      "crossP95": 7.8192844066535026,
+      "ratio": 1.002453159043967,
+      "confidence": 0.2,
+      "accurate": false,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 16.98
+    },
+    {
+      "look": "truth-19",
+      "shape": "hue",
+      "material": "skin",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone"
+      ],
+      "f1": 0.5,
+      "sameP50": 0.0630624874174325,
+      "sameP95": 0.3303887353917557,
+      "over2": 0,
+      "crossP95": 0.2911837493163026,
+      "ratio": 0.5823674986326052,
+      "confidence": 0.8,
+      "accurate": true,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 15.23
+    },
+    {
+      "look": "truth-19",
+      "shape": "hue",
+      "material": "foliage",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 1.067245095888028,
+      "sameP95": 2.5907961322594395,
+      "over2": 0.12467447916666667,
+      "crossP95": 2.536982193533068,
+      "ratio": 0.9792288022757544,
+      "confidence": 0.36,
+      "accurate": false,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 18.15
+    },
+    {
+      "look": "truth-19",
+      "shape": "hue",
+      "material": "sky",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 1.6524739757541655,
+      "sameP95": 4.757091164993243,
+      "over2": 0.4462890625,
+      "crossP95": 4.755554178892163,
+      "ratio": 0.9996769063177956,
+      "confidence": 0.2,
+      "accurate": false,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 17.71
+    },
+    {
+      "look": "truth-19",
+      "shape": "hue",
+      "material": "night",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.06755489966290598,
+      "sameP95": 0.4365503899395603,
+      "over2": 0,
+      "crossP95": 0.42479105609620305,
+      "ratio": 0.8495821121924061,
+      "confidence": 0.88,
+      "accurate": true,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 15.39
+    },
+    {
+      "look": "truth-19",
+      "shape": "hue",
+      "material": "highkey",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.6825598956493089,
+      "sameP95": 2.5358962086769092,
+      "over2": 0.095703125,
+      "crossP95": 2.5819221089738242,
+      "ratio": 1.018149757131002,
+      "confidence": 0.27,
+      "accurate": false,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 15.71
+    },
+    {
+      "look": "truth-20",
+      "shape": "all",
+      "material": "chart",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.6888925675545232,
+      "sameP95": 2.3476946653360775,
+      "over2": 0.0830078125,
+      "crossP95": 2.3445262683463017,
+      "ratio": 0.9986504220346208,
+      "confidence": 0.42,
+      "accurate": false,
+      "cdl": null,
+      "tone": 0.05611412021807721,
+      "fitMs": 17.27
+    },
+    {
+      "look": "truth-20",
+      "shape": "all",
+      "material": "skin",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.09904312095457271,
+      "sameP95": 1.3131084583630923,
+      "over2": 0.015950520833333332,
+      "crossP95": 1.0729890377728653,
+      "ratio": 0.8171366431607962,
+      "confidence": 0.56,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.029259419574555103,
+      "fitMs": 15.51
+    },
+    {
+      "look": "truth-20",
+      "shape": "all",
+      "material": "foliage",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.4102112549284809,
+      "sameP95": 1.573315098707986,
+      "over2": 0.0400390625,
+      "crossP95": 1.4822553438330357,
+      "ratio": 0.9421223663653079,
+      "confidence": 0.5,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.027213155838153744,
+      "fitMs": 16.58
+    },
+    {
+      "look": "truth-20",
+      "shape": "all",
+      "material": "sky",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.7818659972166142,
+      "sameP95": 2.368401605197559,
+      "over2": 0.12337239583333333,
+      "crossP95": 2.4420571186982545,
+      "ratio": 1.0310992499494407,
+      "confidence": 0.31,
+      "accurate": false,
+      "cdl": null,
+      "tone": 0.05616642981790563,
+      "fitMs": 16.71
+    },
+    {
+      "look": "truth-20",
+      "shape": "all",
+      "material": "night",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.17476621715454113,
+      "sameP95": 1.137232653125831,
+      "over2": 0.01953125,
+      "crossP95": 1.0856568814304226,
+      "ratio": 0.9546480031560423,
+      "confidence": 0.61,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.07336272577038336,
+      "fitMs": 18.66
+    },
+    {
+      "look": "truth-20",
+      "shape": "all",
+      "material": "highkey",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.9020307536642377,
+      "sameP95": 2.6137166625484656,
+      "over2": 0.12467447916666667,
+      "crossP95": 2.697102631457157,
+      "ratio": 1.0319032166353437,
+      "confidence": 0.25,
+      "accurate": false,
+      "cdl": null,
+      "tone": 0.02559105520261387,
+      "fitMs": 17.97
+    },
+    {
+      "look": "truth-21",
+      "shape": "cdl",
+      "material": "chart",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone"
+      ],
+      "f1": 0.6666666666666666,
+      "sameP50": 0.15983562008761437,
+      "sameP95": 0.6696345982921088,
+      "over2": 0,
+      "crossP95": 0.6690675920556096,
+      "ratio": 0.9991532602438026,
+      "confidence": 0.82,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.008967747679377247,
+        "offset": 0.002705539665469174,
+        "saturation": 0.008625757478564755
+      },
+      "tone": null,
+      "fitMs": 22.7
+    },
+    {
+      "look": "truth-21",
+      "shape": "cdl",
+      "material": "skin",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl"
+      ],
+      "f1": 1,
+      "sameP50": 0.013053801872863223,
+      "sameP95": 0.07012587153498104,
+      "over2": 0,
+      "crossP95": 0.06267483752155655,
+      "ratio": 0.1253496750431131,
+      "confidence": 0.86,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.0024881680397356165,
+        "offset": 0.00032611374371370694,
+        "saturation": 0.021158926732374184
+      },
+      "tone": null,
+      "fitMs": 13.43
+    },
+    {
+      "look": "truth-21",
+      "shape": "cdl",
+      "material": "foliage",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "f1": 0.6666666666666666,
+      "sameP50": 0.05076523960098196,
+      "sameP95": 0.13499007380425498,
+      "over2": 0,
+      "crossP95": 0.13396132706716943,
+      "ratio": 0.26792265413433886,
+      "confidence": 0.95,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.002752379514519676,
+        "offset": 0.0017614627121067792,
+        "saturation": 0.018923465130955552
+      },
+      "tone": null,
+      "fitMs": 14.66
+    },
+    {
+      "look": "truth-21",
+      "shape": "cdl",
+      "material": "sky",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "f1": 0.6666666666666666,
+      "sameP50": 0.03098886654400459,
+      "sameP95": 0.10202785385329997,
+      "over2": 0,
+      "crossP95": 0.10069320662975222,
+      "ratio": 0.20138641325950443,
+      "confidence": 0.95,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.0028593461496462247,
+        "offset": 0.001157274019832692,
+        "saturation": 0.007592233496789391
+      },
+      "tone": null,
+      "fitMs": 13.58
+    },
+    {
+      "look": "truth-21",
+      "shape": "cdl",
+      "material": "night",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "f1": 0.6666666666666666,
+      "sameP50": 0.011498227775168159,
+      "sameP95": 0.04547195167870769,
+      "over2": 0,
+      "crossP95": 0.04489014643854001,
+      "ratio": 0.08978029287708002,
+      "confidence": 0.87,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.0018496217160851591,
+        "offset": 0.00014929760220514532,
+        "saturation": 0.022219861236298932
+      },
+      "tone": null,
+      "fitMs": 13.97
+    },
+    {
+      "look": "truth-21",
+      "shape": "cdl",
+      "material": "highkey",
+      "truthTypes": [
+        "cdl"
+      ],
+      "fitTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "f1": 0.6666666666666666,
+      "sameP50": 0.06681106314697213,
+      "sameP95": 0.2546751424142877,
+      "over2": 0,
+      "crossP95": 0.2598232205182489,
+      "ratio": 0.5196464410364978,
+      "confidence": 0.92,
+      "accurate": true,
+      "cdl": {
+        "slope": 0.005265666704127832,
+        "offset": 0.0029040383439023465,
+        "saturation": 0.015631801545959334
+      },
+      "tone": null,
+      "fitMs": 13.85
+    },
+    {
+      "look": "truth-22",
+      "shape": "tone",
+      "material": "chart",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.7937045000158619,
+      "sameP95": 3.2618451766830447,
+      "over2": 0.13639322916666666,
+      "crossP95": 3.2617290013869535,
+      "ratio": 0.9999643835651914,
+      "confidence": 0.2,
+      "accurate": false,
+      "cdl": null,
+      "tone": 0.17118926466284687,
+      "fitMs": 16.2
+    },
+    {
+      "look": "truth-22",
+      "shape": "tone",
+      "material": "skin",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.07661838254259967,
+      "sameP95": 0.4832234138886143,
+      "over2": 0,
+      "crossP95": 0.41799231758316674,
+      "ratio": 0.8359846351663335,
+      "confidence": 0.86,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.10976947393754749,
+      "fitMs": 16.1
+    },
+    {
+      "look": "truth-22",
+      "shape": "tone",
+      "material": "foliage",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.3296031138965777,
+      "sameP95": 0.7458370815336129,
+      "over2": 0,
+      "crossP95": 0.7244348820734337,
+      "ratio": 0.9713044577829633,
+      "confidence": 0.8,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.11933115700132446,
+      "fitMs": 15.97
+    },
+    {
+      "look": "truth-22",
+      "shape": "tone",
+      "material": "sky",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.4487730299227332,
+      "sameP95": 1.1691677600687123,
+      "over2": 0,
+      "crossP95": 1.1631271813183957,
+      "ratio": 0.9948334371194416,
+      "confidence": 0.7,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.15270415279687946,
+      "fitMs": 17.23
+    },
+    {
+      "look": "truth-22",
+      "shape": "tone",
+      "material": "night",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.0792534349943727,
+      "sameP95": 0.42249214904031696,
+      "over2": 0,
+      "crossP95": 0.4024419824287979,
+      "ratio": 0.8048839648575958,
+      "confidence": 0.78,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.07243656570672508,
+      "fitMs": 16.64
+    },
+    {
+      "look": "truth-22",
+      "shape": "tone",
+      "material": "highkey",
+      "truthTypes": [
+        "cdl",
+        "tone"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.42567039361268194,
+      "sameP95": 1.112624825979834,
+      "over2": 0.0026041666666666665,
+      "crossP95": 1.122026427833282,
+      "ratio": 1.0084499299619427,
+      "confidence": 0.71,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.04008583154227974,
+      "fitMs": 15.62
+    },
+    {
+      "look": "truth-23",
+      "shape": "hue",
+      "material": "chart",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.5884762011065757,
+      "sameP95": 4.177414323932186,
+      "over2": 0.19856770833333334,
+      "crossP95": 4.177971865278324,
+      "ratio": 1.0001334656567207,
+      "confidence": 0.2,
+      "accurate": false,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 15.24
+    },
+    {
+      "look": "truth-23",
+      "shape": "hue",
+      "material": "skin",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl"
+      ],
+      "f1": 0.6666666666666666,
+      "sameP50": 0.13655943037237905,
+      "sameP95": 0.9591007791647179,
+      "over2": 0.0009765625,
+      "crossP95": 0.8620766210099927,
+      "ratio": 0.8988384117055731,
+      "confidence": 0.65,
+      "accurate": true,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 13.24
+    },
+    {
+      "look": "truth-23",
+      "shape": "hue",
+      "material": "foliage",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.5199582924248595,
+      "sameP95": 1.4971715925223688,
+      "over2": 0.006510416666666667,
+      "crossP95": 1.5025538855991503,
+      "ratio": 1.003594974085578,
+      "confidence": 0.62,
+      "accurate": true,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 16.44
+    },
+    {
+      "look": "truth-23",
+      "shape": "hue",
+      "material": "sky",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.5550135409956762,
+      "sameP95": 1.5485769834653476,
+      "over2": 0.021158854166666668,
+      "crossP95": 1.5339703369467999,
+      "ratio": 0.9905676975219783,
+      "confidence": 0.61,
+      "accurate": true,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 15.22
+    },
+    {
+      "look": "truth-23",
+      "shape": "hue",
+      "material": "night",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.1327785855590124,
+      "sameP95": 0.8439916129990372,
+      "over2": 0,
+      "crossP95": 0.8269899807242023,
+      "ratio": 0.9798556857521115,
+      "confidence": 0.78,
+      "accurate": true,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 15.58
+    },
+    {
+      "look": "truth-23",
+      "shape": "hue",
+      "material": "highkey",
+      "truthTypes": [
+        "cdl",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.6361894564331232,
+      "sameP95": 1.8369868882316562,
+      "over2": 0.024088541666666668,
+      "crossP95": 1.8404136765606438,
+      "ratio": 1.0018654397322815,
+      "confidence": 0.54,
+      "accurate": true,
+      "cdl": null,
+      "tone": null,
+      "fitMs": 15.56
+    },
+    {
+      "look": "truth-24",
+      "shape": "all",
+      "material": "chart",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.9608853845726137,
+      "sameP95": 4.445249140905973,
+      "over2": 0.2711588541666667,
+      "crossP95": 4.471751987542174,
+      "ratio": 1.0059620610220283,
+      "confidence": 0.2,
+      "accurate": false,
+      "cdl": null,
+      "tone": 0.0843835053307118,
+      "fitMs": 16.46
+    },
+    {
+      "look": "truth-24",
+      "shape": "all",
+      "material": "skin",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.20225911776391714,
+      "sameP95": 1.2815655965521267,
+      "over2": 0.017252604166666668,
+      "crossP95": 1.0694541476950117,
+      "ratio": 0.834490369101846,
+      "confidence": 0.57,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.08858303356901324,
+      "fitMs": 15.41
+    },
+    {
+      "look": "truth-24",
+      "shape": "all",
+      "material": "foliage",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.7642463285349008,
+      "sameP95": 2.810059106548471,
+      "over2": 0.07584635416666667,
+      "crossP95": 2.8211736491699115,
+      "ratio": 1.0039552700494947,
+      "confidence": 0.21,
+      "accurate": false,
+      "cdl": null,
+      "tone": 0.11038531508853788,
+      "fitMs": 17.78
+    },
+    {
+      "look": "truth-24",
+      "shape": "all",
+      "material": "sky",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 1.482923949248086,
+      "sameP95": 3.121316145028038,
+      "over2": 0.3245442708333333,
+      "crossP95": 3.1481126460268363,
+      "ratio": 1.0085850006067096,
+      "confidence": 0.2,
+      "accurate": false,
+      "cdl": null,
+      "tone": 0.08614234622422323,
+      "fitMs": 13.98
+    },
+    {
+      "look": "truth-24",
+      "shape": "all",
+      "material": "night",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "f1": 1,
+      "sameP50": 0.17733382896730152,
+      "sameP95": 0.9122742217629801,
+      "over2": 0.045572916666666664,
+      "crossP95": 0.8927420069532206,
+      "ratio": 0.9785895355324046,
+      "confidence": 0.66,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.0668143294600304,
+      "fitMs": 17.71
+    },
+    {
+      "look": "truth-24",
+      "shape": "all",
+      "material": "highkey",
+      "truthTypes": [
+        "cdl",
+        "tone",
+        "hueCurve"
+      ],
+      "fitTypes": [
+        "cdl",
+        "tone"
+      ],
+      "f1": 0.8,
+      "sameP50": 0.600083644767595,
+      "sameP95": 1.7010567733917101,
+      "over2": 0.026692708333333332,
+      "crossP95": 1.6992264712339313,
+      "ratio": 0.9989240205345238,
+      "confidence": 0.47,
+      "accurate": true,
+      "cdl": null,
+      "tone": 0.03389910004437736,
+      "fitMs": 16.67
+    }
+  ]
+}

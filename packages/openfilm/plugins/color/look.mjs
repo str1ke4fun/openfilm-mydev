@@ -19,6 +19,7 @@ import { compile } from '../../src/color/ops.mjs';
 import { cdlXml, hueCurveXml, toneXml } from '../../src/color/edit.mjs';
 import { intoWorking } from '../../src/color/page-grade.mjs';
 import { screenOpsOf } from '../../src/color/look.mjs';
+import { rgbToHsy } from '../../src/color/fixed-function.mjs';
 import { deltaE00, quantile, srgbToLab, wasserstein1d } from './quality.mjs';
 
 /** OpenFilm's own output, for measuring in the display's light what a tree leaves. */
@@ -54,15 +55,12 @@ function statsOf(pixels, k) {
   const mean = cut.reduce((a, b) => a + b, 0) / cut.length;
   return { mean, sd: Math.sqrt(cut.reduce((a, b) => a + (b - mean) ** 2, 0) / cut.length) };
 }
-/** A picture's hue and saturation: hue 0–1 around the RGB wheel, saturation (max − min) / max. @param {number[]} c */
-function hueSat(c) {
-  const max = Math.max(c[0], c[1], c[2]), min = Math.min(c[0], c[1], c[2]), d = max - min;
-  if (d < 1e-6 || max < 1e-6) return null;
-  let h;
-  if (max === c[0]) h = ((c[1] - c[2]) / d) % 6;
-  else if (max === c[1]) h = (c[2] - c[0]) / d + 2;
-  else h = (c[0] - c[1]) / d + 4;
-  return { h: (((h / 6) % 1) + 1) % 1, s: d / max };
+/** A pixel's hue and saturation in the space the hue curve's evaluator works in: HSY, its log style. @param {number[]} c */
+const HSY = new Float64Array(3);
+function hsyOf(c) {
+  HSY[0] = c[0]; HSY[1] = c[1]; HSY[2] = c[2];
+  rgbToHsy(HSY, 'log');
+  return { h: HSY[0], s: HSY[1] };
 }
 
 /**
@@ -94,7 +92,7 @@ function pairsOf(sources, targets, max = MAX_SAMPLES) {
 const opOf = (/** @type {string} */ xml) => parseColorTransform(`<?xml version="1.0"?><ProcessList version="2.5" id="fit">${xml}</ProcessList>`, 'fit.ctf')[0];
 
 /** A tree's nodes as one run, in order. @param {Record<string, any>[]} tree */
-function runOf(tree) {
+export function treeRun(tree) {
   return compile(tree.map((node) => opOf(xmlOf(node))));
 }
 
@@ -216,8 +214,8 @@ function toneOf(residual) {
 function hueOf(fitted, target) {
   const bins = Array.from({ length: HUE_BINS }, () => /** @type {{ d: number[], r: number[] } } */ ({ d: [], r: [] }));
   for (let i = 0; i < fitted.length; i++) {
-    const a = hueSat(fitted[i]), t = hueSat(target[i]);
-    if (!a || !t || a.s < 0.02 || t.s < 0.005) continue;
+    const a = hsyOf(fitted[i]), t = hsyOf(target[i]);
+    if (a.s < 0.05 || t.s < 0.02) continue;
     const bin = Math.min(HUE_BINS - 1, Math.floor(a.h * HUE_BINS));
     const delta = (((t.h - a.h + 0.5) % 1) + 1) % 1 - 0.5;
     bins[bin].d.push(delta);
@@ -226,29 +224,31 @@ function hueOf(fitted, target) {
   const enough = Math.max(8, Math.floor(fitted.length / 400));
   /** @type {[number, number][]} */ const hues = [[0, 0], [1, 1]];
   /** @type {[number, number][]} */ const sats = [[0, 1], [1, 1]];
-  let used = 0;
+  let used = 0, moved = false;
   bins.forEach((bin, i) => {
     if (bin.d.length < enough) return;
     used++;
-    const center = (i + 0.5) / HUE_BINS;
-    const delta = median(bin.d);
-    if (Math.abs(delta) > 0.002) hues.push([center, clamp01(center + delta)]);
-    const ratio = median(bin.r);
-    if (Math.abs(ratio - 1) > 0.02) sats.push([center, ratio]);
+    const center = (i + 0.5) / HUE_BINS, delta = median(bin.d), ratio = median(bin.r);
+    /* every bin with a say anchors the curve where it was measured: a dense stretch left without a point is dragged
+     * by a far bin's shift it never needed (a saturated sky turned by a neighbour's hue) */
+    hues.push([center, clamp01(center + delta)]);
+    sats.push([center, clamp(ratio, 0.5, 2)]);
+    if (Math.abs(delta) > 0.002 || Math.abs(ratio - 1) > 0.02) moved = true;
   });
-  const changed = hues.length > 2 || sats.length > 2;
   /* A hue-hue curve is a non-decreasing mapping: bins pulling opposite ways become a plateau, never a fold. */
   const points = hues.sort((x, y) => x[0] - y[0]);
   for (let i = 1; i < points.length; i++) points[i][1] = Math.max(points[i][1], points[i - 1][1]);
-  return {
-    used,
-    node: changed ? { type: 'hueCurve', name: '', hueHue: { points }, hueSat: { points: sats.sort((x, y) => x[0] - y[0]) } } : null,
-  };
+  /* A side left at its ends alone is not a curve: a two-point periodic curve wraps to one x, and a reader refuses it. */
+  /** @type {Record<string, any>} */
+  const node = { type: 'hueCurve', name: '' };
+  if (points.length > 2) node.hueHue = { points };
+  if (sats.length > 2) node.hueSat = { points: sats.sort((x, y) => x[0] - y[0]) };
+  return { used, node: moved ? node : null };
 }
 
 /** ΔE00 between `target` and `source` through `tree`, both as a display shows them. @param {number[][]} source @param {number[][]} target @param {Record<string, any>[]} tree */
-function measureFit(source, target, tree) {
-  const run = runOf(tree), out = [0, 0, 0], disp = [0, 0, 0];
+export function measureFit(source, target, tree) {
+  const run = treeRun(tree), out = [0, 0, 0], disp = [0, 0, 0];
   /** @type {number[]} */ const ds = [];
   const shown = (/** @type {number[]} */ c) => {
     OUT(c[0], c[1], c[2], disp);
@@ -303,7 +303,7 @@ const pixelsOf = (pictures) => pictures.flatMap(({ rgb }) => {
  * @param {number[][]} source @param {number[][]} target @param {Record<string, any>[]} tree
  */
 function measureDistribution(source, target, tree) {
-  const run = runOf(tree), out = [0, 0, 0], disp = [0, 0, 0];
+  const run = treeRun(tree), out = [0, 0, 0], disp = [0, 0, 0];
   const channel = () => ({ L: /** @type {number[]} */ ([]), a: /** @type {number[]} */ ([]), b: /** @type {number[]} */ ([]) });
   const cand = channel(), ref = channel();
   const labOf = (/** @type {number[]} */ c) => {
@@ -353,12 +353,12 @@ function spreadOf(sources, targets, max = MAX_SAMPLES) {
 export function fitLook(sources, targets, { slug, name, kind = 'layer', source, created = new Date().toISOString(), tool = { name: 'openfilm', version: '0.4.0' }, paired = true }) {
   const { source: src, target: dst } = paired ? pairsOf(sources, targets) : spreadOf(sources, targets);
   const cdl = { ...cdlOf(src, dst), name: `${slug}-white` };
-  cdl.saturation = saturationOf(applied(runOf([cdl]), src), dst);
+  cdl.saturation = saturationOf(applied(treeRun([cdl]), src), dst);
 
-  const tone = { ...toneOf(residualStops(applied(runOf([cdl]), src), dst)), name: `${slug}-tone` };
+  const tone = { ...toneOf(residualStops(applied(treeRun([cdl]), src), dst)), name: `${slug}-tone` };
   const tree = [cdl, ...(Object.keys(tone).length > 2 ? [tone] : [])];
 
-  const hue = hueOf(applied(runOf(tree), src), dst);
+  const hue = hueOf(applied(treeRun(tree), src), dst);
   if (hue.node) tree.push({ ...hue.node, name: `${slug}-hue` });
 
   const fit = paired ? measureFit(src, dst, tree) : measureDistribution(src, dst, tree);
@@ -369,7 +369,9 @@ export function fitLook(sources, targets, { slug, name, kind = 'layer', source, 
   if (paired && error > 3) warnings.push(`the parameters leave a residual (p95 ${error.toFixed(2)}): this version makes no LUT for it`);
   if (!paired) warnings.push('fitted by distribution against a neutral chart: there is no counterpart pixel, so the numbers are Lab quantiles, not ΔE00');
   if (hue.used < 4) warnings.push('too little colour in the reference to fit hue curves: hues are left as they are');
-  const confidence = Math.round(clamp(0.95 - error * (paired ? 0.08 : 0.2) - (hue.used < 4 ? 0.1 : 0), 0.2, 0.95) * 100) / 100;
+  /* confidence as the share of looks a p95 this size turns out right: a steep line, calibrated on the synthetic bench
+   * (bench/results), 0 at p95 ≈ 4 and 1 under 0.3, less when the reference had too little colour for hue curves */
+  const confidence = Math.round(clamp((paired ? 0.98 - error * 0.24 : 0.95 - error * 0.2) - (hue.used < 4 ? 0.1 : 0), 0.2, 0.95) * 100) / 100;
   const manifest = {
     version: 1,
     slug,
