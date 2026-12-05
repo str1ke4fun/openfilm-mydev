@@ -144,5 +144,5 @@ pnpm --filter openfilm build:ui             # 只在本 SPEC 改到 UI 时
 
 | 循环 | 状态 | 报告 |
 | --- | --- | --- |
-| L1 SPEC-015 | 执行中 | 待写 |
+| L1 SPEC-015 | 已完成（2026-12-05） | [closure report](2026-12-05-design-docs-closure-report.md) |
 | L2–L10 | 待开始 | — |
