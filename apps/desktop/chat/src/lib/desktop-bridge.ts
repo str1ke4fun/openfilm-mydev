@@ -264,6 +264,10 @@ export interface DesktopBridge {
     addProvider?(opts: { provider: Record<string, unknown>; apiKey: string; defaultModel?: Record<string, unknown> | null; sourceHash?: string | null }): Promise<{ ok: boolean; providerId?: string; probe?: { ok: boolean; latencyMs?: number; models?: string[]; error?: string } | null; code?: string; error?: string }>;
     /** Takes a provider (and its sealed key) out of the overlay again; the last one removes the overlay, with a backup. */
     removeProvider?(opts: { providerId: string; sourceHash?: string | null }): Promise<{ ok: boolean; providerId?: string; overlayPath?: string | null; code?: string; error?: string }>;
+    /** Copies the saved overlay into DSH's own `desktop` profile, with a backup first. Explicit only. */
+    sync?(opts?: { from?: 'acp'; to?: 'desktop' }): Promise<{ ok: boolean; path?: string; backup?: string | null; code?: string; error?: string }>;
+    /** Keeps a manual copy of the current overlay before the person tries something. */
+    backup?(): Promise<{ ok: boolean; path?: string; code?: string; error?: string }>;
   };
   /** Readiness (apps/desktop/src/setup-ipc.mjs): each harness's state, dismissals, the default agent. */
   setup?: {

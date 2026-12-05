@@ -243,6 +243,39 @@ test('sync writes the desktop profile with a backup; backup keeps the current ov
   assert.ok(existsSync(manual.path));
 });
 
+test('sync before any overlay is saved says so and writes nothing', async () => {
+  const { runtime } = runtimeFor();
+  const synced = await runtime.sync({ from: 'acp', to: 'desktop' });
+  assert.equal(synced.ok, false);
+  assert.equal(synced.code, 'no-overlay');
+  assert.equal(existsSync(join(runtime.dataDir, '.dsh', 'profiles', 'desktop', 'cordis.patch.yml')), false);
+});
+
+test('sync only runs acp → desktop and leaves the target alone otherwise', async () => {
+  const { runtime } = runtimeFor();
+  const read = await runtime.read();
+  const saved = await runtime.save({ providers: read.profile.providers, defaultModel: read.profile.defaultModel, acpModel: read.profile.acpModel });
+  const before = readFileSync(saved.overlayPath, 'utf8');
+  const refused = await runtime.sync({ from: 'desktop', to: 'acp' });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.code, 'invalid-provider');
+  assert.equal(readFileSync(saved.overlayPath, 'utf8'), before, 'the overlay is untouched');
+  assert.equal(existsSync(join(runtime.dataDir, '.dsh', 'profiles', 'desktop', 'cordis.patch.yml')), false);
+});
+
+test('sync writes variable names, never the keys themselves, and no backup without a previous file', async () => {
+  const { runtime } = runtimeFor();
+  await runtime.setKey({ providerId: 'company-fatfish', key: 'sk-live-abcd1234' });
+  const read = await runtime.read();
+  await runtime.save({ providers: read.profile.providers, defaultModel: read.profile.defaultModel, acpModel: read.profile.acpModel });
+  const synced = await runtime.sync({ from: 'acp', to: 'desktop' });
+  assert.equal(synced.ok, true);
+  assert.equal(synced.backup, null, 'nothing to back up on the first sync');
+  const text = readFileSync(synced.path, 'utf8');
+  assert.doesNotMatch(text, /sk-live-abcd1234|sealed:/);
+  assert.match(text, /OPENFILM_DSH_COMPANY_FATFISH_[0-9A-F]{6}_API_KEY/);
+});
+
 test('the IPC channels use the trusted-sender check and return redacted errors', async () => {
   const { runtime } = runtimeFor();
   const handlers = new Map();

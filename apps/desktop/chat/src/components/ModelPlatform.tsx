@@ -8,7 +8,7 @@
  * delete, or import. Keys never come back to the page: the backend keeps them sealed.
  */
 import React from 'react';
-import { ArrowRightLeft, Check, Download, Loader2, Pencil, Plus, RefreshCw, Trash2, X, Zap } from 'lucide-react';
+import { ArrowRightLeft, Check, Download, Loader2, Pencil, Plus, RefreshCw, Trash2, Upload, X, Zap } from 'lucide-react';
 import { useUiLocale } from '@/i18n';
 import { desktopBridge, type ModelHarnessView, type ModelList, type ModelProfileView } from '@/lib/desktop-bridge';
 
@@ -23,6 +23,8 @@ const EN = {
   loading: 'Reading the harnesses…', failed: 'That did not work.', imported: 'Imported', noCurrent: 'No current settings', setKey: 'Set key', keyPlaceholder: 'API key',
   clearKey: 'Clear the stored key', confirmDelete: 'Delete {name}? Its stored key goes with it.', refresh: 'Read again', useProvider: 'Use',
   importDsh: 'Import all DSH models', dshCount: 'OpenFilm chat can use {chat} of DSH\'s {total} providers.',
+  syncDsh: 'Sync to DSH Desktop', confirmSync: 'Replace the provider list in the DSH Desktop profile with OpenFilm\'s overlay? A backup of the current file is kept first.',
+  syncedTo: 'Synced to', backupKept: 'backup',
 };
 
 const ZH: typeof EN = {
@@ -36,6 +38,8 @@ const ZH: typeof EN = {
   loading: '正在读取各 harness…', failed: '没有成功。', imported: '已导入', noCurrent: '没有当前设置', setKey: '设置密钥', keyPlaceholder: 'API Key',
   clearKey: '清除已存密钥', confirmDelete: '删除 {name}？它的已存密钥也会删除。', refresh: '重新读取', useProvider: '使用',
   importDsh: '导入全部 DSH 模型', dshCount: 'OpenFilm 聊天可用 DSH 全部 {total} 个 provider 中的 {chat} 个。',
+  syncDsh: '同步到 DSH Desktop', confirmSync: '用 OpenFilm 的 overlay 替换 DSH Desktop profile 的 provider 列表？会先备份当前文件。',
+  syncedTo: '已同步到', backupKept: '备份',
 };
 
 type Draft = {
@@ -212,8 +216,18 @@ export function ModelPlatform({ open, onClose, initialTab = 'claude' }: { open: 
       return result;
     });
   };
-  const dshTotal = (dsh?.profiles ?? []).reduce((count, profile) => count + (profile.providers?.length ?? 0), 0);
-  const dshChat = (dsh?.profiles ?? []).filter((profile) => profile.isCurrent)
+  /* Copy the saved overlay into DSH's own desktop profile, after a second confirmation and a backup. */
+  const syncDesktop = () => {
+    if (!globalThis.confirm?.(L.confirmSync)) return;
+    void (async () => {
+      setBusy('sync-dsh'); setNote(null);
+      const result = await bridge!.harness?.sync?.({ from: 'acp', to: 'desktop' }) ?? { ok: false, error: L.failed };
+      setBusy(null);
+      if (result.ok) setNote(`${L.syncedTo}: ${result.path ?? ''}${result.backup ? ` · ${L.backupKept}: ${result.backup}` : ''}`);
+      else setNote(result.error ?? L.failed);
+    })();
+  };
+  const dshTotal = (dsh?.profiles ?? []).reduce((count, profile) => count + (profile.providers?.length ?? 0), 0);  const dshChat = (dsh?.profiles ?? []).filter((profile) => profile.isCurrent)
     .reduce((count, profile) => count + (profile.providers?.length ?? 0), 0);
 
   return (
@@ -276,6 +290,10 @@ export function ModelPlatform({ open, onClose, initialTab = 'claude' }: { open: 
                 <button type="button" onClick={importDsh} disabled={busy !== null || dshTotal === 0}
                   className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full border border-[var(--border-strong)] px-2.5 text-[11.5px] text-[var(--text)] hover:bg-[var(--bg-hover)] disabled:opacity-40">
                   {busy === 'import-dsh' ? <Loader2 size={11} className="animate-spin" aria-hidden /> : <Download size={11} aria-hidden />}{L.importDsh}
+                </button>
+                <button type="button" onClick={syncDesktop} disabled={busy !== null}
+                  className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full border border-[var(--border-strong)] px-2.5 text-[11.5px] text-[var(--text)] hover:bg-[var(--bg-hover)] disabled:opacity-40">
+                  {busy === 'sync-dsh' ? <Loader2 size={11} className="animate-spin" aria-hidden /> : <Upload size={11} aria-hidden />}{L.syncDsh}
                 </button>
               </div>
               <div className="mb-3 flex flex-wrap gap-1.5">
