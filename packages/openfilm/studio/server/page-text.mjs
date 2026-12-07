@@ -16,6 +16,9 @@ import { filesWritten } from './person-edits.mjs';
 
 /* a page, and a color transform file (src/color): what Studio writes as text into a project */
 const PAGE = /\.(html?|ctf|clf|cube)$/i;
+/* a look template's manifest (plugins/color: `looks/templates/<slug>/look-template.json`), written as text when the
+   workbench fits one (studio/ui/src/plugins/color/Looks.tsx): the JSON beside it, a project file Studio keeps */
+const LOOK_TEMPLATE = /^looks\/templates\/[a-z0-9]+(?:-[a-z0-9]+)*\/look-template\.json$/;
 
 /** A page's rev: what a write names to say which page it was made from (its bytes, whatever they say). */
 export const revOf = (/** @type {string | Buffer} */ bytes) => createHash('sha1').update(bytes).digest('hex');
@@ -42,7 +45,9 @@ function encode(text, bytewise, rel) {
 
 /** @param {string} root @param {unknown} rel */
 function pagePath(root, rel) {
-  if (typeof rel !== 'string' || !PAGE.test(rel)) throw new FileError('a page (.html) or a color file (.ctf, .clf, .cube) of the project, please');
+  if (typeof rel !== 'string' || !(PAGE.test(rel) || LOOK_TEMPLATE.test(rel))) {
+    throw new FileError('a page (.html) or a color file (.ctf, .clf, .cube) of the project, please; a look template\'s look-template.json too');
+  }
   return inside(root, rel);
 }
 

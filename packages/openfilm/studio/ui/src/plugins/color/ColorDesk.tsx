@@ -661,7 +661,7 @@ export function ColorDesk({ projectId, host, clips, current, timeMs, onShot, onS
       if (tab === 'styles') return <Styles key={first.id} w={w} items={index?.items ?? []} first={first} chosen={chosen} text={text} textsOf={textsOf} pictures={pictures} second={second}
         current={filterHere} onShow={show} onRevert={revert} onWrite={(wr) => { void write(wr); }} />;
       if (tab === 'looks') return <Looks key={first.id} words={w} projectId={projectId} first={first} chosen={chosen} clips={clips} text={text}
-        onShow={show} onRevert={revert} onWrite={(wr) => { void write(wr); }} />;
+        onShow={show} onRevert={revert} onWrite={(wr) => write(wr)} />;
       if (layerIsFilter) return <Note>{w('filterLayer')}</Note>;
       if (isCube) return <Note>{w('fileLayer')}</Note>;
       if (tab === 'basic') return (

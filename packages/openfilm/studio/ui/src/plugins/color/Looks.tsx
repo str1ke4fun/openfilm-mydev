@@ -67,7 +67,7 @@ export function Looks({ words: w, projectId, first, chosen, clips, text, onShow,
   text: ColorText;
   onShow: (write: ColorWrite) => void;
   onRevert: () => void;
-  onWrite: (write: ColorWrite) => void;
+  onWrite: (write: ColorWrite) => void | Promise<unknown>;
 }) {
   const [rows, setRows] = React.useState<Row[] | null>(null);
   const [picked, setPicked] = React.useState<string | null>(null);
@@ -140,7 +140,8 @@ export function Looks({ words: w, projectId, first, chosen, clips, text, onShow,
       const made = await server.post<{ slug: string; look: LookTemplate; files: { path: string; text: string }[] }>(`${base}/looks`, {
         ref, ...(name.trim() ? { name: name.trim() } : {}), kind,
       });
-      onWrite({ styles: [], files: made.files });
+      /* the template's files are written before the list is read again: the row shows at once */
+      await onWrite({ styles: [], files: made.files });
       setName('');
       setFile('');
       await load();

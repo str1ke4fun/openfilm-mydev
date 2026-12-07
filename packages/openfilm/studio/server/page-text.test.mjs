@@ -26,6 +26,17 @@ test('a page is written only over the text it was made from, a new one only wher
   assert.ok(existsSync(join(root, 'scenes/title-2.html')));
 });
 
+test('a look template\'s manifest is written as the color workbench saves it, and no other JSON is', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'of-page-look-'));
+  /* plugins/color: a template fitted in the workbench (Looks.tsx) is saved as its manifest and its compiled .ctf */
+  const made = await writePage(root, 'looks/templates/card-look/look-template.json', '{"version": 1}\n', null);
+  assert.equal((await readPage(root, 'looks/templates/card-look/look-template.json')).text, '{"version": 1}\n');
+  const next = await writePage(root, 'looks/templates/card-look/look-template.json', '{"version": 1, "fit": "x"}\n', made.rev);
+  assert.equal(next.rev, revOf(Buffer.from('{"version": 1, "fit": "x"}\n')));
+  await assert.rejects(writePage(root, 'looks/templates/card-look/notes.json', '{}', null), /a page \(\.html\) or a color file/, 'only the manifest');
+  await assert.rejects(readPage(root, 'film.json'), /a page \(\.html\) or a color file/, 'not JSON elsewhere in the project');
+});
+
 test('a page not in UTF-8 is written back byte for byte, its own bytes kept; a mark at the start of one in UTF-8 too', async () => {
   const root = mkdtempSync(join(tmpdir(), 'of-page-bytes-'));
   writeFileSync(join(root, 'p.html'), Buffer.from('<meta charset="windows-1252"><h1 id="t">Caf\xe9 \x93q\x94</h1>', 'latin1'));
