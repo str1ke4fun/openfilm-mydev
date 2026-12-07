@@ -20,7 +20,8 @@ test('only this release\'s notes are told: another version has none here', () =>
 });
 
 test('the release says what is new in every language, a line a change', () => {
-  assert.match(RELEASE.version, /^\d+\.\d+\.\d+$/);
+  /* a custom build's version carries its release suffix (0.5.0-custom.1) */
+  assert.match(RELEASE.version, /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
   assert.match(RELEASE.date, /^\d{4}-\d{2}-\d{2}$/);
   for (const [language, notes] of Object.entries(RELEASE.notes)) {
     assert.ok(notes.length >= 1 && notes.length <= 24, `${RELEASE.version} ${language}: 1 to 24 lines`);

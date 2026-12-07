@@ -1,5 +1,53 @@
 # openfilm
 
+## 0.5.0-custom.1
+
+### Minor Changes
+
+- c81069b: The `breakdown` workbench and skill: `openfilm breakdown open|status|find|card|probe|index`
+  reads stored footage cards, opens the analysis workspace on entry, and lets an agent find and
+  probe finalists without changing their cards.
+- d4b93c3: Color look templates fitted from a reference and applied in the workbench, with a `/looks` route
+  and ColorDesk `looks` tab; per-zone color evidence cards and breakdown/apply task views; a G10
+  truth-table eval gate with a veto at host and CLI; validity calibration, multi-view sections and
+  joint confidence; chroma chords, YIN melody, an analysis index and an `audio-map/0` producer with
+  reversible range queries; priced enrichment plans with a money budget and visible conflicts; and
+  onboarding risk checklists, model cards and a single environment panel. Release notes move under
+  `docs/ops/releases/` and brand images under `docs/assets/`.
+- 79aba50: Media providers are flat connections (`id + api + baseURL + models[] + key`) with
+  capability matching, ordered routes and a visible fallback; a task a provider
+  accepted is never resubmitted elsewhere. `openfilm models list|explain`,
+  `openfilm inspect`, `openfilm manifest` and `openfilm look --json` expose the
+  same information to agents. The desktop app reads and writes DSH's providers
+  through an OpenFilm overlay, keeps its keys sealed, and shows a readiness panel
+  before the first message when no agent is connected.
+- 96c55e7: Settings → Services: add your own media service (OpenAI-compatible, a custom JSON gateway, fal.ai or a local
+  server), declare its models, and give a TTS model named voices. Its models join the choice for each kind of media,
+  and its voices join the library's voice picker; the key stays sealed and never comes back to the page.
+- cf8640b: Ranges and derived assets for reference footage (SPEC-019). `openfilm breakdown probe
+--cap <range.*> --range t0:t1` measures a part of a file and the envelope now says which
+  `target` it measured and whether it came from cache. New `openfilm breakdown ranges <path>`
+  lists the spans that were proposed, confirmed or measured, how much the film uses each one,
+  and the derived files that came from the source; `propose`, `confirm` and `reject` record
+  range claims in immutable evidence plus `.film/proposals.json`. `openfilm breakdown derive`
+  materializes a confirmed span with the `trim` or `trim-audio` recipe, records its parent
+  sha256, recipe and generation in `.film/derived.json` under `assets/derived/`, returns the
+  same file for the same derivation key, and collects unreferenced files with `--gc` /
+  `--rm`. Usage reports gain `byRange`, and card entries gain an optional
+  `ranges{confirmed,used,proposed,derived}` summary.
+- 85854e6: Reference-clip breakdown gains per-shot rhythm, transitions, cadence, motion, Ken Burns,
+  composition, overlay and embedded-asset evidence, plus OCR text and packaging tracks, beat
+  grids with a permutation significance test, audio sections, and `openfilm breakdown probe
+--cap <id>` to run any registered capability without changing a card. Capabilities without a
+  host provider (OCR, VAD, stems, diarization, ASR) answer `unsupported` instead of guessing.
+
+### Patch Changes
+
+- 6b28cd9: Fix five defects found in the dev-commit patrol: a graded copy's source offset surviving into the original file, a
+  saved bundle's @keyframes rename collision, a recycle-bin item named item.json overwriting itself, a malformed
+  covers.json failing the cover route, and a cover export silently ignoring a requested bitrate. The public audit also
+  skips worktrees and symlinked folders again.
+
 ## 0.4.0
 
 ### Minor Changes

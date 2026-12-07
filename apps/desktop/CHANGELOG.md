@@ -1,5 +1,47 @@
 # @openfilm/desktop
 
+## 0.5.0-custom.1
+
+### Minor Changes
+
+- 79aba50: Media providers are flat connections (`id + api + baseURL + models[] + key`) with
+  capability matching, ordered routes and a visible fallback; a task a provider
+  accepted is never resubmitted elsewhere. `openfilm models list|explain`,
+  `openfilm inspect`, `openfilm manifest` and `openfilm look --json` expose the
+  same information to agents. The desktop app reads and writes DSH's providers
+  through an OpenFilm overlay, keeps its keys sealed, and shows a readiness panel
+  before the first message when no agent is connected.
+- 18ffe18: The first run finds what this computer has: the chat scans for DeepSeek Harness, Claude Code, Codex, WorkBuddy and
+  Qoder, then opens a setup wizard that takes a baseURL, model and key and writes them where the chosen agent reads
+  them — DSH's OpenFilm overlay, OpenFilm's own key, or Claude Code's and Codex's own configuration — with a backup,
+  a conflict check and a test request. The wizard can also ask the provider's address for its model list, so the model
+  is picked instead of typed, and records whether a DSH model reads pictures. WorkBuddy and Qoder are detected and use
+  OpenFilm's own key. The scan is also read-only for the branch launcher (`harness-scan.mjs --json`, `OPENFILM_SETUP`).
+
+### Patch Changes
+
+- 4e66396: Find the `dsh` inside a local DSH NEXT (DeepSeek Harness desktop) app and start it through a shim, so the DeepSeek
+  Harness agent can be used from the desktop app without a separate CLI install.
+- 8899b1e: Offer WorkBuddy's own built-in models during first-run setup, copied into OpenFilm's sealed key store without touching
+  WorkBuddy's file, and show every DSH profile in the scan with a one-click import of all its providers into the ACP
+  overlay the chat starts with.
+- e420ddc: After first-run setup finishes, the chat selects the agent and model Setup just wrote: WorkBuddy's built-in models and
+  OpenFilm's key store choose the own-key agent, DSH profiles and the DSH overlay choose the DSH agent, and Claude Code or
+  Codex's own configuration chooses that harness. The wizard also switches the agent on in the chat's menu (connecting it
+  when it needs it) and records it as the readiness panel's default. The chosen model is named in the composer at once,
+  even while the agent is still reporting its model list, and has its catalogue report that model first. The conversation
+  on screen takes the same agent and model, so it runs what was just set up instead of the model it used before.
+- 0e90c05: Keep every declared model capability when a DSH provider is applied from OpenFilm: the ACP overlay now carries each
+  model's `input` modalities (text and image), context window and token limit instead of reducing the model to its id.
+- Updated dependencies [c81069b]
+- Updated dependencies [d4b93c3]
+- Updated dependencies [79aba50]
+- Updated dependencies [6b28cd9]
+- Updated dependencies [96c55e7]
+- Updated dependencies [cf8640b]
+- Updated dependencies [85854e6]
+  - openfilm@0.5.0-custom.1
+
 ## 0.4.0
 
 ### Minor Changes
