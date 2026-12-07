@@ -30,7 +30,11 @@ test('a video export asks a bitrate or a file size in place of the quality, in e
     ])) {
       const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, locale, reducedMotion: 'reduce' });
       page.setDefaultTimeout(8000);
-      await page.addInitScript(() => { localStorage.setItem('openfilm.exportCenter.v1', JSON.stringify({ dest: 'video' })); });
+      await page.addInitScript(() => {
+        /* an existing project: first-use risk checklists have been seen, so export opens directly */
+        localStorage.setItem('openfilm.risk.seen', 'import,detach,export');
+        localStorage.setItem('openfilm.exportCenter.v1', JSON.stringify({ dest: 'video' }));
+      });
       const queued = [];
       await page.route(`**/api/projects/${project.id}/exports`, async (route) => {
         if (route.request().method() !== 'POST') return route.fallback();
