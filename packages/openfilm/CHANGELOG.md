@@ -47,6 +47,8 @@
   saved bundle's @keyframes rename collision, a recycle-bin item named item.json overwriting itself, a malformed
   covers.json failing the cover route, and a cover export silently ignoring a requested bitrate. The public audit also
   skips worktrees and symlinked folders again.
+- 34e174f: A look fitted in the color workbench is saved and shown at once: the page API accepts the template's
+  `look-template.json`, and the Looks tab reads its list after the write rather than before it.
 
 ## 0.4.0
 
