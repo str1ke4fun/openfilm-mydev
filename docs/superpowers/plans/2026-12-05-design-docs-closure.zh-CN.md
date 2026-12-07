@@ -1,7 +1,7 @@
 ---
 id: PLAN-2026-12-05-design-docs-closure
 type: plan
-status: 执行中
+status: 已完成（L7 HOLD）
 date: 2026-12-05
 related: [SPEC-000, SPEC-002, SPEC-003, SPEC-004, SPEC-006, SPEC-008, SPEC-011, SPEC-012, SPEC-013, SPEC-015, SPEC-016, SPEC-017, SPEC-018, SPEC-019]
 ---
@@ -162,13 +162,13 @@ pnpm --filter openfilm build:ui             # 只在本 SPEC 改到 UI 时
 
 | 循环 | 状态 | 报告 |
 | --- | --- | --- |
-| L1 SPEC-015 | 已完成（2026-12-05） | [closure report](2026-12-05-design-docs-closure-report.md) |
-| L2 SPEC-012 | 已完成（2026-12-05） | [closure report §L2](2026-12-05-design-docs-closure-report.md) |
-| L3 SPEC-016 | 已完成（2026-12-05） | [closure report §L3](2026-12-05-design-docs-closure-report.md) |
-| L4 SPEC-017 | 已完成（2026-12-05；T1 未测） | [closure report §L4](2026-12-05-design-docs-closure-report.md) |
-| L5 SPEC-018 | 已完成（2026-12-05；真实厂商客户端未测） | [closure report §L5](2026-12-05-design-docs-closure-report.md) |
-| L6 SPEC-013 | 已完成（2026-12-05；ONNX 模型未测） | [closure report §L6](2026-12-05-design-docs-closure-report.md) |
+| L1 SPEC-015 | 已完成（2026-12-05） | [closure report](2026-12-05-design-docs-closure-report.zh-CN.md) |
+| L2 SPEC-012 | 已完成（2026-12-05） | [closure report §L2](2026-12-05-design-docs-closure-report.zh-CN.md) |
+| L3 SPEC-016 | 已完成（2026-12-05） | [closure report §L3](2026-12-05-design-docs-closure-report.zh-CN.md) |
+| L4 SPEC-017 | 已完成（2026-12-05；T1 未测） | [closure report §L4](2026-12-05-design-docs-closure-report.zh-CN.md) |
+| L5 SPEC-018 | 已完成（2026-12-05；真实厂商客户端未测） | [closure report §L5](2026-12-05-design-docs-closure-report.zh-CN.md) |
+| L6 SPEC-013 | 已完成（2026-12-05；ONNX 模型未测） | [closure report §L6](2026-12-05-design-docs-closure-report.zh-CN.md) |
 | L7 SPEC-019 | HOLD（2026-12-05，等路线图 C3 的统一 Studio 面裁决） | — |
-| L8 SPEC-011 | 已完成（2026-12-05；M/L/R 分层与 intent 未做） | [closure report §L8](2026-12-05-design-docs-closure-report.md) |
-| L9 SPEC-008 | 已完成（2026-12-05；遗留文档归档未做） | [closure report §L9](2026-12-05-design-docs-closure-report.md) |
-| L10 首启与 Provider 收尾 | 已完成（2026-12-05；diarization/签名未做，批量 compose 无入口） | [closure report §L10](2026-12-05-design-docs-closure-report.md) |
+| L8 SPEC-011 | 已完成（2026-12-05；M/L/R 分层与 intent 未做） | [closure report §L8](2026-12-05-design-docs-closure-report.zh-CN.md) |
+| L9 SPEC-008 | 已完成（2026-12-05；遗留文档归档未做） | [closure report §L9](2026-12-05-design-docs-closure-report.zh-CN.md) |
+| L10 首启与 Provider 收尾 | 已完成（2026-12-05；diarization/签名未做，批量 compose 无入口） | [closure report §L10](2026-12-05-design-docs-closure-report.zh-CN.md) |

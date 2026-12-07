@@ -1,8 +1,8 @@
-# 设计文档闭环报告（L1–L4）
+# 设计文档闭环报告（L1–L10；L7 HOLD）
 
 > 分支：`feat/design-docs-closure`（worktree `.worktrees/feat/design-docs-closure`），基线 `dev` `6c80deb`。
-> 日期：2026-12-05。计划：[总闭环计划](2026-12-05-design-docs-closure.md)、[SPEC-015 计划](2026-11-23-color-replication.zh-CN.md)（22/22 勾选）、[SPEC-012 计划](2026-12-05-color-evidence-model.zh-CN.md)（15/15 勾选）、[G10 计划](2026-12-05-eval-gate.zh-CN.md)（10/10 勾选）、[SPEC-017 计划](2026-12-05-validity-gate.zh-CN.md)（11/11 勾选）。
-> 覆盖：L1 SPEC-015（本文 §1–§5）、L2 SPEC-012（本文 §L2）、L3 SPEC-016（本文 §L3）、L4 SPEC-017（本文 §L4）。
+> 日期：2026-12-05。计划：[总闭环计划](2026-12-05-design-docs-closure.zh-CN.md)、[SPEC-015 计划](2026-11-23-color-replication.zh-CN.md)（22/22 勾选）、[SPEC-012 计划](2026-12-05-color-evidence-model.zh-CN.md)（15/15 勾选）、[G10 计划](2026-12-05-eval-gate.zh-CN.md)（10/10 勾选）、[SPEC-017 计划](2026-12-05-validity-gate.zh-CN.md)（11/11 勾选）。
+> 覆盖：L1 SPEC-015（本文 §1–§5）、L2 SPEC-012（本文 §L2）、L3 SPEC-016（本文 §L3）、L4 SPEC-017（本文 §L4）、L5 SPEC-018（本文 §L5）、L6 SPEC-013（本文 §L6）、L8 SPEC-011（本文 §L8）、L9 SPEC-008（本文 §L9）、L10 SPEC-002/003/004/006（本文 §L10）；L7 SPEC-019 HOLD，未执行。
 > 口径：只有本报告列出的命令实际跑过、输出如下，才把 SPEC-015 / SPEC-012 / SPEC-016 / SPEC-017 的 `implementation` 写成「已实现」；T1 未测的部分单独列出。
 
 ## 1. 落地项

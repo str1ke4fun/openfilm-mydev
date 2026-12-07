@@ -9,7 +9,7 @@ related: [SPEC-013, RES-003, RES-005, R-509]
 # 实现计划：SPEC-013 的 M3 音频语义档与 M4b 分析索引
 
 Spec：[SPEC-013 可移植证据包](../specs/2026-11-24-portable-evidence-package-design.zh-CN.md) §7.2、§7.4、§11
-总计划：[2026-12-05-design-docs-closure.md](2026-12-05-design-docs-closure.md) §L6
+总计划：[2026-12-05-design-docs-closure.zh-CN.md](2026-12-05-design-docs-closure.zh-CN.md) §L6
 前置：M2 纯 DSP 音频档已落地（`probeAudio`/`loudness`/`silence`/`stereo`/`hpss`/`onset`/`tempo`/`music_activity`/`overlap`/`energy_curve`/`beatGrid`/`sections`）；`vad` 已按注入式 provider 与 `unsupported` 呈现落地；M4a 宿主与 CLI 已由 SPEC-014 工具侧落地。
 
 ## 现状与范围

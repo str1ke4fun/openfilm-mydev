@@ -9,7 +9,7 @@ related: [SPEC-011, RES-003, RES-006, R-512]
 # 实现计划：SPEC-011 的 Audio Map 生产者
 
 Spec：[SPEC-011 音频证据模型](../specs/2026-11-24-audio-evidence-model-design.zh-CN.md) §5.1、§6.7、§8.2
-总计划：[2026-12-05-design-docs-closure.md](2026-12-05-design-docs-closure.md) §L8
+总计划：[2026-12-05-design-docs-closure.zh-CN.md](2026-12-05-design-docs-closure.zh-CN.md) §L8
 前置：`audio-map/0` schema（`packages/breakdown/src/schema/audio.mjs`）；L0/L1 原子能力 `silence`、`music_activity`、`vad`、`sections`、`chords`、`onset`、`beatGrid`；`energy_curve` 只作置信度列，不产生新边界。
 
 ## 现状与范围

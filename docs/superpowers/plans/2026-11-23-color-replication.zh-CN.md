@@ -124,5 +124,5 @@ node scripts/check-docs.mjs
 
 ## 分支
 
-`feat/design-docs-closure`，从 `dev` `6c80deb` 起；工作树 `.worktrees/feat/design-docs-closure`。本计划是 [总闭环计划](2026-12-05-design-docs-closure.md) 的 L1。
+`feat/design-docs-closure`，从 `dev` `6c80deb` 起；工作树 `.worktrees/feat/design-docs-closure`。本计划是 [总闭环计划](2026-12-05-design-docs-closure.zh-CN.md) 的 L1。
 每个任务先写失败测试，通过后提交；M1–M5 各自独立可回滚。

@@ -9,7 +9,7 @@ related: [SPEC-017, SPEC-016, SPEC-013, RES-018, RES-019, R-511, R-517]
 # 实现计划：SPEC-017 的 M2/M3/M4/M5
 
 Spec：[SPEC-017 拆解证据的有效性、弃权与消费门控](../specs/2026-11-27-breakdown-evidence-validity-design.zh-CN.md) §3、§4、§5、§6、§7
-总计划：[2026-12-05-design-docs-closure.md](2026-12-05-design-docs-closure.md) §L4
+总计划：[2026-12-05-design-docs-closure.zh-CN.md](2026-12-05-design-docs-closure.zh-CN.md) §L4
 前置：[2026-11-27-breakdown-evidence-validity.zh-CN.md](2026-11-27-breakdown-evidence-validity.zh-CN.md) 的 M1 已完成（`validity.mjs`、三态卡、区域竞争与转场/段落弃权）。
 
 ## 现状与范围

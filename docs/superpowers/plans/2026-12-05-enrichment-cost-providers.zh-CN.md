@@ -9,7 +9,7 @@ related: [SPEC-018, SPEC-017, R-514, R-515]
 # 实现计划：SPEC-018 的 M3/M4（成本、预算、冲突与 provider 审计）
 
 Spec：[SPEC-018 完整素材卡与分层增强协议](../specs/2026-11-27-complete-card-enrichment-design.zh-CN.md) §3.3、§4、§5.2–§5.4、§6
-总计划：[2026-12-05-design-docs-closure.md](2026-12-05-design-docs-closure.md) §L5
+总计划：[2026-12-05-design-docs-closure.zh-CN.md](2026-12-05-design-docs-closure.zh-CN.md) §L5
 前置：M1–M2 已落地（`tag-card/1` 投影、工具目录、`enrich-plan/0`、`enrich-plans/0` 台账与 CLI `enrich plan/run/status`）。
 
 ## 现状与范围

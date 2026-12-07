@@ -48,7 +48,7 @@ Research and retrospectives go to `docs/superpowers/research/` with an `RES-xxx`
 
 ## 5. Branches and worktrees
 
-- `main` is the integration snapshot and `dev` points at the same commit. Both are on `origin` (`str1ke4fun/openfilm-mydev`), and feature branches are published there too.
+- `origin` is the upstream repository (`openfilm/openfilm`); `mydev` is this fork (`str1ke4fun/openfilm-mydev`). `main` (`715c3a6`) is the upstream 0.4.0 baseline; `dev` (`6c80deb`) is the fork's integration line. Feature branches start from local `dev` and are published to `mydev`.
 - Every `feat/R-xxx-*` and `fix/R-xxx-*` branch starts from local `dev`: `git -C <repo> worktree add .worktrees/<branch> -b <branch> dev`.
 - One worktree checks out one branch. Confirm with `git -C <worktree> rev-parse --abbrev-ref HEAD` before working; a detached HEAD is not a branch to commit on.
 - Merge back with `--no-ff` once the gates pass: `pnpm check:docs`, the touched tests, `pnpm typecheck`, `pnpm check:pack` for packaging changes, and a changeset for user-visible changes.

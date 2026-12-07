@@ -9,7 +9,7 @@ related: [SPEC-012, SPEC-015, SPEC-017, RES-008, R-511]
 # 实现计划：色彩证据模型（SPEC-012 的剩余面）
 
 Spec：[SPEC-012](../specs/2026-11-24-color-evidence-model-design.zh-CN.md)
-总计划：[2026-12-05-design-docs-closure.md](2026-12-05-design-docs-closure.md) §L2
+总计划：[2026-12-05-design-docs-closure.zh-CN.md](2026-12-05-design-docs-closure.zh-CN.md) §L2
 前置：L1 已闭环；`packages/breakdown` 的原子能力（stats / palette / anchor / fitTree / evaluate / annotate / coverage / stability / bakeLut）与 `material-card/0` 已在并有测试。
 
 ## 现状与范围

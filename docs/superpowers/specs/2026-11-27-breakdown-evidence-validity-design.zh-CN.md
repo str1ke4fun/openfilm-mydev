@@ -10,7 +10,7 @@ related: [SPEC-013, SPEC-016, SPEC-018, RES-019, RES-018, R-511, R-513, R-517, R
 
 # 拆解证据的有效性、弃权与消费门控
 
-> **实现进展（2026-12-05 回填 M2–M5）**：[实施计划](../plans/2026-12-05-validity-gate.zh-CN.md) 的 11 项已全部完成，验证见[闭环报告 §L4](../plans/2026-12-05-design-docs-closure-report.md)。
+> **实现进展（2026-12-05 回填 M2–M5）**：[实施计划](../plans/2026-12-05-validity-gate.zh-CN.md) 的 11 项已全部完成，验证见[闭环报告 §L4](../plans/2026-12-05-design-docs-closure-report.zh-CN.md)。
 > - M2 标定：`src/calibration.mjs` 提供固定分桶、`nominalScore`、`calibrate()` 与内容派生的 `calibrationId`；`createBreakdown({ calibrationId })` 把它折进 `paramsHash`，记录只在标定时带该字段。T0 合成 6 个转场事件、全部命中，ECE 0.1634（欠自信）；数字见 `bench/results/2026-12-05-calibration.json`。**只证明 T0，不证明 T1 泛化。**
 > - M3 sections：8 带、chroma（12 折）与线性能量三视图各自求 novelty 峰，±1 s 内 ≥2 视图一致的边界才发布；单视图留作 `candidates` 并告警 `unstable-structure`；`m` 带 `subsets`、`details[].support/score` 与 `segments[].energyP50`。
 > - M4 provider：`ocr` 缺 provider 时不读帧、返回 `unsupported` + `no-ocr-provider`；`composition` 无人脸 provider 时 `l.shotScale = 'unsupported'` + `no-face-provider`；provider 在但空检出保留 `estimated`，不写成“干净”，破坏性 affordance 仍 blocked。
