@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadCatalog, mergeProviders, validateBaseURL } from './catalog.mjs';
+import { loadCatalog, loadUserCatalog, mergeCatalogs, mergeProviders, validateBaseURL } from './catalog.mjs';
 import { adapterFor, mediaAdapters } from './adapters/index.mjs';
 
 test('the packaged catalog parses and has the four adapters and expected capabilities', async () => {
@@ -42,6 +42,43 @@ test('loadCatalog reads a file and rejects malformed JSON or a wrong shape', asy
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('a user catalog is read when it exists; a missing one is null and a broken one says why', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'openfilm-user-catalog-'));
+  try {
+    const file = join(dir, 'media.catalog.json');
+    assert.equal(await loadUserCatalog(file), null, 'missing file means no user catalog');
+    await writeFile(file, JSON.stringify({ version: 2, providers: [{ id: 'mine', api: 'media-json', baseURL: 'https://mine.example', models: [{ id: 'm', capability: 'image' }] }] }));
+    const user = await loadUserCatalog(file);
+    assert.equal(user.providers[0].id, 'mine');
+    await writeFile(file, '{ not json');
+    await assert.rejects(loadUserCatalog(file), /user media catalog/);
+    await writeFile(file, JSON.stringify({ version: 9, providers: [] }));
+    await assert.rejects(loadUserCatalog(file), /version 9/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('mergeCatalogs: user providers, routes and fallback win; the packaged version stays; unknown fields survive', async () => {
+  const packaged = await loadCatalog();
+  const user = {
+    version: 2,
+    providers: [{ id: 'openai-media', name: 'Mine', futureField: 42, models: [{ id: 'mine-model', capability: 'image' }] }],
+    routes: { image: [{ provider: 'openai-media', model: 'mine-model' }] },
+    fallback: { image: 'manual' },
+  };
+  const merged = mergeCatalogs(packaged, user);
+  assert.equal(merged.version, 2);
+  assert.equal(merged.userVersion, 2);
+  const provider = merged.providers.find((p) => p.id === 'openai-media');
+  assert.equal(provider.name, 'Mine');
+  assert.equal(provider.futureField, 42);
+  assert.ok(provider.models.some((m) => m.id === 'mine-model'));
+  assert.deepEqual(merged.routes.image, [{ provider: 'openai-media', model: 'mine-model' }]);
+  assert.equal(merged.fallback.image, 'manual');
+  assert.equal(mergeCatalogs(packaged, null), packaged, 'no user catalog leaves the packaged one alone');
 });
 
 test('validateBaseURL allows https and loopback http only', () => {

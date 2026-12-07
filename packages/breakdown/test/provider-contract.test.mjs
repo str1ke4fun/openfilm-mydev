@@ -3,7 +3,7 @@
 // capability that needs one must degrade to `unsupported` when it is absent.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createBreakdown, syntheticSource } from '../src/index.mjs';
+import { createBreakdown, projectTagCard, syntheticSource } from '../src/index.mjs';
 import { makeRecord } from '../src/caps/record.mjs';
 
 const SECOND = 8000;
@@ -104,4 +104,21 @@ test('without those models every optional capability reports unsupported', async
     { sr: null, names: [] },
     { segments: [] },
   ]);
+});
+
+test('a provider that finds nothing is measured, not a clean verdict', async () => {
+  const frame = { ocr: async () => [] };
+  const src = syntheticSource({ id: 'ocr-empty', duration: 6 });
+  const b = createBreakdown({ providers: { frame } });
+  const [record] = await b.run('ocr', { source: src });
+
+  assert.equal(record.confidence, 'estimated');
+  assert.deepEqual(record.m, { tracks: [], count: 0 });
+  assert.ok(!record.warnings?.includes('negative-unverified'), 'an empty sample does not license "no text"');
+  assert.ok(!record.warnings?.includes('no-ocr-provider'), 'a provider was present');
+
+  const card = projectTagCard({ source: src, records: [record], providers: { frame } });
+  assert.equal(card.facts.text.confidence, 'estimated');
+  const clean = card.affordances.find((affordance) => affordance.id === 'clean-reuse');
+  assert.equal(clean.status, 'blocked', 'an empty detection never unlocks a destructive action');
 });

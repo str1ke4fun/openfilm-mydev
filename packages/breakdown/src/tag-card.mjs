@@ -3,13 +3,14 @@
 // also says what could fill a gap and what the current evidence may be used
 // for. Nothing here invents a value for a field that was never measured.
 import { gate, CONSUMER_ACTIONS } from './validity.mjs';
+import { jointOf } from './joint.mjs';
 import { toolsForField, consentFor } from './enrich/catalog.mjs';
-import { paramsHash } from './hash.mjs';
+import { paramsHash, stableStringify } from './hash.mjs';
 
 /**
  * @typedef {{ key: string, caps: string[], requiredFor: string[], needs?: (providers: any) => boolean, missing?: string }} FieldSpec
  * @typedef {{ state: string, confidence?: string, evidence: string[], value?: Record<string, unknown>, reason?: string,
- *   warnings?: string[] }} Fact
+ *   warnings?: string[], alternatives?: { evidence: string, confidence: string, value?: unknown }[] }} Fact
  */
 
 /** The declared fields, in card order. `needs` answers "can this environment measure it at all". */
@@ -44,6 +45,40 @@ const STRENGTH = { exact: 0, estimated: 1, model: 2, hypothesis: 3, unverified: 
 /** @param {import('./schema/evidence.mjs').EvidenceRecord} record */
 const rank = (record) => STRENGTH[record.confidence] ?? 5;
 
+/** @param {import('./schema/evidence.mjs').EvidenceRecord} record */
+const payloadOf = (record) => record.m ?? record.md ?? record.l;
+
+/**
+ * Two runs of the same measurement at the same confidence that disagree are a
+ * conflict, not a race for "best". Both sides are kept and the card does not
+ * pick one; different capabilities describing one field are not compared.
+ * @param {import('./schema/evidence.mjs').EvidenceRecord[]} usable
+ */
+function conflictOf(usable) {
+  /** @type {Map<string, import('./schema/evidence.mjs').EvidenceRecord[]>} */
+  const byCap = new Map();
+  for (const record of usable) {
+    const group = byCap.get(record.cap) ?? [];
+    group.push(record);
+    byCap.set(record.cap, group);
+  }
+  /** @type {{ evidence: string, confidence: string, value: unknown }[]} */
+  const alternatives = [];
+  for (const group of byCap.values()) {
+    const best = Math.min(...group.map(rank));
+    const top = group.filter((record) => rank(record) === best);
+    if (top.length < 2) continue;
+    const payloads = top.map(payloadOf);
+    if (payloads.some((payload) => payload === undefined)) continue;
+    const first = stableStringify(payloads[0]);
+    if (payloads.every((payload) => stableStringify(payload) === first)) continue;
+    for (const record of top) {
+      alternatives.push({ evidence: record.evidenceId, confidence: record.confidence, value: payloadOf(record) });
+    }
+  }
+  return alternatives;
+}
+
 /**
  * One field from its records and the environment.
  * @param {FieldSpec} spec
@@ -57,9 +92,20 @@ function factOf(spec, records, providers) {
 
   if (usable.length) {
     const best = usable[0];
+    const warnings = [...new Set(usable.flatMap((record) => record.warnings ?? []))].sort();
+    const alternatives = conflictOf(usable);
+    if (alternatives.length) {
+      return {
+        state: 'conflict',
+        confidence: best.confidence,
+        evidence: usable.map((record) => record.evidenceId),
+        reason: 'evidence-conflict',
+        alternatives,
+        ...(warnings.length ? { warnings } : {}),
+      };
+    }
     const state = best.confidence === 'exact' || best.confidence === 'estimated' ? 'known' : 'partial';
     const value = best.m ?? best.l ?? best.md;
-    const warnings = [...new Set(usable.flatMap((record) => record.warnings ?? []))].sort();
     return {
       state,
       confidence: best.confidence,
@@ -112,6 +158,9 @@ function unknownOf(field, state, reason, requiredFor, providers) {
  */
 export function projectTagCard({ source, records = [], providers = {}, enrichments = [], now = new Date() }) {
   const at = now instanceof Date ? now : new Date(now);
+  // Cross-capability confidence: the card reads the adjusted projection, while
+  // every producer record stays exactly as it was measured and stored.
+  const adjusted = jointOf(records);
   /** @type {Record<string, Fact>} */
   const facts = {};
   /** @type {Record<string, unknown>[]} */
@@ -119,26 +168,30 @@ export function projectTagCard({ source, records = [], providers = {}, enrichmen
   const warnings = new Set();
 
   for (const spec of FIELDS) {
-    const fact = factOf(spec, records, providers);
+    const fact = factOf(spec, adjusted, providers);
     for (const warning of /** @type {string[]} */ (fact.warnings ?? [])) warnings.add(warning);
+    if (fact.state === 'conflict') warnings.add('evidence-conflict');
     facts[spec.key] = {
       state: fact.state,
       ...(fact.confidence ? { confidence: fact.confidence } : {}),
       evidence: fact.evidence,
       ...(fact.value ? { value: fact.value } : {}),
+      ...(fact.alternatives ? { alternatives: fact.alternatives } : {}),
       ...(fact.reason ? { reason: fact.reason } : {}),
     };
-    if (fact.state === 'unknown' || fact.state === 'unsupported' || fact.state === 'partial') {
+    if (['unknown', 'unsupported', 'partial', 'conflict'].includes(fact.state)) {
       unknowns.push(unknownOf(spec.key, fact.state, String(fact.reason ?? 'partial'), spec.requiredFor, providers));
     }
   }
 
   const affordances = AFFORDANCES.map(({ id, field }) => {
     const fact = field ? facts[field] : null;
-    const confidence = fact?.confidence ?? 'unsupported';
+    // A conflict is not consumed as if one side had won.
+    const confidence = fact?.state === 'conflict' ? 'hypothesis' : fact?.confidence ?? 'unsupported';
     const verdict = gate(id, {
       confidence,
       warnings: /** @type {string[]} */ (fact?.warnings ?? []),
+      ...(fact?.evidence?.length ? { evidenceId: fact.evidence[0] } : {}),
     });
     const reason = verdict.reason || (fact?.state !== 'known' ? String(fact?.reason ?? '') : '');
     return {

@@ -16,6 +16,7 @@ import { useLocalAgents } from '../state/local-agent-store';
 import { AgentIcon, hasAgentIcon } from './AgentIcons';
 import { InlineRecovery } from './InlineRecovery';
 import { openProvidersDialog } from '../lib/providers-dialog';
+import { openEnvironmentPanel } from '../state/environment-panel';
 import { openSetupWizard } from '../state/setup-wizard';
 
 const DISMISSED = 'openfilm.readiness.dismissed.v1';
@@ -119,10 +120,14 @@ export function ReadinessPanel() {
   /* “Later” keeps the empty project quiet, but leaves one door back to the model services */
   if (dismissed) {
     return (
-      <div className="mx-auto mt-5 flex w-full max-w-[420px] justify-center">
+      <div className="mx-auto mt-5 flex w-full max-w-[420px] items-center justify-center gap-3">
         <button type="button" onClick={() => openProvidersDialog('deepseek')}
           className="rounded-full px-2.5 py-1 text-[11.5px] text-[var(--text-faint)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-muted)]">
           {t('readiness.providers')}
+        </button>
+        <button type="button" onClick={() => openEnvironmentPanel()}
+          className="rounded-full px-2.5 py-1 text-[11.5px] text-[var(--text-faint)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-muted)]">
+          {t('readiness.environment.title')}
         </button>
       </div>
     );
@@ -159,6 +164,10 @@ export function ReadinessPanel() {
           </button>
           <button type="button" onClick={() => openProvidersDialog('deepseek')} className="text-[var(--text-muted)] transition hover:text-[var(--text)]">
             {t('readiness.providers')}
+          </button>
+          {/* every agent, its own state and next step, in one place */}
+          <button type="button" onClick={() => openEnvironmentPanel()} className="text-[var(--text-muted)] transition hover:text-[var(--text)]">
+            {t('readiness.environment.title')}
           </button>
           <button type="button" onClick={openAgentSettings} className="inline-flex items-center gap-1 font-medium text-[var(--text)] transition hover:underline">
             {t('readiness.seeAll')}<ArrowUpRight size={12} aria-hidden />

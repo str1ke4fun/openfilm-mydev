@@ -25,6 +25,8 @@ test('editing-project exports keep effects automatically and remember whether to
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, locale: 'en-US', reducedMotion: 'reduce' });
     page.setDefaultTimeout(8000);
     await page.addInitScript(() => {
+      /* an existing project: first-use risk checklists have been seen, so export opens directly */
+      localStorage.setItem('openfilm.risk.seen', 'import,detach,export');
       localStorage.setItem('openfilm.exportCenter.v1', JSON.stringify({ dest: 'nle', nle: { app: 'premiere', footage: 'source', media: 'invalid' } }));
     });
     const queued = [];

@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseCtf } from '../../../src/color/ctf.mjs';
 import { chainOf } from '../../../src/color/chain.mjs';
+import { referenceOf } from '../grade.mjs';
 
 const BIN = fileURLToPath(new URL('../bin/', import.meta.url));
 
@@ -110,6 +111,25 @@ test('match brings a clip to another\'s exposure and white', async (t) => {
   assert.ok(Math.abs(after - ref) < Math.abs(before - ref) / 4, r.out);
   assert.ok(parseCtf(readFileSync(join(root, 'looks', 'shot-dim.ctf'), 'utf8')).some((o) => o.type === 'cdl'));
   assert.equal(color(root, 'match', 'dim').status, 2);
+});
+
+test('a reference video is read at six frames across it, or at one second; a still at 0 s', async (t) => {
+  const root = project();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  /* half red, half blue: one frame at 0 s is not what the whole of it is */
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=red:s=160x90:r=24:d=0.5', '-f', 'lavfi', '-i', 'color=c=blue:s=160x90:r=24:d=0.5',
+    '-filter_complex', '[0:v][1:v]concat=n=2:v=1:a=0', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-crf', '12', join(root, 'ref.mp4')]);
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=green:s=160x90', '-frames:v', '1', join(root, 'still.png')]);
+
+  const whole = await referenceOf(root, [], 'ref.mp4');
+  assert.equal(whole.seconds.length, 6, 'six frames across the video');
+  const first = await referenceOf(root, [], 'ref.mp4', { seconds: 0 });
+  assert.deepEqual(first.seconds, [0]);
+  assert.ok(whole.spread.mean[0] < first.spread.mean[0] - 0.05, `the whole is not its first frame: ${whole.spread.mean[0]} vs ${first.spread.mean[0]}`);
+
+  const still = await referenceOf(root, [], 'still.png', { seconds: 0.5 });
+  assert.deepEqual(still.seconds, [0], 'a still has only its 0 s');
+  await assert.rejects(referenceOf(root, [], 'absent.png'), /neither a clip/);
 });
 
 test('filter lists the library\'s filters and puts one on, last, at a strength; none takes it off', async (t) => {

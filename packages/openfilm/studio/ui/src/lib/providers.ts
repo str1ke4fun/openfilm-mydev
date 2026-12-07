@@ -7,6 +7,7 @@
 import React from 'react';
 import { studioHost } from './host.ts';
 import { lookup, useLanguage, type Language } from '../i18n/index.ts';
+import type { CardModel } from './model-cards.ts';
 
 export type ProviderVerb = 'voice' | 'tts' | 'sfx' | 'music' | 'asr' | 'cutout' | 'image-search' | 'video-search' | 'image' | 'video' | 'translate' | 'web-search' | 'web-fetch';
 
@@ -51,8 +52,9 @@ export interface OwnProvider {
   id: string;
   name: string;
   verbs: ProviderVerb[];
-  /** the models it can make each kind of media with, its default first, each with the name people know it by */
-  models: Partial<Record<ProviderVerb, { id: string; name: string; spec?: import('./canvas').ModelSpec }[]>>;
+  /** the models it can make each kind of media with, its default first, each with the name people know it by and,
+   *  when the catalog says, the card fields (lib/model-cards) */
+  models: Partial<Record<ProviderVerb, ({ id: string; name: string; spec?: import('./canvas').ModelSpec } & CardModel)[]>>;
   /** the provider's page for making a key */
   keysUrl: string;
   /** the provider's own pricing page */

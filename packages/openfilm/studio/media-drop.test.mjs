@@ -30,6 +30,8 @@ test(
       await page.addInitScript(() => {
         localStorage.setItem('openfilm.language', 'en');
         localStorage.setItem('openfilm.project.assets', '1');
+        /* an existing project: the first-import risk checklist has been seen, so the drop goes straight through */
+        localStorage.setItem('openfilm.risk.seen', 'import,detach,export');
       });
       await page.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
       const pane = page.locator('[data-media-dropzone]:visible').first();

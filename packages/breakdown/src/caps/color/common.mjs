@@ -424,6 +424,7 @@ export function evaluateFrames(frames, tree, evaluator, { stride = 1, maxFrames 
     mean: R3(vals.reduce((a, v) => a + v, 0) / Math.max(1, vals.length)),
     p50: q(0.5),
     p90: q(0.9),
+    p95: q(0.95),
     p99: q(0.99),
     max: R3(vals[vals.length - 1] ?? 0),
     over5: R3(vals.filter((v) => v > 5).length / Math.max(1, vals.length)),

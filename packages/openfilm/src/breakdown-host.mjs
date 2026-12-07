@@ -9,6 +9,7 @@ import { isAbsolute, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { openCards } from './cards-store.mjs';
 import { inferRole, inspectFile } from './inspect.mjs';
+import { createAnalysisIndexer } from './analysis-index.mjs';
 import { FOUND, MADE, readMade } from '../studio/server/media-made.mjs';
 import { listFiles, readable } from '../studio/server/files.mjs';
 
@@ -22,6 +23,28 @@ export class HostError extends Error {
     this.name = 'HostError';
     this.code = code;
   }
+}
+
+/** Follow one dotted provider path, e.g. `frame.ocr`. @param {any} providers @param {string | null | undefined} path */
+function providerAt(providers, path) {
+  if (!path) return undefined;
+  let node = providers;
+  for (const part of String(path).split('.')) {
+    if (!node || (typeof node !== 'object' && typeof node !== 'function')) return undefined;
+    node = node[part];
+  }
+  return node;
+}
+
+/**
+ * The provider's own release, when it publishes one. It is part of a plan's
+ * binding, so a provider upgrade invalidates plans made under the old one.
+ * @param {any} providers @param {string | null | undefined} path
+ */
+function providerVersionOf(providers, path) {
+  const node = providerAt(providers, path);
+  const version = node?.version;
+  return typeof version === 'string' || typeof version === 'number' ? version : null;
 }
 
 /** @param {string} project */
@@ -197,8 +220,10 @@ async function removeLock(file) {
  *   lookup(key: string, options?: { sha256?: string }): Promise<MediaFile>,
  *   sourceOf(file: string | MediaFile, options?: { sha256?: string }): Promise<any>,
  *   recordsOf(sha256: string): Promise<any[]>,
+ *   audioMapOf(source: any): Promise<any>,
+ *   indexAnalysis(): Promise<Record<string, any>>,
  *   tagCardOf(source: any): Promise<any>,
- *   buildEnrichPlan(parts: { tagCard: any, field: string, toolId: string, source: any }): any,
+ *   buildEnrichPlan(parts: { tagCard: any, field: string, toolId: string, source: any }): Promise<any>,
  *   planStatus(plan: any, parts: { tagCard: any, sourceSha: string, now?: Date }): { ok: boolean, reason: string },
  *   madeOf(fp: string): any,
  *   cardsOf(source: any, options?: { force?: boolean, budget?: any }): Promise<{ cards: any[], skipped: string[], costMs: number, cached: boolean }>,
@@ -240,6 +265,27 @@ export async function createBreakdownHost({
 
   /** @type {Promise<MediaFile[]> | undefined} */
   let listing;
+  /** @type {Promise<any> | undefined} */
+  let priceTable;
+
+  /** The project's price table. A missing file prices nothing; a broken one is an error, not a free quote. */
+  function pricesOf() {
+    priceTable ??= readFile(join(root, '.film', 'enrich-prices.json'), 'utf8')
+      .then((text) => {
+        try {
+          return lib.parsePrices(JSON.parse(text));
+        } catch (error) {
+          throw new HostError('prices-invalid', `.film/enrich-prices.json: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      })
+      .catch((error) => {
+        if (error instanceof HostError) throw error;
+        if (error?.code === 'ENOENT') return null;
+        priceTable = undefined;
+        throw new HostError('prices-invalid', `.film/enrich-prices.json: ${error instanceof Error ? error.message : String(error)}`);
+      });
+    return priceTable;
+  }
 
   /** Every video, sound and picture the project lists, resolved to where its bytes are. @returns {Promise<MediaFile[]>} */
   function allMedia() {
@@ -339,6 +385,30 @@ export async function createBreakdownHost({
     },
 
     /**
+     * Project the audio evidence of one source into `audio-map/0`. Reading
+     * measures nothing: the map only rearranges records that already exist.
+     * @param {any} source
+     */
+    async audioMapOf(source) {
+      const records = (await this.recordsOf(source.sha256)).filter((record) => lib.isAudioCap(record.cap));
+      return lib.buildAudioMap({ source: { sha256: source.sha256, duration: source.duration }, records });
+    },
+
+    /**
+     * Rebuild `.film/analysis/index.json` from the evidence on disk. The index is
+     * derived data: building it never measures anything, and the lock keeps a
+     * reader from seeing a half-written file.
+     */
+    async indexAnalysis() {
+      const indexer = createAnalysisIndexer({ project: root });
+      return withAnalysisLock(root, async () => {
+        const index = await indexer.build();
+        await indexer.write(index);
+        return index;
+      });
+    },
+
+    /**
      * The complete card for one source: every evidence record it has, projected
      * into named facts. Reading never writes; a probe is how evidence grows.
      * @param {any} source
@@ -350,22 +420,40 @@ export async function createBreakdownHost({
 
     /**
      * Turn one gap into a plan. Only a tool this environment can actually run
-     * may be planned; the price and consent come from the tool declaration.
+     * may be planned; the price comes from the project table (or is unknown),
+     * and the consent comes from the price and the effects.
      * @param {{ tagCard: any, field: string, toolId: string, source: any }} parts
      */
-    buildEnrichPlan({ tagCard, field, toolId, source }) {
+    async buildEnrichPlan({ tagCard, field, toolId, source }) {
       const tool = lib.toolsForField(field, { providers: all }).find((entry) => entry.id === toolId);
       if (!tool) throw new HostError('tool-unavailable', `${toolId} cannot fill ${field} in this environment`);
-      return lib.buildPlan({ tagCard, field, tool, source });
+      const prices = await pricesOf();
+      return lib.buildPlan({
+        tagCard,
+        field,
+        tool,
+        source,
+        durationSec: source.duration,
+        prices,
+        providerVersion: providerVersionOf(all, tool.provider),
+      });
     },
 
     /**
-     * Whether a plan still describes the card in front of us.
+     * Whether a plan still describes the card, tool and provider in front of us.
      * @param {any} plan
      * @param {{ tagCard: any, sourceSha: string, now?: Date }} current
      */
     planStatus(plan, { tagCard, sourceSha, now = new Date() }) {
-      return lib.planMatches(plan, { tagCard, sourceSha, now });
+      const tool = lib.toolsForField(plan.field, { providers: all }).find((entry) => entry.id === plan.tool.id);
+      if (!tool) return { ok: false, reason: 'tool-changed' };
+      return lib.planMatches(plan, {
+        tagCard,
+        sourceSha,
+        now,
+        toolVersion: tool.version,
+        providerVersion: providerVersionOf(all, tool.provider),
+      });
     },
 
     /** What the project recorded of how one file was made, by fingerprint. @param {string} fp */
@@ -409,6 +497,9 @@ export async function createBreakdownHost({
      */
     async probe(id, { source, range, level = 'M', wallMs = 120_000 } = {}) {
       engine.registry.get(id); // an unknown id fails here, before any work
+      /* The G10 gate (SPEC-016 §10.3): a capability that failed its fixed real-corpus bar does not run at all. */
+      const refusal = lib.refusalFor(id);
+      if (refusal) throw new HostError('vetoed-capability', refusal);
       /** @type {import('../../breakdown/src/schema/evidence.mjs').EvidenceRecord['target'] | undefined} */
       let target;
       if (range) {

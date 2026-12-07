@@ -21,7 +21,12 @@ export interface ModelDraft {
   name: string;
   /** one voice a line: `id = Name | language | gender` */
   voices: string;
+  /** what the model declares beyond these four fields (io, limits, cost, privacy, …), kept as sent */
+  meta?: Record<string, unknown>;
 }
+
+/** The fields the form itself owns; metadata never overrides them. */
+const FORM_FIELDS = ['id', 'name', 'capability', 'voices'];
 
 export interface DefinedDraft {
   name: string;
@@ -67,14 +72,28 @@ export function voicesFromText(text: string): DefinedVoice[] {
   return voices;
 }
 
+/** The model's own metadata: everything the form does not edit, without identity fields or undefined values. */
+function metaOf(model: DefinedModel): Record<string, unknown> | undefined {
+  const meta: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(model)) {
+    if (FORM_FIELDS.includes(key) || value === undefined) continue;
+    meta[key] = value;
+  }
+  return Object.keys(meta).length ? meta : undefined;
+}
+
 /** The declared models as form rows (a service with none starts with one TTS row). */
 export const modelsToDraft = (models: DefinedModel[] | undefined): ModelDraft[] =>
-  (models?.length ? models : [{ id: '', capability: 'tts' as const }]).map((model) => ({
-    capability: model.capability,
-    id: model.id,
-    name: model.name ?? '',
-    voices: model.capability === 'tts' ? voicesToText(model.voices) : '',
-  }));
+  (models?.length ? models : [{ id: '', capability: 'tts' as const }]).map((model) => {
+    const meta = metaOf(model);
+    return {
+      capability: model.capability,
+      id: model.id,
+      name: model.name ?? '',
+      voices: model.capability === 'tts' ? voicesToText(model.voices) : '',
+      ...(meta ? { meta } : {}),
+    };
+  });
 
 /** A defined provider's fields as the form (rawModels is what the server sent, not the grouped list). */
 export function draftFromProvider(provider: {
@@ -97,6 +116,7 @@ export function draftToFields(draft: DefinedDraft, id: string | null = null): De
   const models: DefinedModel[] = draft.models
     .filter((model) => model.id.trim())
     .map((model) => ({
+      ...Object.fromEntries(Object.entries(model.meta ?? {}).filter(([key, value]) => value !== undefined && !FORM_FIELDS.includes(key))),
       id: model.id.trim(),
       ...(model.name.trim() ? { name: model.name.trim() } : {}),
       capability: model.capability,

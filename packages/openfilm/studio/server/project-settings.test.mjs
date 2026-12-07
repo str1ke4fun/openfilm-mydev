@@ -15,11 +15,43 @@ test('a probed rate is named as editors name it; other rates are not project rat
   assert.equal(frameRateOf('30'), null);
 });
 
-test('settings are read field by field: what is not one is left out', () => {
+test('settings are read field by field: what is not one is left out, unknown settings stay as written', () => {
   assert.deepEqual(parseProjectSettings({ fps: 24, trackNames: [{ name: ' Dialogue ', index: 2, clips: ['a', 3] }, { name: '', index: 0 }], other: 1 }),
-    { fps: 24, trackNames: [{ name: 'Dialogue', index: 2, clips: ['a'] }] });
+    { fps: 24, trackNames: [{ name: 'Dialogue', index: 2, clips: ['a'] }], other: 1 });
   assert.deepEqual(parseProjectSettings({ fps: 31 }), {});
+  assert.deepEqual(parseProjectSettings({ mediaRoutes: { image: [{ provider: 'p', model: 'm' }] } }), { mediaRoutes: { image: [{ provider: 'p', model: 'm' }] } });
   assert.deepEqual(parseProjectSettings(null), {});
+});
+
+test('a budget keeps a finite maxUsd; zero means free models only', async () => {
+  assert.deepEqual(parseProjectSettings({ budget: { maxUsd: 0 } }), { budget: { maxUsd: 0 } });
+  assert.deepEqual(parseProjectSettings({ budget: { maxUsd: 12.5 } }), { budget: { maxUsd: 12.5 } });
+  assert.deepEqual(parseProjectSettings({ budget: { maxUsd: -1 } }), {});
+  assert.deepEqual(parseProjectSettings({ budget: { maxUsd: '5' } }), {});
+  const root = folder();
+  try {
+    assert.deepEqual(await patchProjectSettings(root, { budget: { maxUsd: 0 } }), { budget: { maxUsd: 0 } });
+    assert.deepEqual(await patchProjectSettings(root, { fps: 25 }), { fps: 25, budget: { maxUsd: 0 } }, 'a budget survives another patch');
+    await assert.rejects(patchProjectSettings(root, { budget: { maxUsd: -2 } }), /budget/);
+    assert.deepEqual((await readProjectSettings(root)).budget, { maxUsd: 0 }, 'a refused budget keeps the prior one');
+    assert.deepEqual(await patchProjectSettings(root, { budget: null }), { fps: 25 });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a patch keeps settings this build does not know, mediaRoutes included', async () => {
+  const root = folder();
+  try {
+    mkdirSync(join(root, '.film'), { recursive: true });
+    writeFileSync(join(root, PROJECT_SETTINGS_FILE), JSON.stringify({ mediaRoutes: { asr: [{ provider: 'p', model: 'm' }] }, future: true }));
+    assert.deepEqual(await patchProjectSettings(root, { fps: 24 }), {
+      fps: 24, mediaRoutes: { asr: [{ provider: 'p', model: 'm' }] }, future: true,
+    });
+    assert.deepEqual(JSON.parse(readFileSync(join(root, PROJECT_SETTINGS_FILE), 'utf8')).mediaRoutes, { asr: [{ provider: 'p', model: 'm' }] });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('a project keeps its settings in .film/settings.json; null takes one away', async () => {

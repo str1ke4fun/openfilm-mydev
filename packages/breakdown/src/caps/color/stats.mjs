@@ -18,6 +18,8 @@ export function computeStats(frames, { stride = 2 } = {}) {
   /** @type {number[]} */
   const chroma = [];
   const hue = new Array(12).fill(0);
+  /* Four coarse Lab-hue buckets, centred on the +a (magenta), +b (warm), -a (green), -b (cool) axes. */
+  const hueShare = { warm: 0, green: 0, cool: 0, magenta: 0 };
   let n = 0;
   let clippedHi = 0;
   let clippedLo = 0;
@@ -42,6 +44,10 @@ export function computeStats(frames, { stride = 2 } = {}) {
       if (C > 5) {
         const h = ((Math.atan2(lab.b, lab.a) * 180) / Math.PI + 360) % 360;
         hue[Math.min(11, Math.floor(h / 30))]++;
+        if (h >= 315 || h < 45) hueShare.magenta++;
+        else if (h < 135) hueShare.warm++;
+        else if (h < 225) hueShare.green++;
+        else hueShare.cool++;
       }
       if (r > 0.98 || g > 0.98 || b > 0.98) clippedHi++;
       if (r < 0.02 && g < 0.02 && b < 0.02) clippedLo++;
@@ -73,7 +79,24 @@ export function computeStats(frames, { stride = 2 } = {}) {
   const bm = mean(bs);
   const Cs = chroma.sort((p, q) => p - q);
   const [Lp5, Lp50, Lp95] = percentiles(Ls, [5, 50, 95]);
+  const [Lp25, , Lp75] = percentiles(Ls, [25, 50, 75]);
   const hueTotal = hue.reduce((s, v) => s + v, 0);
+
+  /* Zone cast (SPEC-012 §3.2): the Lab mean of each brightness third. A second walk keeps only the
+     pair sums, so the first pass never holds one object per pixel. */
+  const zone = { shadow: [0, 0, 0], mid: [0, 0, 0], high: [0, 0, 0] };
+  for (const frame of frames) {
+    forEachPixel(frame, stride, (r, g, b) => {
+      rgbToLab(r, g, b, lab);
+      const sums = lab.L < Lp25 ? zone.shadow : lab.L > Lp75 ? zone.high : zone.mid;
+      sums[0] += lab.a;
+      sums[1] += lab.b;
+      sums[2]++;
+    });
+  }
+  /** @param {number[]} sums */
+  const abMean = (sums) => (sums[2] ? [R2(sums[0] / sums[2]), R2(sums[1] / sums[2])] : null);
+
   return {
     pixels: n,
     frames: frames.length,
@@ -81,7 +104,17 @@ export function computeStats(frames, { stride = 2 } = {}) {
     labStd: [R2(std(Ls, Lm)), R2(std(as, am)), R2(std(bs, bm))],
     Lp: [R2(Lp5), R2(Lp50), R2(Lp95)],
     chromaMean: R2(mean(Cs)),
+    chromaP50: R2(Cs[Math.floor(Cs.length * 0.5)] ?? 0),
     chromaP95: R2(Cs[Math.floor(Cs.length * 0.95)] ?? 0),
+    shadowAB: abMean(zone.shadow),
+    midAB: abMean(zone.mid),
+    highAB: abMean(zone.high),
+    hueShares: {
+      warm: R4(hueShare.warm / Math.max(1, hueTotal)),
+      green: R4(hueShare.green / Math.max(1, hueTotal)),
+      cool: R4(hueShare.cool / Math.max(1, hueTotal)),
+      magenta: R4(hueShare.magenta / Math.max(1, hueTotal)),
+    },
     contrast: R2(std(Ls, Lm)),
     dynamicRange: R2(Lp95 - Lp5),
     clippedHiPct: R2((100 * clippedHi) / Math.max(1, n)),

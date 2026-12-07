@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { changeSettings, providersFile } from './keys.mjs';
@@ -130,6 +130,39 @@ test('a privacy-local request never falls back to a cloud candidate', async () =
     return /rate-limited|server-error|privacy|no usable/i.test(e.message);
   });
   assert.deepEqual(calls.map((c) => c.path), ['/v1/image'], 'only the local candidate was tried');
+});
+
+test('a project budget of zero keeps a media request on free models', async () => {
+  const answer = (_req, res) => { res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ files: [{ path: 'assets/budget.png', b64: PNG }], receipt: { src: 'assets/budget.png' } })); };
+  const paidUrl = await listen(answer);
+  const freeUrl = await listen(answer);
+  calls.length = 0;
+  await changeSettings((s) => {
+    s.providers = {
+      paid: flat('paid', paidUrl, 'img-paid', { cost: { kind: 'metered' }, privacy: 'cloud' }),
+      free: flat('free', freeUrl, 'img-free', { cost: { kind: 'free' }, privacy: 'cloud' }),
+    };
+    s.keys.paid = 'paid-key-12345678';
+    s.keys.free = 'free-key-12345678';
+    s.routes.image = [{ provider: 'paid', model: 'img-paid' }, { provider: 'free', model: 'img-free' }];
+    s.fallback.image = 'always';
+  });
+  await freshProviders();
+  const settingsDir = join(root, '.film');
+  mkdirSync(settingsDir, { recursive: true });
+  const settingsFile = join(settingsDir, 'settings.json');
+  try {
+    writeFileSync(settingsFile, JSON.stringify({ budget: { maxUsd: 0 } }));
+    await runGet(root, 'image', { out: 'free', prompt: 'x' });
+    assert.deepEqual(calls.filter((c) => c.body).map((c) => JSON.parse(c.body).provider), ['free'], 'the paid candidate is skipped, not tried');
+
+    calls.length = 0;
+    writeFileSync(settingsFile, JSON.stringify({ budget: { maxUsd: 5 } }));
+    await runGet(root, 'image', { out: 'paid', prompt: 'x' });
+    assert.deepEqual(calls.filter((c) => c.body).map((c) => JSON.parse(c.body).provider), ['paid'], 'a positive budget allows the paid candidate');
+  } finally {
+    rmSync(settingsFile, { force: true });
+  }
 });
 
 test('a wrong command stays a usage error (exit 2), even when a route exists', async () => {

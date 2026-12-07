@@ -124,7 +124,7 @@ export const compositionCapability = {
   version: 1,
   inputs: ['frame'],
   outputs: ['composition'],
-  cost: /** @type {const} */ ('S'),
+  cost: /** @type {const} */ ('M'),
   confidenceCap: /** @type {const} */ ('hypothesis'),
   failureModes: ['no-frame-provider', 'missing-shots', 'no-face-provider', 'no-faces', 'no-frames'],
   deps: ['shots'],
@@ -190,6 +190,9 @@ export const compositionCapability = {
       /** @type {string[]} */
       const warnings = [];
       if (faces === null) {
+        // SPEC-017 §4: the scale is a semantic dimension. Without a face
+        // provider it is unsupported, not an empty value that reads as measured.
+        l.shotScale = 'unsupported';
         warnings.push('no-face-provider');
       } else if (faces.length === 0) {
         warnings.push('no-faces');

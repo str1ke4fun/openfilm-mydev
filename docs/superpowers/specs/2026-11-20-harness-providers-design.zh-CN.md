@@ -2,7 +2,7 @@
 id: SPEC-002
 type: spec
 status: 待审
-implementation: 部分实现（P0 已实现；P1 未做）
+implementation: 部分实现（P0 与 P1 的 desktop 同步已实现；多 harness provider 表单未做）
 date: 2026-11-20
 related: [R-502, R-506, R-507, R-508]
 ---
@@ -10,6 +10,8 @@ related: [R-502, R-506, R-507, R-508]
 # Harness Provider 配置（多 harness；DSH 为首个实现）
 
 > **实现进展（2026-12-04 回填）**：P0 已实现。DSH 的读取 / overlay 写入 / 默认模型 / 密钥注入 / 探测、内置 provider 一键应用和分阶段连接状态由 `apps/desktop/src/model-platform.mjs` 与 [SPEC-020](2026-12-03-harness-autolink-design.zh-CN.md)、[SPEC-021](2026-12-04-harness-model-visibility-design.zh-CN.md) 落地（`~/.dsh` 文件不被改写，key 只注入子进程）。未做：P1 的“同步到 DSH 桌面 profile”与多 harness provider 表单；旧面板 `HarnessProviders.tsx` 已被模型管理页取代，属遗留组件。
+>
+> **实现进展（2026-12-05 回填）**：P1 的“同步到 DSH 桌面 profile”已实现。模型管理页的 DSH 标签新增「同步到 DSH Desktop」按钮：二次确认后调用 `harness.sync({ from: 'acp', to: 'desktop' })`，把 OpenFilm overlay 写入 `~/.dsh/profiles/desktop/cordis.patch.yml`，先备份原文件、只写 `apiKeyEnv` 变量名、密钥不落盘；按钮回报目标路径与备份路径。`desktop-bridge` 补 `sync`/`backup` 类型；遗留组件 `HarnessProviders.tsx`、`HarnessProvidersHost.tsx`、`ProviderRow.tsx` 已删除。多 harness provider 表单仍未做（当前只有 DSH 有可写 provider adapter）。
 >
 > 状态：设计草案 v0.2（待审）  
 > 关联：R-502、R-506、R-507、R-508、ADR-007、ADR-011、ADR-012  

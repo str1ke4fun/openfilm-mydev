@@ -126,6 +126,30 @@ test('the revision depends on the evidence, not on when the card was read', () =
   assert.equal(more.facts.cadence.state, 'known');
 });
 
+test('a repeated-frame cadence weakens motion on the card', () => {
+  const motion = { ...record({ confidence: 'exact', m: { dx: 3.5 } }), cap: 'motion', evidenceId: 'clip.mp4:motion:ph' };
+  const cadence = {
+    ...record({ confidence: 'estimated', m: { duplicateRatio: 0.5, fpsHint: 12 } }),
+    cap: 'cadence',
+    evidenceId: 'clip.mp4:cadence:ph',
+  };
+  const card = projectTagCard({ source, records: [record(), motion, cadence], providers: { frame: {} }, now: at });
+
+  assert.equal(card.facts.motion.confidence, 'hypothesis');
+  assert.equal(card.facts.motion.state, 'partial');
+  assert.equal(card.facts.cadence.confidence, 'estimated');
+  assert.ok(card.warnings.includes('low-effective-fps'));
+});
+
+test('a refusal names the evidence behind it', () => {
+  const card = projectTagCard({ source, records: [record({ confidence: 'estimated' })], providers: { frame: {} }, now: at });
+  const cut = card.affordances.find((entry) => entry.id === 'cut-by-shot');
+  assert.equal(cut.status, 'blocked');
+  assert.match(cut.reason, /^evidence clip\.mp4:shots:ph: /);
+  assert.equal(card.affordances.find((entry) => entry.id === 'reframe').status, 'blocked');
+  assert.equal(card.affordances.find((entry) => entry.id === 'clean-reuse').status, 'blocked');
+});
+
 test('field order is stable across projections', () => {
   const card = projectTagCard({ source, records: [record()], providers: { frame: {} }, now: at });
   assert.deepEqual(Object.keys(card.facts), [
@@ -144,4 +168,67 @@ test('field order is stable across projections', () => {
     card.affordances.map((entry) => entry.id),
     ['display', 'search', 'cut-by-shot', 'speed-change', 'reframe', 'clean-reuse', 'delete-source', 'style-report', 'music-structure-edit'],
   );
+});
+
+/** One motion record with its own payload, so two runs can disagree. */
+const motion = (id, m, confidence = 'estimated') => ({
+  evidenceId: `clip.mp4:motion:${id}`,
+  cap: 'motion',
+  target: { type: 'clip' },
+  paramsHash: id,
+  method: { id: 'motion', version: 1 },
+  confidence,
+  m,
+});
+
+test('same-level evidence that disagrees is a conflict, not a winner', () => {
+  const card = projectTagCard({
+    source,
+    records: [
+      motion('a', { shots: [{ id: 0, kind: 'static', pan: 0 }], pan: 0 }),
+      motion('b', { shots: [{ id: 0, kind: 'push-in', scale: 1.1 }], pan: 0 }),
+    ],
+    providers: { frame: {} },
+    now: at,
+  });
+  parseTagCard(card);
+  assert.equal(card.facts.motion.state, 'conflict');
+  assert.equal(card.facts.motion.reason, 'evidence-conflict');
+  assert.deepEqual(card.facts.motion.evidence, ['clip.mp4:motion:a', 'clip.mp4:motion:b']);
+  assert.deepEqual(card.facts.motion.alternatives.map((entry) => entry.evidence), ['clip.mp4:motion:a', 'clip.mp4:motion:b']);
+  assert.equal('value' in card.facts.motion, false, 'the card does not pick a side');
+  assert.ok(card.warnings.includes('evidence-conflict'));
+  assert.ok(card.unknowns.some((entry) => entry.field === 'motion' && entry.state === 'conflict'));
+  assert.equal(card.affordances.find((entry) => entry.id === 'style-report').status, 'blocked');
+  assert.equal(card.affordances.find((entry) => entry.id === 'display').status, 'allowed');
+});
+
+test('the same answer twice is one answer, and different tools are not a conflict', () => {
+  const same = projectTagCard({
+    source,
+    records: [motion('a', { pan: 0 }), motion('b', { pan: 0 })],
+    providers: { frame: {} },
+    now: at,
+  });
+  assert.equal(same.facts.motion.state, 'known');
+  assert.equal('alternatives' in same.facts.motion, false);
+  assert.deepEqual(same.facts.motion.evidence, ['clip.mp4:motion:a', 'clip.mp4:motion:b']);
+
+  const ocr = { ...record({ confidence: 'estimated', m: { tracks: [{ t: 0, text: 'HELLO' }] } }), evidenceId: 'clip.mp4:ocr:ph', cap: 'ocr', method: { id: 'ocr', version: 1 } };
+  const packaging = { ...record({ confidence: 'estimated', m: { captionStyle: 'bold' } }), evidenceId: 'clip.mp4:packaging:ph', cap: 'packaging', method: { id: 'packaging', version: 1 } };
+  const text = projectTagCard({ source, records: [ocr, packaging], providers: { frame: {} }, now: at });
+  assert.equal(text.facts.text.state, 'known', 'two tools describing one field do not contradict each other');
+  assert.deepEqual(text.facts.text.evidence, ['clip.mp4:ocr:ph', 'clip.mp4:packaging:ph']);
+});
+
+test('a weaker record does not conflict with a stronger one', () => {
+  const card = projectTagCard({
+    source,
+    records: [motion('a', { pan: 0 }, 'exact'), motion('b', { pan: 3 }, 'hypothesis')],
+    providers: { frame: {} },
+    now: at,
+  });
+  assert.equal(card.facts.motion.state, 'known');
+  assert.equal(card.facts.motion.confidence, 'exact');
+  assert.deepEqual(card.facts.motion.value, { pan: 0 });
 });

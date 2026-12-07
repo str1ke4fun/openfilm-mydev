@@ -2,7 +2,7 @@
 id: SPEC-003
 type: spec
 status: 待审
-implementation: 已实现（P0；P1/P2 未做）
+implementation: 已实现（P0；P1 的预算与 route.when、P2 的用户 catalog 已实现；diarization 与签名未做）
 date: 2026-11-20
 related: [R-509, R-503, R-504, R-505, R-507, R-508]
 ---
@@ -10,6 +10,8 @@ related: [R-509, R-503, R-504, R-505, R-507, R-508]
 # 媒体 Provider / 模型多候选设计
 
 > **实现进展（2026-12-04 回填）**：P0 已实现。扁平 provider（`id + api + baseURL + apiKeyEnv + models[]`）、`openai-media` / `fal-queue` / `media-json` / `local` adapter、catalog、能力匹配、有序候选、可见回退与已接收任务不重提，落在 `packages/openfilm/studio/server/providers/media/`；用户侧入口见 [SPEC-009](2026-11-22-free-media-models-design.zh-CN.md)。未做：P1 的预算上限（`project.budget.maxUsd` / `route.when.maxCost`）与 P2 的用户自建 catalog、企业 catalog 签名/热更新；模型元数据（io/limits/cost/privacy）在设置 UI 中仍不可编辑。
+>
+> **实现进展（2026-12-05 回填）**：P1 预算与 P2 用户 catalog 的最小平切片已实现。`project.budget.maxUsd` 进入 `.film/settings.json` 的解析与 PATCH（0 表示只用免费模型，正数允许付费模型，不按精确金额扣减）；`route.when` 的 `inputs`/`minSeconds`/`maxSeconds`/`privacy`/`maxCost`/`quality` 由 `whenMatches` 在 `evaluateCandidate` 里过滤候选；`~/.openfilm/media.catalog.json` 由 `loadUserCatalog` 读取、`mergeCatalogs` 合并（用户 provider 按 id 覆盖、路由与 fallback 用户优先、未知字段保留），`/api/providers` 的 `catalog` 显示来源与版本，版本高于本构建时回落随包 catalog 并带 `problem`；定义服务表单往返保留模型的 io/limits/cost/privacy 等元数据（修复编辑服务名会清空模型元数据的丢数据路径）。未做：diarization（没有 adapter 解析说话人，先不暴露 `--diarize`，避免能力承诺落空）、企业 catalog 签名（路线：对文件原始字节做 detached ed25519 签名，默认不启用校验证书，先保留版本闸门）、命名路线/preset、精确金额与花费记账、catalog 热更新、元数据编辑控件（本轮只保证往返不丢）。
 >
 > 状态：设计草案 v0.3（按 LLM 侧同构重写）  
 > 关联：R-509、R-503、R-504、R-505、R-507、R-508、ADR-015、ADR-016、ADR-017、ADR-018  

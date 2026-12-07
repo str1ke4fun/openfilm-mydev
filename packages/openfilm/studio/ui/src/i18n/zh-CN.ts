@@ -3446,6 +3446,44 @@ export const zhCN: Words = {
     delete: '删除',
     cancel: '取消',
   },
+  /* the first time an edit could lose something the person did not expect (lib/risk-checks) */
+  risk: {
+    title: {
+      import: '导入这些文件之前',
+      detach: '把声音从视频上分离',
+      export: '导出影片之前',
+    },
+    originalsReadOnly: '原始文件只会被读取，不会被改写。',
+    referenceExcluded: '标记为参考的素材默认不会进入成片。',
+    audioLost: '视频本身将不再带声音，声音会移到独立的音轨上。',
+    timelineRecoverable: '原始文件不会改变，时间线上的操作可以撤销。',
+    overwriteAvoided: '如果已有同名的导出文件，会自动加编号，不会覆盖原文件。',
+    aiDisclosure: '如果片中声明由 AI 生成，发布时请保留这条声明。',
+    confirm: '我知道了',
+    cancel: '取消',
+  },
+  /* a model as Settings → Services describes it (lib/model-cards) */
+  model: {
+    badge: {
+      text: '文字',
+      image: '图片',
+      audio: '音频',
+      video: '视频',
+      tools: '工具',
+      context: '长上下文',
+    },
+    cost: {
+      free: '免费',
+      metered: '按量计费',
+      unknown: '由服务商计费',
+    },
+    privacy: {
+      local: '本机运行',
+      cloud: '素材会发送到服务商',
+      either: '本机或云端',
+      unknown: '隐私未知',
+    },
+  },
   /* what an agent's `openfilm get` asks before it spends (see SpendAsks) */
   asks: {
     videoTitle: '智能体想生成一段视频片段',

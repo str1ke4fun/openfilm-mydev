@@ -10,7 +10,9 @@ providers.
 - Color: `stats`, `palette`, `anchor`, `fitTree`, `evaluate`, `annotate`,
   `bakeLut`, `coverage`, `stability`, `shots`.
 - Audio: `probeAudio`, `loudness`, `silence`, `stereo`, `hpss`, `onset`, `tempo`,
-  `music_activity`, `vad`, `overlap`, `energy_curve`.
+  `music_activity`, `vad`, `overlap`, `energy_curve`, `chords`, `melody`.
+- Audio map: `buildAudioMap` projects audio evidence into `audio-map/0`;
+  `queryAudioMap`, `segmentAt` and `joinAudioVisual` read it without merging cards.
 
 ESM `.mjs`, JSDoc types, no build step. The only runtime dependency is `zod`.
 `ffmpeg`/`ffprobe` are optional system dependencies of the reference provider.

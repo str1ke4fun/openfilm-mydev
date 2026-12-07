@@ -10,8 +10,9 @@
  *   input [clip…|all] [kind]  the footage's input transform: what it is (said from the file where it can be), or set
  *   balance <clip…|all>       its greys made grey and its middle at a usual exposure: an ASC CDL named `balance` in
  *                             the clip's own layer
- *   match <clip…> --to <clip|picture>   each channel brought to the reference's, for shots of one scene: an ASC CDL
- *                             named `match` in the clip's own layer
+ *   match <clip…> --to <clip|picture> [--at <s>]   each channel brought to the reference's, for shots of one scene: an
+ *                             ASC CDL named `match` in the clip's own layer; a reference video is read across it, or
+ *                             at the second `--at` names
  *   filter [clip…|all] [id|none] [strength]   the library's filters (none given: their list), or one put on clips at
  *                             a strength, 0–100: its file for the screen at the end of each clip's chain (src/color/adjust)
  *
@@ -19,8 +20,8 @@
  * whole chain by the same evaluator a render bakes it with (src/color). Exit 0 done, 1 failed, 2 a wrong command.
  */
 import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { declarations, FILM_FILE, kindOf, srcHref } from '../../src/film-doc.mjs';
@@ -31,11 +32,14 @@ import { compile } from '../../src/color/ops.mjs';
 import { intoWorking, leftOut, pageStages, stagesFunction } from '../../src/color/page-grade.mjs';
 import { open } from '../../src/shared.mjs';
 import { cdlXml, newCtf, setOp } from '../../src/color/edit.mjs';
-import { chainOf, LOOKS, OUTPUT, ownLayer, partsOf, SDR_INPUT, withChain, withInput, withLayer, withScreen } from '../../src/color/chain.mjs';
+import { chainOf, lookOf, LOOKS, OUTPUT, ownLayer, partsOf, SDR_INPUT, withChain, withInput, withLayer, withLook, withScreen } from '../../src/color/chain.mjs';
+import { lookCtf, lookPath, readLook } from '../../src/color/look.mjs';
 import { filterCtf, filterOfUrl, filterUrl } from '../../src/color/adjust.mjs';
 import { libraryIndex } from '../../studio/server/library.mjs';
 import { editProjectFilm, readProjectFilm } from '../../studio/server/film.mjs';
 import { measure } from './measure.mjs';
+import { chartOf, fitLook, lookSummary } from './look.mjs';
+import { pairMetrics, unpairedMetrics } from './quality.mjs';
 
 /** OpenFilm's own color management transforms (src/color/transforms), copied into a project when a clip first uses one. */
 const TRANSFORMS = fileURLToPath(new URL('../../src/color/transforms/', import.meta.url));
@@ -83,10 +87,12 @@ const run = (/** @type {string} */ cmd, /** @type {string[]} */ args) => new Pro
   p.on('close', (code) => (code === 0 ? done(Buffer.concat(out)) : fail(new Error(`${cmd}: ${err.trim().split('\n').pop() || `exit ${code}`}`))));
 });
 
-/** A file's stream facts ffprobe tells: transfer, range, size. @param {string} file */
+/** A file's stream facts ffprobe tells: transfer, range, size, length. @param {string} file */
 async function facts(file) {
-  const s = JSON.parse(String(await run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,color_transfer,color_range', '-of', 'json', file]))).streams?.[0] ?? {};
-  return { w: Number(s.width) || 0, h: Number(s.height) || 0, transfer: String(s.color_transfer ?? ''), full: s.color_range === 'pc' };
+  const s = JSON.parse(String(await run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,color_transfer,color_range,duration:format=duration', '-of', 'json', file])));
+  const stream = s.streams?.[0] ?? {};
+  const length = Number(s.format?.duration ?? stream.duration);
+  return { w: Number(stream.width) || 0, h: Number(stream.height) || 0, transfer: String(stream.color_transfer ?? ''), full: stream.color_range === 'pc', length: Number.isFinite(length) && length > 0 ? length : 0 };
 }
 
 /** What a file's tags say its input is (`hlg`, `pq`), else null: log footage does not say. @param {string} file */
@@ -505,10 +511,16 @@ async function match(root, words) {
   const to = words.indexOf('--to');
   if (to < 0 || !words[to + 1]) throw new UsageError('match to what? `match <clip…> --to <clip|picture>`');
   const target = words[to + 1];
+  const at = words.indexOf('--at');
+  let seconds = null;
+  if (at >= 0) {
+    seconds = Number(words[at + 1]);
+    if (!Number.isFinite(seconds) || seconds < 0) throw new UsageError('--at takes a second of the reference: `--at 1.5`');
+  }
   const { value, rev } = await filmOf(root);
   const all = gradedClips(value);
-  const clips = chosen(all, words.filter((_, i) => i !== to && i !== to + 1));
-  const ref = await referenceOf(root, all, target);
+  const clips = chosen(all, words.filter((_, i) => i !== to && i !== to + 1 && i !== at && i !== at + 1));
+  const ref = await referenceOf(root, all, target, { seconds });
   const styles = new Map();
   const lines = [];
   for (const clip of clips) {
@@ -525,11 +537,18 @@ async function match(root, words) {
   return lines;
 }
 
+/** How many frames of a reference video are read across it when no second is named: enough for what it is made of. */
+const REFERENCE_FRAMES = 6;
+/** Where those frames are: the middles of six equal parts, the head and tail left out. */
+const REFERENCE_AT = Array.from({ length: REFERENCE_FRAMES }, (_, i) => (i + 0.5) / REFERENCE_FRAMES);
+
 /**
- * What a match is to: a clip of the film (by id) as it plays, or a picture of the project as it is: its spread in the
- * working space, and its picture measured. @param {string} root @param {FilmClip[]} all @param {string} target
+ * What a match is to: a clip of the film (by id) as it plays, or a file of the project as it is: its spread in the
+ * working space, and its picture measured. A file with a length (a video) is read at six frames across it, or at
+ * `seconds` when one is named; a still has only its 0 s. `seconds` are the file's own.
+ * @param {string} root @param {FilmClip[]} all @param {string} target @param {{ seconds?: number | null }} [how]
  */
-export async function referenceOf(root, all, target) {
+export async function referenceOf(root, all, target, { seconds = null } = {}) {
   const clip = all.find((c) => c.id === target.replace(/^film\.html#/, '')) ?? null;
   if (clip) {
     const { m, pics } = await finished(root, clip);
@@ -539,8 +558,11 @@ export async function referenceOf(root, all, target) {
   }
   const file = join(root, target);
   if (!existsSync(file)) throw new UsageError(`${target} is neither a clip of the film nor a picture of the project`);
-  const { rgb } = await frameOf(file, 0);
-  return { clip: null, spread: spreadOf(through(rgb, sdrToWorking())), shown: measure(rgb) };
+  const { length } = await facts(file);
+  const at = length ? (seconds === null ? REFERENCE_AT.map((f) => f * length) : [Math.min(Math.max(0, seconds), length)]) : [0];
+  const pics = await Promise.all(at.map((t) => frameOf(file, t)));
+  const rgb = joined(pics);
+  return { clip: null, spread: spreadOf(through(rgb, sdrToWorking())), shown: measure(rgb), seconds: at };
 }
 
 /**
@@ -607,7 +629,440 @@ async function filter(root, words) {
   return lines;
 }
 
+/**
+ * `look make|list|show|rm|apply|check`: the project's look templates, SPEC-015. A template is fitted from a reference
+ * (a clip's grade, or an external file read as ordinary video or the input `--input` names), saved as
+ * `looks/templates/<slug>/look-template.json` with its compiled `looks/look-<slug>-<pct>.ctf`, and applied by putting
+ * that file in a clip's chain. Names are flags; the words left are clips (or the reference).
+ */
+
+const TEMPLATE = (/** @type {string} */ root, /** @type {string} */ slug) => join(root, LOOKS, 'templates', slug, 'look-template.json');
+const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** Flags read out of `words`: `--name value` or `--name=value`, booleans as true; anything else is positional. */
+function options(/** @type {string[]} */ words, /** @type {string[]} */ allowed) {
+  /** @type {Record<string, string | boolean>} */ const values = {};
+  /** @type {string[]} */ const rest = [];
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (!w.startsWith('--')) { rest.push(w); continue; }
+    const eq = w.indexOf('='), key = eq > 0 ? w.slice(2, eq) : w.slice(2);
+    if (!allowed.includes(key)) throw new UsageError(`unknown option --${key} (it takes ${allowed.map((k) => `--${k}`).join(', ')})`);
+    values[key] = eq > 0 ? w.slice(eq + 1) : words[i + 1] !== undefined && !words[i + 1].startsWith('--') ? words[++i] : true;
+  }
+  return { values, rest };
+}
+
+/** A slug for a reference: its clip id or file name, lowercased. @param {string} ref */
+function slugOf(ref) {
+  const base = (ref.replace(/^film\.html#/, '').split(/[\\/]/).pop() ?? 'look').replace(/\.[^.]+$/, '');
+  const slug = base.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  return SLUG.test(slug) ? slug : null;
+}
+
+/** A template read, or a wrong command naming it. @param {string} root @param {string} slug */
+export function templateOf(root, slug) {
+  const file = TEMPLATE(root, slug);
+  if (!existsSync(file)) throw new UsageError(`there is no look template ${slug} in this project (\`${RUN} color look list\`)`);
+  return readLook(readFileSync(file, 'utf8'));
+}
+
+/** Every template of the project, each read or with why it is not. @param {string} root */
+export function templatesOf(root) {
+  const dir = join(root, LOOKS, 'templates');
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort().map((slug) => {
+    try { return { slug, look: readLook(readFileSync(TEMPLATE(root, slug), 'utf8')) }; }
+    catch (e) { return { slug, error: e instanceof Error ? e.message : String(e) }; }
+  });
+}
+
+/** A transform's text, from the project's looks/ or OpenFilm's own. @param {string} root @param {string} url */
+function transformText(root, url) {
+  const local = join(root, ...url.split('/'));
+  return existsSync(local) ? readFileSync(local, 'utf8') : readFileSync(join(TRANSFORMS, url.split('/').pop() ?? 'in-rec709.ctf'), 'utf8');
+}
+
+/** The grade that takes a clip's pixels as its file has them to the working space alone (no layers). @param {string} root @param {FilmClip} clip */
+function sourceGradeOf(root, clip) {
+  if (drawn(clip)) return (/** @type {number} */ r, /** @type {number} */ g, /** @type {number} */ b, /** @type {number[]} */ out) => intoWorking(r, g, b, out);
+  const url = partsOf(chainOf(clip.style)).input ?? SDR_INPUT;
+  return compile(parseColorTransform(transformText(root, url), url));
+}
+
+/** A clip or a file of the project, as a reference is named. @param {string} root @param {FilmClip[]} all @param {string} word */
+function referenceOfWord(root, all, word) {
+  const clip = all.find((c) => c.id === word.replace(/^film\.html#/, '')) ?? null;
+  if (clip) return { clip, file: null };
+  const file = join(root, word);
+  if (!existsSync(file)) throw new UsageError(`${word} is neither a clip of the film nor a file of the project`);
+  return { clip: null, file };
+}
+
+/** A file's frames as a reference is read: six across it, or a still's 0 s. @param {string} file */
+async function framesOfFile(file) {
+  const { length } = await facts(file);
+  const at = length ? REFERENCE_AT.map((f) => f * length) : [0];
+  return Promise.all(at.map((t) => frameOf(file, t)));
+}
+
+/** The transform an external reference is read through: `--input`, else ordinary video. @param {string} kind */
+function inputOfWord(kind) {
+  if (!(kind in INPUTS)) throw new UsageError(`--input takes one of: ${Object.keys(INPUTS).join(', ')}`);
+  return INPUTS[kind];
+}
+
+/**
+ * A template fitted from `ref` (a clip id, a file of the project): the manifest and the files that save it, worked
+ * out and not written. `name` is the slug (else the reference's own name); `kind` says whether the template is for
+ * the video path (`layer`) or the screen's (`screen`); `input` is what an external file's colors are; `frames` how
+ * many of the file to read.
+ * @param {string} root
+ * @param {{ ref: string, name?: string, input?: string, kind?: string, frames?: number }} asked
+ * @returns {Promise<{ look: Record<string, any>, files: { path: string, text: string }[] }>}
+ */
+export async function planLook(root, asked) {
+  const refWord = asked.ref;
+  if (typeof refWord !== 'string' || !refWord) throw new UsageError('make a look from what? `look make <clip|picture|video> [--name <slug>]`');
+  if (asked.name !== undefined && !SLUG.test(asked.name)) throw new UsageError(`--name is not a slug: ${asked.name}`);
+  const kind = asked.kind ?? 'layer';
+  if (kind !== 'layer' && kind !== 'screen') throw new UsageError(`--kind takes layer or screen: ${kind}`);
+  const near = asked.name ?? slugOf(refWord);
+  if (!near) throw new UsageError(`cannot name a template after ${refWord}: use --name <slug>`);
+  const { value } = await filmOf(root);
+  const all = gradedClips(value);
+  const ref = referenceOfWord(root, all, refWord);
+  let manifest;
+  if (ref.clip) {
+    const clip = ref.clip;
+    const pics = await picturesOf(root, clip);
+    const source = sourceGradeOf(root, clip);
+    const p = partsOf(chainOf(clip.style));
+    const target = p.layers.length || drawn(clip) ? gradeOf(root, clip, undefined, true) : source;
+    const sources = pics.map((pic) => ({ ...pic, rgb: through(pic.rgb, source) }));
+    const targets = pics.map((pic) => ({ ...pic, rgb: through(pic.rgb, target) }));
+    const srcFile = fileOf(root, FILM_FILE, srcHref(String(clip.src)));
+    const sha1 = existsSync(srcFile) ? createHash('sha1').update(readFileSync(srcFile)).digest('hex') : undefined;
+    manifest = fitLook(sources, targets, {
+      slug: near, kind, created: new Date().toISOString(),
+      source: { type: 'clip', ref: `film.html#${clip.id}`, ...(sha1 ? { sha1 } : {}), input: (p.input ?? SDR_INPUT).split('/').pop()?.replace(/\.ctf$/, '') ?? 'rec709', seconds: momentsOf(clip), width: MEASURE_WIDTH },
+    });
+    if (!p.layers.length && !drawn(clip)) manifest.analysis.warnings.push('the reference has no grade of its own: the template changes nothing');
+  } else {
+    const file = /** @type {string} */ (ref.file);
+    const inputName = asked.input ?? 'rec709';
+    const read = inputOfWord(inputName);
+    const inRun = compile(parseColorTransform(readFileSync(join(TRANSFORMS, read.file), 'utf8'), read.file));
+    const frames = asked.frames ?? REFERENCE_FRAMES;
+    if (!Number.isInteger(frames) || frames < 1 || frames > 48) throw new UsageError('--frames takes 1–48');
+    const { length } = await facts(file);
+    const at = length ? Array.from({ length: frames }, (_, i) => ((i + 0.5) / frames) * length) : [0];
+    const pics = await Promise.all(at.map((t) => frameOf(file, t)));
+    const targets = pics.map((pic) => ({ ...pic, rgb: through(pic.rgb, inRun) }));
+    manifest = fitLook([chartOf()], targets, {
+      slug: near, kind, paired: false, created: new Date().toISOString(),
+      source: { type: length ? 'video' : 'picture', ref: refWord, input: inputName, seconds: at, width: MEASURE_WIDTH },
+    });
+    if (asked.input === undefined) manifest.analysis.warnings.push('read as ordinary video (rec709): if it is log or HDR, make it again with --input');
+  }
+  const look = readLook(manifest);
+  const url = lookPath(look, { strength: 1 });
+  return {
+    look,
+    files: [
+      { path: `${LOOKS}/templates/${look.slug}/look-template.json`, text: `${JSON.stringify(look, null, 2)}\n` },
+      { path: url, text: lookCtf(look, { strength: 1 }) },
+    ],
+  };
+}
+
+/** What a template says of itself, the lines `make` prints: its summary, tree, where it is, what it cannot do. */
+export function lookLines(look) {
+  const lines = [lookSummary(look), `tree  ${look.tree.map((n) => n.type).join(' → ')}`, `→ ${LOOKS}/templates/${look.slug}/look-template.json`];
+  lines.push(`→ ${lookPath(look, { strength: 1 })}`);
+  if (look.analysis?.screen && !look.analysis.screen.exact) lines.push(`! a page cannot draw ${look.analysis.screen.skipped.join(', ')}: apply it to video, or check the page with it`);
+  for (const w of look.analysis?.warnings ?? []) lines.push(`! ${w}`);
+  return lines;
+}
+
+/** `look make <clip|picture|video>`: fit a template from the reference and save it with its compiled file. */
+async function makeTemplate(root, words) {
+  const { values, rest } = options(words, ['name', 'input', 'kind', 'frames']);
+  const [refWord] = rest;
+  if (!refWord) throw new UsageError('make a look from what? `look make <clip|picture|video> [--name <slug>]`');
+  const { look, files } = await planLook(root, {
+    ref: refWord,
+    name: typeof values.name === 'string' ? values.name : undefined,
+    input: typeof values.input === 'string' ? values.input : undefined,
+    kind: typeof values.kind === 'string' ? values.kind : undefined,
+    frames: values.frames === undefined ? undefined : Number(values.frames),
+  });
+  for (const f of files) writeWhole(join(root, ...f.path.split('/')), f.text);
+  return lookLines(look);
+}
+
+/** `look list`: the project's templates. */
+function listTemplates(root) {
+  const rows = templatesOf(root);
+  if (!rows.length) return ['no look templates in this project', '', `make one: \`${RUN} color look make <clip|picture|video> --name <slug>\``];
+  return rows.map((row) => (row.error ? `${row.slug}  ! unreadable: ${row.error}` : lookSummary(/** @type {Record<string, any>} */ (row.look))));
+}
+
+/** `look show <slug>`: the manifest as it is. */
+function showTemplate(root, words) {
+  const [slug] = words;
+  if (!slug) throw new UsageError('show which template? `look show <slug>`');
+  return [JSON.stringify(templateOf(root, slug), null, 2)];
+}
+
+/**
+ * A template forgotten: its manifest; compiled files still named by a clip stay (the film must keep playing).
+ * @param {string} root @param {string} slug
+ * @returns {Promise<{ slug: string, kept: string[], users: string[] }>}
+ */
+export async function removeLook(root, slug) {
+  templateOf(root, slug);
+  const { value } = await filmOf(root);
+  const users = gradedClips(value).filter((c) => chainOf(c.style).some((u) => lookOf(u)?.slug === slug));
+  const dir = join(root, LOOKS, 'templates', slug);
+  const looksDir = join(root, LOOKS);
+  const compiled = existsSync(looksDir) ? readdirSync(looksDir).filter((f) => new RegExp(`^(filter-)?look-${slug}-\\d{1,3}\\.ctf$`).test(f)) : [];
+  const used = new Set(users.flatMap((c) => chainOf(c.style).map((u) => u.split('/').pop())));
+  rmSync(dir, { recursive: true, force: true });
+  const kept = compiled.filter((f) => used.has(f));
+  for (const f of compiled) if (!used.has(f)) rmSync(join(looksDir, f), { force: true });
+  return { slug, kept, users: users.map((c) => c.id) };
+}
+
+/** `look rm <slug>`: the template, and the compiled files nothing in the film uses. */
+async function removeTemplate(root, words) {
+  const [slug] = words;
+  if (!slug) throw new UsageError('remove which template? `look rm <slug>`');
+  const done = await removeLook(root, slug);
+  const lines = [`template ${done.slug} removed`];
+  if (done.kept.length) lines.push(`kept ${done.kept.map((f) => `${LOOKS}/${f}`).join(', ')}: still in film.html#${done.users.join(', ')}`);
+  return lines;
+}
+
+/**
+ * The template `slug` put in the clips' chains at `strength` (0–1, or 0–100): the compiled file and each clip's
+ * style, worked out and not written. A page or a still takes only a `screen` template.
+ * @param {string} root
+ * @param {{ slug: string, clips: readonly string[] | 'all', strength?: string | number }} asked
+ */
+export async function planApplyLook(root, asked) {
+  if (typeof asked.slug !== 'string' || !asked.slug) throw new UsageError('apply which template? `look apply <clip…|all> --look <slug>`');
+  if (asked.clips !== 'all' && !asked.clips.length) throw new UsageError(`on which clips? \`look apply <clip…|all> --look ${asked.slug}\``);
+  const look = templateOf(root, asked.slug);
+  let strength = asked.strength === undefined ? look.strength?.default ?? 1 : Number(asked.strength);
+  if (!Number.isFinite(strength) || strength < 0) throw new UsageError('--strength takes 0–100 (or 0–1)');
+  if (strength > 1) strength /= 100;
+  strength = Math.min(1, strength);
+  const { value } = await filmOf(root);
+  const clips = chosen(gradedClips(value), asked.clips === 'all' ? ['all'] : [...asked.clips]);
+  const drawless = clips.filter((c) => drawn(c) && look.kind !== 'screen');
+  if (drawless.length) {
+    throw new UsageError(`${drawless.map((c) => `film.html#${c.id}`).join(', ')} is drawn by a page or a still: a layer look needs the video path; make the template with --kind screen`);
+  }
+  const path = lookPath(look, { strength });
+  const styles = clips.map((clip) => {
+    const chain = withLook(chainOf(clip.style), path);
+    return { id: clip.id, style: withChain(clip.style, chain), chain };
+  });
+  return { look, path, text: lookCtf(look, { strength }), strength, styles };
+}
+
+/** `look apply <clip…|all> --look <slug> [--strength]`: the template in each clip's chain, a file at the strength. */
+async function applyTemplate(root, words) {
+  const { values, rest } = options(words, ['look', 'strength']);
+  if (typeof values.look !== 'string') throw new UsageError('apply which template? `look apply <clip…|all> --look <slug>`');
+  if (!rest.length) throw new UsageError(`on which clips? \`look apply <clip…|all> --look ${values.look}\``);
+  const plan = await planApplyLook(root, { slug: values.look, clips: rest, strength: values.strength });
+  writeWhole(join(root, ...plan.path.split('/')), plan.text);
+  const styles = new Map();
+  const lines = [];
+  for (const st of plan.styles) {
+    for (const u of st.chain) ensureTransform(root, u.split('/').pop() ?? '');
+    styles.set(st.id, st.style);
+    lines.push(`film.html#${st.id} → ${st.chain.join(' → ')}`);
+  }
+  await setStyles(root, (await filmOf(root)).rev, styles);
+  lines.push(`→ ${plan.path}`);
+  return lines;
+}
+
+/** An 8-bit sRGB image from display RGB, as the quality metrics read them. @param {{ w: number, h: number, rgb: Float32Array }} pic */
+const imageOf = (pic) => ({
+  width: pic.w, height: pic.h,
+  data: Uint8ClampedArray.from(pic.rgb, (v) => Math.round(Math.min(1, Math.max(0, v)) * 255)),
+});
+
+/** The share of a picture's pixels at or above `at` in luma. @param {{ rgb: Float32Array }} pic @param {number} at */
+const clippedShare = (pic, at) => {
+  let n = 0;
+  const rgb = pic.rgb;
+  for (let i = 0; i < rgb.length; i += 3) if (0.2126 * rgb[i] + 0.7152 * rgb[i + 1] + 0.0722 * rgb[i + 2] >= at) n++;
+  return n / (rgb.length / 3);
+};
+
+/** Paired frames' metrics as one summary. @param {ReturnType<typeof pairMetrics>[]} frames */
+function pairSummary(frames) {
+  const mean = (/** @type {(m: ReturnType<typeof pairMetrics>) => number} */ f) => frames.reduce((a, m) => a + f(m), 0) / frames.length;
+  return {
+    frames: frames.length,
+    deltaE00: {
+      p50: mean((m) => m.deltaE00.p50), p90: mean((m) => m.deltaE00.p90), p95: mean((m) => m.deltaE00.p95), p99: mean((m) => m.deltaE00.p99),
+      over2: mean((m) => m.deltaE00.over2), over5: mean((m) => m.deltaE00.over5), mean: mean((m) => m.deltaE00.mean),
+    },
+    ssim: mean((m) => m.ssim),
+  };
+}
+
+/**
+ * The template's fidelity against its reference on the clips, worked out: the report, written under the template
+ * as `check-<time>.json` (the only thing a check writes; no chain changes).
+ * @param {string} root
+ * @param {{ slug: string, clips: readonly string[] | 'all', to?: string, baseline?: string }} asked
+ * @returns {Promise<{ report: Record<string, any>, file: string }>}
+ */
+export async function planCheck(root, asked) {
+  if (typeof asked.slug !== 'string' || !asked.slug) throw new UsageError('check which template? `look check <clip…> --look <slug>`');
+  if (asked.clips !== 'all' && !asked.clips.length) throw new UsageError(`on which clips? \`look check <clip…> --look ${asked.slug}\``);
+  const look = templateOf(root, asked.slug);
+  const to = asked.to ?? (look.source?.type === 'clip' ? look.source.ref : look.source?.ref);
+  if (typeof to !== 'string') throw new UsageError('check against what? `look check <clip…> --look <slug> --to <clip|picture|video>`');
+  const { value } = await filmOf(root);
+  const all = gradedClips(value);
+  const clips = chosen(all, asked.clips === 'all' ? ['all'] : [...asked.clips]);
+  const ref = referenceOfWord(root, all, to);
+  let refPics;
+  let refPaired;
+  if (ref.clip) {
+    const raw = await picturesOf(root, ref.clip);
+    const run = chainOf(ref.clip.style).length || drawn(ref.clip) ? gradeOf(root, ref.clip) : null;
+    refPics = raw.map((p) => (run ? { ...p, rgb: through(p.rgb, run) } : p));
+    refPaired = true;
+  } else {
+    refPics = await framesOfFile(/** @type {string} */ (ref.file));
+    refPaired = false;
+  }
+  const baseline = asked.baseline;
+  if (baseline && baseline !== 'none' && baseline !== 'match' && !baseline.startsWith('filter:')) {
+    throw new UsageError('--baseline takes none, match, or filter:<id>');
+  }
+  const refWorking = () => {
+    if (ref.clip) {
+      const p = partsOf(chainOf(ref.clip.style));
+      return p.layers.length || drawn(ref.clip) ? gradeOf(root, ref.clip, undefined, true) : sdrToWorking();
+    }
+    return sdrToWorking();
+  };
+  const refForMatch = () => ({ spread: spreadOf(through(joined(refPics), refWorking())), shown: measure(joined(refPics)) });
+  const url = lookPath(look, { strength: look.strength?.default ?? 1 });
+  writeWhole(join(root, ...url.split('/')), lookCtf(look, { strength: look.strength?.default ?? 1 }));
+  const report = { look: look.slug, reference: to, paired: refPaired, created: new Date().toISOString(), clips: [] };
+  for (const clip of clips) {
+    const chain = withLook(chainOf(clip.style), url);
+    for (const u of chain) ensureTransform(root, u.split('/').pop() ?? '');
+    const at = { ...clip, style: withChain(clip.style, chain) ?? '' };
+    const raw = await picturesOf(root, clip);
+    const cand = raw.map((p) => ({ ...p, rgb: through(p.rgb, gradeOf(root, at)) }));
+    /** @type {Record<string, any>} */
+    const entry = { clip: clip.id, frames: Math.min(refPics.length, cand.length), metrics: metricsOf(refPics, cand, refPaired) };
+    if (baseline) entry.baseline = { grade: baseline, metrics: metricsOf(refPics, await baselinePictures(root, clip, raw, baseline, refForMatch), refPaired) };
+    report.clips.push(entry);
+  }
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const file = `${LOOKS}/templates/${look.slug}/check-${stamp}.json`;
+  writeWhole(join(root, ...file.split('/')), `${JSON.stringify(report, null, 2)}\n`);
+  return { report, file };
+}
+
+/** `look check`: the template's fidelity against its reference, paired when both are the same scene. */
+async function checkTemplate(root, words) {
+  const { values, rest } = options(words, ['look', 'to', 'baseline', 'json']);
+  if (typeof values.look !== 'string') throw new UsageError('check which template? `look check <clip…> --look <slug>`');
+  const { report, file } = await planCheck(root, {
+    slug: values.look,
+    clips: rest,
+    to: typeof values.to === 'string' ? values.to : undefined,
+    baseline: typeof values.baseline === 'string' ? values.baseline : undefined,
+  });
+  if (values.json) return [JSON.stringify(report)];
+  const lines = report.clips.map((/** @type {Record<string, any>} */ entry) => {
+    const m = entry.metrics;
+    const text = report.paired
+      ? `ΔE00 p50 ${m.deltaE00.p50.toFixed(1)} · p95 ${m.deltaE00.p95.toFixed(1)} · SSIM ${m.ssim.toFixed(3)}`
+      : `Lab Δ L ${m.lab ? (Math.abs(m.lab.reference.L.p50 - m.lab.candidate.L.p50)).toFixed(1) : '—'} · histogram ${m.histogram.distance.toFixed(2)} · Wasserstein L ${m.wasserstein.L.toFixed(1)}`;
+    return `film.html#${entry.clip}  ${report.paired ? 'paired' : 'unpaired'}  ${text} · clipped ${(m.clipped.reference * 100).toFixed(1)} % → ${(m.clipped.candidate * 100).toFixed(1)} %`;
+  });
+  lines.push(`→ ${file}`);
+  return lines;
+}
+
+/** The baseline grade's pictures: what the clip would be without the template, or by the match or a filter. */
+async function baselinePictures(root, clip, raw, baseline, refForMatch) {
+  if (baseline === 'none') return raw;
+  const p = partsOf(chainOf(clip.style));
+  const inUrl = p.input ?? SDR_INPUT, outUrl = p.output ?? OUTPUT;
+  const ops = [...parseColorTransform(transformText(root, inUrl), inUrl)];
+  if (baseline === 'match') {
+    const plan = await planMatch(root, clip, refForMatch());
+    ops.push(...parseColorTransform(plan.text, 'match'));
+  } else {
+    const id = baseline.slice('filter:'.length);
+    const item = libraryFilters().find((f) => f.id === id || f.id === `filters/${id}`);
+    if (!item) throw new UsageError(`no filter ${id} in the library`);
+    ops.push(...parseColorTransform(filterCtf(item.id, item.name.en ?? item.id, item.grade, 1), 'filter'));
+  }
+  ops.push(...parseColorTransform(transformText(root, outUrl), outUrl));
+  const run = compile(ops);
+  return raw.map((pic) => ({ ...pic, rgb: through(pic.rgb, run) }));
+}
+
+/** Paired or unpaired metrics of `cand` against `refPics`, frame by frame. @param {{ w: number, h: number, rgb: Float32Array }[]} refPics @param {{ w: number, h: number, rgb: Float32Array }[]} cand @param {boolean} paired */
+function metricsOf(refPics, cand, paired) {
+  const n = Math.min(refPics.length, cand.length);
+  /** @type {ReturnType<typeof pairMetrics>[]} */ const pairs = [];
+  /** @type {ReturnType<typeof unpairedMetrics>[]} */ const unpaired = [];
+  let clippedRef = 0, clippedCand = 0;
+  for (let i = 0; i < n; i++) {
+    clippedRef += clippedShare(refPics[i], 0.98) / n;
+    clippedCand += clippedShare(cand[i], 0.98) / n;
+    if (paired) pairs.push(pairMetrics(imageOf(refPics[i]), imageOf(cand[i])));
+    else unpaired.push(unpairedMetrics(imageOf(refPics[i]), imageOf(cand[i])));
+  }
+  if (paired) return { ...pairSummary(pairs), clipped: { reference: clippedRef, candidate: clippedCand } };
+  const l = (/** @type {(m: ReturnType<typeof unpairedMetrics>) => number} */ f) => unpaired.reduce((a, m) => a + f(m), 0) / Math.max(1, unpaired.length);
+  return {
+    paired: false,
+    lab: unpaired[0]?.lab ?? null,
+    histogram: { distance: l((m) => m.histogram.distance) },
+    wasserstein: { L: l((m) => m.wasserstein.L), a: l((m) => m.wasserstein.a), b: l((m) => m.wasserstein.b) },
+    clipped: { reference: clippedRef, candidate: clippedCand },
+  };
+}
+
+/** The `look` subcommands, by the word that names them. */
+const LOOK_COMMANDS = { make: makeTemplate, list: listTemplates, show: showTemplate, rm: removeTemplate, apply: applyTemplate, check: checkTemplate };
+
+/** The look section of the help text, so the template commands and the measure share one `HELP`. */
+const LOOK_HELP = `  look make <clip|picture|video> [--name <slug>] [--input <kind>] [--kind layer|screen] [--frames <n>]
+                                 a template fitted from the reference: looks/templates/<slug>/look-template.json and
+                                 its compiled file; a clip gives the grade of its own layer(s), a file is read as
+                                 ordinary video unless --input names what it is
+  look list                      the project's templates
+  look show <slug>               a template's manifest
+  look rm <slug>                 a template; compiled files a clip still uses are kept, and said
+  look apply <clip…|all> --look <slug> [--strength <0-100>]
+                                 the template in each clip's chain (same slug replaced); pages need --kind screen
+  look check <clip…> --look <slug> [--to <ref>] [--json] [--baseline none|match|filter:<id>]
+                                 fidelity against the reference: ΔE00/SSIM paired, Lab/histogram unpaired; a report
+                                 is written under the template`;
+
 export const HELP = `openfilm color <command>
+
+${LOOK_HELP}
 
   look [clip…] [t]               each clip's finished picture measured: exposure, white, saturation, skin; its jump
                                  from the clip before; a picture (as the file is | as graded, waveform | vectorscope)
@@ -632,6 +1087,21 @@ export { ensureTransform, facts, filmOf, frameOf, gradedClips, TRANSFORMS, video
  * around the folder). Resolves with the exit status. @param {'look' | keyof typeof CHANGES} command
  */
 export async function main(command, words = process.argv.slice(2)) {
+  if (command === 'look' && Object.hasOwn(LOOK_COMMANDS, words[0] ?? '')) {
+    const sub = /** @type {(root: string, words: string[]) => string[] | Promise<string[]>} */ (LOOK_COMMANDS[/** @type {'make'} */ (words[0])]);
+    const rest = words.slice(1);
+    const name = `${process.env.OPENFILM_RUN || 'openfilm'} color look ${words[0]}`;
+    if (rest.includes('--help') || rest.includes('-h')) { console.log(HELP); return 0; }
+    const root = process.env.OPENFILM_PROJECT || lookProject(rest);
+    if (!root) { console.error(`${name}: ${process.cwd()} is not in a project`); return 2; }
+    try {
+      for (const line of await sub(root, rest)) console.log(line);
+      return 0;
+    } catch (e) {
+      console.error(`${name}: ${e instanceof Error ? e.message : String(e)}`);
+      return e instanceof UsageError ? 2 : 1;
+    }
+  }
   if (command === 'look') {
     const named = words.filter((w) => !w.startsWith('-') && !/^\d+(\.\d+)?(-\d+(\.\d+)?)?$/.test(w));
     return runLook((asked) => look(asked, named), { plugin: 'color', usage: HELP, args: named.length > 1 ? words.filter((w) => !named.slice(1).includes(w)) : words });

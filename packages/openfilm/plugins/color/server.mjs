@@ -13,13 +13,19 @@
  *                                         a full-range file when it has one): { path, text }
  *   POST projects/:project/clips/:clip/balance          { path, text, chain, before, after }: its balance worked out
  *   POST projects/:project/clips/:clip/match  { to }    the same, matched to another clip or a picture
+ *   GET  projects/:project/looks                         the project's look templates, each as it says of itself
+ *   POST projects/:project/looks  { ref, name?, … }      a template fitted: { slug, look, files } (for the workbench to
+ *                                         write; this code works it out only)
+ *   POST projects/:project/looks/apply  { look, clips, strength }  the compiled file and each clip's styled chain
+ *   POST projects/:project/looks/check  { look, clips, to?, baseline? }  the fidelity report (written under the template)
+ *   DELETE projects/:project/looks/:slug                 a template, its compiled files still named by a clip kept
  */
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FILM_FILE, srcHref } from '../../src/film-doc.mjs';
 import { fileOf } from '../../src/shared.mjs';
-import { facts, filmOf, gradedClips, INPUTS, planBalance, planMatch, referenceOf, TRANSFORMS } from './grade.mjs';
+import { facts, filmOf, gradedClips, INPUTS, planApplyLook, planBalance, planCheck, planLook, planMatch, referenceOf, removeLook, templateOf, templatesOf, TRANSFORMS } from './grade.mjs';
 
 /** The longest side of a picture the workbench asks for. */
 const MAX_BOX = 1920;
@@ -101,9 +107,76 @@ export default (studio) => {
       const { clip, all } = await clipAt(root, params.clip);
       try { return said(await planMatch(root, clip, await referenceOf(root, all, body.to))); } catch (e) { throw new HttpError(422, e instanceof Error ? e.message : String(e)); }
     },
+
+    'GET /projects/:project/looks': async ({ params }) => {
+      const root = await rootOf(params.project);
+      return { looks: templatesOf(root).map((row) => (row.error ? { slug: row.slug, error: row.error } : saidLook(/** @type {Record<string, any>} */ (row.look)))) };
+    },
+
+    'POST /projects/:project/looks': async ({ req, params }) => {
+      const root = await rootOf(params.project);
+      const body = /** @type {Record<string, any>} */ (await readJson(req));
+      if (typeof body?.ref !== 'string' || !body.ref) throw new HttpError(400, 'say what to fit from: { "ref": "<clip id or file>" }');
+      try {
+        const { look, files } = await planLook(root, {
+          ref: body.ref,
+          name: typeof body.name === 'string' ? body.name : undefined,
+          input: typeof body.input === 'string' ? body.input : undefined,
+          kind: typeof body.kind === 'string' ? body.kind : undefined,
+          frames: body.frames === undefined ? undefined : Number(body.frames),
+        });
+        return { slug: look.slug, look, files };
+      } catch (e) { throw new HttpError(422, e instanceof Error ? e.message : String(e)); }
+    },
+
+    'POST /projects/:project/looks/apply': async ({ req, params }) => {
+      const root = await rootOf(params.project);
+      const body = /** @type {{ look?: string, clips?: string[] | 'all', strength?: number }} */ (await readJson(req));
+      if (typeof body?.look !== 'string' || !body.look) throw new HttpError(400, 'say which template: { "look": "<slug>", "clips": ["<id>"] }');
+      const clips = body.clips === 'all' ? 'all' : Array.isArray(body.clips) ? body.clips : null;
+      if (!clips || (clips !== 'all' && !clips.length)) throw new HttpError(400, 'say which clips: { "clips": ["<id>"] | "all" }');
+      try {
+        const plan = await planApplyLook(root, { slug: body.look, clips, strength: body.strength });
+        return { look: plan.look.slug, path: plan.path, text: plan.text, strength: plan.strength, styles: plan.styles };
+      } catch (e) { throw new HttpError(422, e instanceof Error ? e.message : String(e)); }
+    },
+
+    'POST /projects/:project/looks/check': async ({ req, params }) => {
+      const root = await rootOf(params.project);
+      const body = /** @type {{ look?: string, clips?: string[] | 'all', to?: string, baseline?: string }} */ (await readJson(req));
+      if (typeof body?.look !== 'string' || !body.look) throw new HttpError(400, 'say which template: { "look": "<slug>", "clips": ["<id>"] }');
+      const clips = body.clips === 'all' ? 'all' : Array.isArray(body.clips) ? body.clips : null;
+      if (!clips || (clips !== 'all' && !clips.length)) throw new HttpError(400, 'say which clips: { "clips": ["<id>"] | "all" }');
+      try {
+        const { report, file } = await planCheck(root, { slug: body.look, clips, to: typeof body.to === 'string' ? body.to : undefined, baseline: typeof body.baseline === 'string' ? body.baseline : undefined });
+        return { report, file };
+      } catch (e) { throw new HttpError(422, e instanceof Error ? e.message : String(e)); }
+    },
+
+    'DELETE /projects/:project/looks/:slug': async ({ params }) => {
+      const root = await rootOf(params.project);
+      try { return await removeLook(root, params.slug); } catch (e) { throw new HttpError(404, e instanceof Error ? e.message : String(e)); }
+    },
   };
   return routes;
 };
+
+/** A template as a list shows it: what it is, where from, how well it fits, and what it cannot do. @param {Record<string, any>} look */
+function saidLook(look) {
+  return {
+    slug: look.slug,
+    look,
+    name: look.name ?? null,
+    kind: look.kind,
+    tree: look.tree.map((/** @type {Record<string, any>} */ n) => n.type),
+    source: look.source,
+    created: look.created,
+    confidence: look.analysis?.confidence ?? null,
+    fit: look.analysis?.fit ?? null,
+    warnings: look.analysis?.warnings ?? [],
+    screen: look.analysis?.screen ?? null,
+  };
+}
 
 /**
  * A picture of a video file at `seconds`, its longer side `box` long, as ffmpeg reads it for a graded copy: 16-bit RGB,

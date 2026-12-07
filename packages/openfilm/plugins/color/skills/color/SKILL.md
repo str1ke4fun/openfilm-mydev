@@ -65,6 +65,31 @@ the film means before you balance it.
 - `openfilm color filter`: the library's filters, ready-made looks. `openfilm color filter <clip…|all> <id> [strength]`
   puts one on at a strength (0–100), `none` takes it off.
 
+## Templates
+
+A template is a whole look learned from one picture and applied to others: the person's graded clip, or a still they
+bring ("make my film look like this"). It is not `match`: `match` only brings a clip's exposure and white to another
+clip of the same scene, per clip; a template carries contrast, color and hue to any material and lives in the film.
+
+- `openfilm color look make <clip|picture> [--name <slug>] [--input <kind>] [--kind layer|screen]`: fit a template
+  and save `looks/templates/<slug>/look-template.json` plus its compiled look file. From a clip, the reference is that
+  clip's grade as it plays, and the fit is paired (its own ungraded picture is known): the line says its confidence and
+  the ΔE00 p95. From a picture, `--input` says what its colors are (ask if you cannot tell); there is no ungraded
+  counterpart, so the fit compares distributions and reports `Lab Δ` — it is partial, say so. A look fitted from a
+  picture with no yellow or no highlights does not know them.
+- `openfilm color look list`, `openfilm color look show <slug>`: what templates the film has, and one in full (tree,
+  numbers, warnings).
+- `openfilm color look apply <clip…|all> --look <slug> [strength]`: put the template in each clip's chain after its
+  input, before its own layers (`looks/look-<slug>-<strength>.ctf`); the same template again at another strength
+  replaces it. A page or a still is refused for a layer look: make that template `--kind screen` (matrix, CDL, LUT1D,
+  RGB curves only) or leave it off the picture.
+- `openfilm color look check <clip…|all> --look <slug> [--to <clip|picture>] [--baseline none|match|filter:<id>]`:
+  measure the film against the template's reference, once without the template as a baseline if asked, and write
+  `looks/templates/<slug>/check-<time>.json`. `--json` prints the same report.
+- `openfilm color look rm <slug>`: forget a template; its look files still named by a clip stay.
+
+Fitted numbers are a starting point: read `look` after applying, and say what is off (a template can clip or crush).
+
 The person's sliders in Studio are a clip's own layer's `adjust` (a `GradingPrimary`) and `adjust-tone` (a
 `GradingTone`): read them, and change them only when asked to.
 

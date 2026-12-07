@@ -105,3 +105,29 @@ export function withScreen(chain, screen, mine) {
 /** The layer a clip's own changes go in: `looks/shot-<clip id>.ctf` (a file name from its id, as any system allows; never
     taken for an input or an output). @param {string} id */
 export const ownLayer = (id) => `${LOOKS}/shot-${id.replace(/[\\/:*?"<>|#%\s]+/g, '-')}.ctf`;
+
+/**
+ * A look template's compiled file, read from its name: `looks/look-<slug>-<pct>.ctf` (a layer) or
+ * `looks/filter-look-<slug>-<pct>.ctf` (the screen's variant), its strength a percentage. Null for any other file.
+ * @param {string} url @returns {{ slug: string, strength: number, screen: boolean } | null}
+ */
+export function lookOf(url) {
+  const name = url.split(/[?#]/)[0].split('/').pop() ?? '';
+  const m = /^(filter-)?look-(.+)-(\d{1,3})\.ctf$/i.exec(name);
+  if (!m) return null;
+  const pct = Number(m[3]);
+  if (!(pct >= 0 && pct <= 100)) return null;
+  return { slug: m[2], strength: pct / 100, screen: Boolean(m[1]) };
+}
+
+/**
+ * A chain with the compiled look `url` in it, at the place its part calls for; a look of the same template already
+ * there, at any strength and in either variant, is replaced (applying a template again is changing it, not stacking
+ * it).
+ * @param {readonly string[]} chain @param {string} url
+ */
+export function withLook(chain, url) {
+  const look = lookOf(url);
+  const rest = look ? chain.filter((u) => lookOf(u)?.slug !== look.slug) : [...chain];
+  return look?.screen ? withScreen(rest, url, () => false) : withLayer(rest, url);
+}

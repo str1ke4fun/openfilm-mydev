@@ -56,14 +56,20 @@ const USE_VERBS = /** @type {Verb[]} */ (['tts', 'music', 'sfx', 'asr', 'cutout'
 
 export const listProviders = () => OWN;
 
-/** The catalog that ships with Studio, read once (a missing or broken one leaves the built-in providers working). */
+/** The catalog Studio uses: the packaged presets, then the person's own catalog over them, read once.
+ *  A missing or broken one leaves the built-in providers working; the reason is reported by `state()`. */
 /** @type {any} */
 let shippedCatalog;
-/** @returns {Promise<import('./media/catalog.mjs').Catalog>} */
+/** @type {string} */
+let catalogProblem = '';
+/** @returns {Promise<import('./media/catalog.mjs').Catalog & { userVersion?: number }>} */
 const mediaCatalog = async () => {
   if (!shippedCatalog) {
-    const { loadCatalog } = await import('./media/catalog.mjs');
-    shippedCatalog = await loadCatalog().catch(() => /** @type {any} */ ({ version: 2, providers: [], routes: {}, fallback: {} }));
+    const { loadCatalog, loadUserCatalog, mergeCatalogs } = await import('./media/catalog.mjs');
+    const packaged = await loadCatalog().catch(() => /** @type {any} */ ({ version: 2, providers: [], routes: {}, fallback: {} }));
+    let user = null;
+    try { user = await loadUserCatalog(); } catch (e) { catalogProblem = e instanceof Error ? e.message : String(e); }
+    shippedCatalog = mergeCatalogs(packaged, user);
   }
   return shippedCatalog;
 };
@@ -169,15 +175,19 @@ function fill(s) {
   }
 }
 
-/** The project's route overrides, when the project keeps any (`<project>/.film/settings.json`); never a key.
- * @param {string | null | undefined} root @returns {Promise<Record<string, any[]>>} */
-async function projectRoutesFor(root) {
-  if (!root) return {};
+/** The project's media settings, when the project keeps any (`<project>/.film/settings.json`); never a key.
+ * @param {string | null | undefined} root @returns {Promise<{ routes: Record<string, any[]>, budget: { maxUsd: number } | null }>} */
+async function projectMediaFor(root) {
+  const none = { routes: /** @type {Record<string, any[]>} */ ({}), budget: null };
+  if (!root) return none;
   try {
     const [{ readFile }, { join }] = await Promise.all([import('node:fs/promises'), import('node:path')]);
     const raw = JSON.parse(await readFile(join(root, '.film', 'settings.json'), 'utf8'));
-    return raw && typeof raw.mediaRoutes === 'object' && raw.mediaRoutes ? raw.mediaRoutes : {};
-  } catch { return {}; }
+    const routes = raw && typeof raw.mediaRoutes === 'object' && raw.mediaRoutes ? raw.mediaRoutes : {};
+    const maxUsd = raw?.budget?.maxUsd;
+    const budget = typeof maxUsd === 'number' && Number.isFinite(maxUsd) && maxUsd >= 0 ? { maxUsd } : null;
+    return { routes, budget };
+  } catch { return none; }
 }
 
 /**
@@ -247,12 +257,14 @@ export async function routePlanFor(verb, args, { settings, root = null, via, mod
     import('./media/route.mjs'), import('./media/capabilities.mjs'),
   ]);
   const registry = await routeRegistry(settings);
-  const projectRoutes = await projectRoutesFor(root);
+  const { routes: projectRoutes, budget } = await projectMediaFor(root);
   const planArgs = {
     ...args,
     ...(maxCost ? { 'max-cost': maxCost } : {}),
     ...(privacy ? { privacy } : {}),
   };
+  /* a project budget of 0 asks for free models only; a larger one allows paid models (no exact price is enforced) */
+  if (!maxCost && budget?.maxUsd === 0) planArgs['max-cost'] = 'free';
   /* a candidate that names no model is the provider's first for this capability (a v1 use/model migration) */
   const capability = requirementOf(verb, planArgs).capability;
   /** @param {any[] | undefined} list */
@@ -342,6 +354,7 @@ async function state() {
   await freshProviders();
   const settings = await readSettings();
   const account = await desktopAccount();
+  const catalog = await mediaCatalog();
   /* the signed-in account's name and picture (account-profile.mjs) */
   const own = OWN.find((p) => p.id === 'openfilm');
   const signed = own ? providerKey(own, settings) : null;
@@ -373,6 +386,14 @@ async function state() {
     /* the added services left out, and why */
     ...(addedProblems.size ? { addedProblems: [...addedProblems].map(([folder, problem]) => ({ folder, problem })) } : {}),
     signingIn: signInState(),
+    /* where the presets came from, and the format version: the person's own catalog over the packaged one, when there
+       is one; a broken user catalog keeps the packaged one and is explained here */
+    catalog: {
+      version: catalog.version,
+      source: catalog.userVersion ? 'user' : 'packaged',
+      ...(catalog.userVersion ? { userVersion: catalog.userVersion } : {}),
+      ...(catalogProblem ? { problem: catalogProblem } : {}),
+    },
     ...shownChoices(settings),
     custom: settings.custom.map(shownService),
     /* the library searched by meaning at OpenFilm's service, or by its words alone */

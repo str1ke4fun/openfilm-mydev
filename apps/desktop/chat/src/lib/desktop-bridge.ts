@@ -39,6 +39,29 @@ export interface RosterAgent {
   byok?: { models: Array<{ id: string; name: string; format: 'responses' | 'chat' | 'anthropic'; baseUrl: string; model: string; levels: string[]; effort: string; last4: string }> };
 }
 
+/** One harness's readiness row (apps/desktop/src/setup-status.mjs `harnessState`): the staged state, why, and what
+ *  can be done next, its actions as the chat's words (`nextKeys`) and as plain English (`nextActions`). */
+export interface SetupRow {
+  id: string;
+  label: string;
+  state: string;
+  stage: string;
+  cause: string;
+  evidencePath: string | null;
+  nextActions: string[];
+  nextKeys: string[];
+  dismissed: boolean;
+}
+
+/** What `setup.read()` answers: every harness's row, the person's dismissals, and their default agent. */
+export interface SetupPanel {
+  rows: SetupRow[];
+  defaultAgent: string | null;
+  dismissed: string[];
+  ready: boolean;
+  checkedAt?: string;
+}
+
 /** One provider of a harness (apps/desktop/src/harness-profile.mjs `publicProfile`): never the key, only its source. */
 export interface HarnessProvider {
   id: string;
@@ -264,11 +287,15 @@ export interface DesktopBridge {
     addProvider?(opts: { provider: Record<string, unknown>; apiKey: string; defaultModel?: Record<string, unknown> | null; sourceHash?: string | null }): Promise<{ ok: boolean; providerId?: string; probe?: { ok: boolean; latencyMs?: number; models?: string[]; error?: string } | null; code?: string; error?: string }>;
     /** Takes a provider (and its sealed key) out of the overlay again; the last one removes the overlay, with a backup. */
     removeProvider?(opts: { providerId: string; sourceHash?: string | null }): Promise<{ ok: boolean; providerId?: string; overlayPath?: string | null; code?: string; error?: string }>;
+    /** Copies the saved overlay into DSH's own `desktop` profile, with a backup first. Explicit only. */
+    sync?(opts?: { from?: 'acp'; to?: 'desktop' }): Promise<{ ok: boolean; path?: string; backup?: string | null; code?: string; error?: string }>;
+    /** Keeps a manual copy of the current overlay before the person tries something. */
+    backup?(): Promise<{ ok: boolean; path?: string; code?: string; error?: string }>;
   };
   /** Readiness (apps/desktop/src/setup-ipc.mjs): each harness's state, dismissals, the default agent. */
   setup?: {
-    read(): Promise<unknown>;
-    check(): Promise<unknown>;
+    read(): Promise<SetupPanel>;
+    check(): Promise<SetupPanel>;
     dismiss(id: string): Promise<unknown>;
     setDefaultAgent(id: string | null): Promise<unknown>;
     scan(deep?: boolean): Promise<{ ok: boolean; report?: unknown; code?: string; error?: string }>;

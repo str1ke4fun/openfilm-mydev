@@ -2,7 +2,7 @@
 id: SPEC-013
 type: spec
 status: 已定
-implementation: 已实现（M0–M2；M3/M4 未做）
+implementation: 已实现（M0–M4b；ONNX 模型未测）
 date: 2026-11-24
 related: [SPEC-010, SPEC-011, SPEC-012, R-511, R-512, R-513, RES-006, RES-007, RES-008]
 ---
@@ -10,6 +10,14 @@ related: [SPEC-010, SPEC-011, SPEC-012, R-511, R-512, R-513, RES-006, RES-007, R
 # 可移植证据能力包（Node）：契约、能力库与宿主适配
 
 > **实现进展（2026-12-04 回填）**：M0–M2 已实现并合入 `dev`（schema、能力注册表、色彩迁移、音频 T0/T1 DSP、`materialize`、Directory Store、端口契约与可移植性测试）。M3（Silero ONNX VAD、section/chords/melody、`stems`/`events` 占位）与 M4（`breakdown-host`、CLI、`createAnalysisIndexer`、`.film/analysis/` 索引）仍是后续阶段——注意 M4 的宿主适配后来由 SPEC-014 的 `breakdown-host` 与 CLI 以另一条路径落地，但本文的 `createAnalysisIndexer` / `.film/analysis/` 索引未做。
+
+> **实现进展（2026-12-05 落地 M3 与 M4b）**：音频语义档补齐 `chords`（chroma 模板三和弦）、`melody`（YIN 基频轮廓）与 `stems`/`events` 占位（无模型 → `unsupported` + 明确 warning，不返回空结果）；分析索引以 `createAnalysisIndexer` 落地，宿主 `indexAnalysis()` 在分析锁内重建 `.film/analysis/index.json`，`digest` 只覆盖内容，重建同一证据得到同一摘要。
+> - `chords`：`packages/breakdown/src/caps/audio/chords.mjs`，STFT 4096/2048 @8 kHz，65–2000 Hz 折 12 音级，24 个大小三和弦模板余弦相关，5 帧多数平滑；静音帧 `quality:'none'`；输出 `estimated`，全部无音调时带 `no-tonal-content`。
+> - `melody`：`caps/audio/melody.mjs`，1024/256 帧、80–1000 Hz、阈值 0.15 加抛物线插值；轮廓未发声处 `f0:0`，voiced 比例 < 0.2 带 `mostly-unvoiced`，中位音高缺失时为 `null`。
+> - `stems`/`events`：`caps/audio/stems.mjs`、`events.mjs`，`confidence:'unsupported'` + `stems-model-missing` / `events-model-missing`；描述符 `confidenceCap:'hypothesis'`（当前置信枚举没有 `approximate`）。
+> - 索引：`packages/openfilm/src/analysis-index.mjs` 的 `createAnalysisIndexer({ project })` 输出 `analysis-index/0`（每 `<sha>/<cap>` 取最新版本、记录 ID/置信计数/参数哈希/相对文件）；`write` 原子替换、`read` 损坏或缺失返回 `null`；`breakdown-host.mjs` 新增 `indexAnalysis()`。
+> - 测试：`chords.test.mjs`（2 例）、`melody.test.mjs`（2 例）、`audio-placeholders.test.mjs`（1 例）、`analysis-index.test.mjs`（1 例）；breakdown 全量 232 例、openfilm 相关 58 例通过。
+> 未测：Silero/Demucs/AST 的 ONNX 模型与真实推理（包内不分发模型，没有许可/体积评估）；`chords`/`melody` 只有合成信号基准，没有人工标注准确率；`section`（命名段落）仍缺真值。`vad` 维持注入式 provider 契约。
 
 > 关联：[SPEC-010](2026-11-23-reference-breakdown-design.zh-CN.md) 的参考片拆解、[SPEC-011](2026-11-24-audio-evidence-model-design.zh-CN.md) 的音频证据模型、[SPEC-012](2026-11-24-color-evidence-model-design.zh-CN.md) 的色彩证据模型、[RES-006](../research/2026-11-24-audio-as-readable-tree.zh-CN.md) 的音频树、[RES-007](../research/2026-11-24-color-as-readable-tree.zh-CN.md) 的 `openfilm.look` 树、[RES-008](../research/2026-11-24-color-tree-on-real-clips.zh-CN.md) 的真实片段实测；R-511、R-512、R-513。
 > 日期：2026-11-24

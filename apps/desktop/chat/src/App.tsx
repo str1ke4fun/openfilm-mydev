@@ -19,6 +19,7 @@ import { ModelPopover } from '@/components/ModelPopover';
 import { Popover } from '@/components/Popover';
 import { AddSkillDialog, type PickedSkill } from '@/components/AddSkill';
 import { SetupWizard } from '@/components/setup/SetupWizard';
+import { EnvironmentPanel } from '@/components/EnvironmentPanel';
 import { ModelPlatformHost } from '@/components/ModelPlatformHost';
 import { openSetupWizard } from '@/state/setup-wizard';
 import { SKILLS_CHANGED } from 'openfilm/studio-ui/lib/project-sources.ts';
@@ -171,6 +172,8 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
           onMake={onProject ? () => window.dispatchEvent(new Event(MAKE_SKILL)) : undefined} />
       ) : null}
       <SetupWizard />
+      {/* the environment panel: the readiness panel's and the wizard's result's one place to come back to */}
+      <EnvironmentPanel />
       {/* the model-services dialog is shared by the empty state, the readiness panel and the composer's model menu:
           at the root so it opens in a conversation too, not only before the first message */}
       <ModelPlatformHost />

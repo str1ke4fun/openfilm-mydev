@@ -1,6 +1,6 @@
 <p align="center">
-  <img src="docs/logo-light.svg#gh-light-mode-only" alt="OpenFilm" height="48">
-  <img src="docs/logo-dark.svg#gh-dark-mode-only" alt="OpenFilm" height="48">
+  <img src="docs/assets/logo-light.svg#gh-light-mode-only" alt="OpenFilm" height="48">
+  <img src="docs/assets/logo-dark.svg#gh-dark-mode-only" alt="OpenFilm" height="48">
 </p>
 <p align="center">开源的 AI 视频智能体。</p>
 <p align="center">
@@ -35,19 +35,19 @@
 </p>
 
 <p align="center">
-  <a href="https://openfilm.dev"><img alt="访问官网" src="docs/buttons/website.zh-CN.svg" /></a>
-  <a href="https://discord.gg/dgk4MtNWFZ"><img alt="Discord 中文社区" src="docs/buttons/discord.zh-CN.svg" /></a>
-  <img alt="微信 riverisbuilding，加好友进群" src="docs/buttons/wechat.zh-CN.svg" />
-  <a href="https://space.bilibili.com/1229893183"><img alt="B 站" src="docs/buttons/bilibili.zh-CN.svg" /></a>
-  <a href="https://www.douyin.com/user/MS4wLjABAAAALPQoqnSDKNMQsR5GNnnx_nwq-rI1MsAyqcZRNuOzKjs"><img alt="抖音" src="docs/buttons/douyin.zh-CN.svg" /></a>
-  <a href="https://www.xiaohongshu.com/user/profile/695bfa62000000003700029d"><img alt="小红书" src="docs/buttons/xiaohongshu.zh-CN.svg" /></a>
+  <a href="https://openfilm.dev"><img alt="访问官网" src="docs/assets/buttons/website.zh-CN.svg" /></a>
+  <a href="https://discord.gg/dgk4MtNWFZ"><img alt="Discord 中文社区" src="docs/assets/buttons/discord.zh-CN.svg" /></a>
+  <img alt="微信 riverisbuilding，加好友进群" src="docs/assets/buttons/wechat.zh-CN.svg" />
+  <a href="https://space.bilibili.com/1229893183"><img alt="B 站" src="docs/assets/buttons/bilibili.zh-CN.svg" /></a>
+  <a href="https://www.douyin.com/user/MS4wLjABAAAALPQoqnSDKNMQsR5GNnnx_nwq-rI1MsAyqcZRNuOzKjs"><img alt="抖音" src="docs/assets/buttons/douyin.zh-CN.svg" /></a>
+  <a href="https://www.xiaohongshu.com/user/profile/695bfa62000000003700029d"><img alt="小红书" src="docs/assets/buttons/xiaohongshu.zh-CN.svg" /></a>
 </p>
 
 > **本仓库（fork）**：`main` 是集成快照，最新进度都在这里（`dev` 指向同一提交）。
 > 它只从这里源码运行，不从上游的 npm 包或安装包安装：见
 > [tools/launcher/README.zh-CN.md](tools/launcher/README.zh-CN.md) 按分支启动。下面的产品介绍来自上游 OpenFilm。
 
-[![OpenFilm：智能体做片子，你在旁边看着，再亲手修改](docs/openfilm.webp)](https://openfilm.dev)
+[![OpenFilm：智能体做片子，你在旁边看着，再亲手修改](docs/assets/openfilm.webp)](https://openfilm.dev)
 
 ---
 

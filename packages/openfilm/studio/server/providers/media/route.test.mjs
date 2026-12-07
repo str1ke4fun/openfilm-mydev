@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { requirementOf } from './capabilities.mjs';
-import { expandCandidates, evaluateCandidate, defaultFallbackFor, planRoute } from './route.mjs';
+import { expandCandidates, evaluateCandidate, defaultFallbackFor, planRoute, whenMatches } from './route.mjs';
 
 /** A model the router accepts for an image request unless a test says otherwise. */
 const model = (id = 'm1', extra = {}) => ({ id, capability: 'image', cost: { kind: 'metered' }, privacy: 'cloud', ...extra });
@@ -94,6 +94,35 @@ test('expandCandidates keeps an enabled:false entry so the plan can explain it',
   const req = imageReq();
   const result = expandCandidates('image', req, { cli: {}, project: [{ provider: 'p', model: 'a', enabled: false }] });
   assert.deepEqual(result, [{ provider: 'p', model: 'a', enabled: false }]);
+});
+
+test('whenMatches: inputs, seconds, privacy, cost and quality are the candidate\'s own conditions', () => {
+  assert.equal(whenMatches(undefined, imageReq()), true, 'no when admits everything');
+  assert.equal(whenMatches({ inputs: ['text'] }, imageReq()), true);
+  assert.equal(whenMatches({ inputs: ['image'] }, imageReq()), false, 'an image request needs text input');
+  assert.equal(whenMatches({ minSeconds: 8 }, requirementOf('video', { prompt: 'x', duration: 5 })), false);
+  assert.equal(whenMatches({ maxSeconds: 4 }, requirementOf('video', { prompt: 'x', duration: 5 })), false);
+  assert.equal(whenMatches({ maxSeconds: 8 }, requirementOf('video', { prompt: 'x', duration: 5 })), true);
+  assert.equal(whenMatches({ minSeconds: 8 }, requirementOf('video', { prompt: 'x' })), true, 'an unknown length is not a skip');
+  assert.equal(whenMatches({ privacy: 'local' }, requirementOf('image', { prompt: 'x', privacy: 'cloud' })), false);
+  assert.equal(whenMatches({ privacy: 'either' }, requirementOf('image', { prompt: 'x', privacy: 'local' })), true);
+  assert.equal(whenMatches({ maxCost: 'free' }, requirementOf('image', { prompt: 'x', 'max-cost': 'metered' })), false);
+  assert.equal(whenMatches({ maxCost: 'metered' }, requirementOf('image', { prompt: 'x', 'max-cost': 'free' })), true, 'a paid-capable candidate can still serve a free run');
+  assert.equal(whenMatches({ quality: 'premium' }, requirementOf('image', { prompt: 'x', quality: 'draft' })), false);
+  assert.equal(whenMatches({ future: 'anything' }, imageReq()), true, 'unknown conditions are ignored');
+});
+
+test('evaluateCandidate skips a candidate whose when does not match, and the plan says why', () => {
+  const registry = fakeRegistry({ providers: [{ id: 'p', api: 'x', models: [model('m1')] }], keys: { p: 'k' } });
+  const entry = { provider: 'p', model: 'm1', when: { inputs: ['image'] } };
+  const result = evaluateCandidate(entry, imageReq(), registry, 0, 0);
+  assert.equal(result.status, 'skipped');
+  assert.ok(result.reasons.some((reason) => reason.code === 'capability-mismatch' && /when/.test(reason.detail)));
+  const plan = planRoute({ verb: 'image', args: { prompt: 'x' }, settings: { routes: { image: [entry] } }, registry });
+  assert.equal(plan.plan.candidates.length, 0);
+  assert.ok(plan.plan.diagnostics.some((reason) => /when/.test(reason.detail)));
+  const kept = planRoute({ verb: 'image', args: { prompt: 'x' }, settings: { routes: { image: [{ ...entry, when: { inputs: ['text'] } }] } }, registry });
+  assert.equal(kept.plan.candidates.length, 1);
 });
 
 test('expandCandidates fills a missing CLI model from the registry', () => {

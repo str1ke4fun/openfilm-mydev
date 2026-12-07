@@ -58,7 +58,7 @@ apps/desktop/        the desktop app (Electron)
   scripts/             start (from source) and release (a build)
 skills/              the skill that points coding agents to the manual
 scripts/             the public audit, the package check
-docs/                pictures for the README
+docs/assets/         pictures for the README
 ```
 
 ## packages/openfilm: the format, the CLI and Studio

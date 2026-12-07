@@ -10,6 +10,12 @@ export const FactSchema = z.strictObject({
   confidence: ConfidenceSchema.optional(),
   evidence: z.array(z.string()).default([]),
   value: z.unknown().optional(),
+  /** Both sides of a same-level disagreement; the card does not pick one. */
+  alternatives: z.array(z.strictObject({
+    evidence: z.string().min(1),
+    confidence: ConfidenceSchema,
+    value: z.unknown().optional(),
+  })).optional(),
   reason: z.string().optional(),
   layer: z.enum(['base', 'enrichment']).optional(),
 });

@@ -5,6 +5,7 @@ import { z } from 'zod';
 export * from './source.mjs';
 export * from './evidence.mjs';
 export * from './card.mjs';
+export * from './color-card.mjs';
 export * from './tag-card.mjs';
 export * from './look.mjs';
 export * from './audio.mjs';
@@ -14,6 +15,7 @@ export * from './range.mjs';
 import { SourceRefSchema } from './source.mjs';
 import { EvidenceSetSchema } from './evidence.mjs';
 import { MaterialCardSchema } from './card.mjs';
+import { ColorCardSchema } from './color-card.mjs';
 import { TagCardSchema } from './tag-card.mjs';
 import { LookTreeSchema } from './look.mjs';
 import { AudioMapSchema } from './audio.mjs';
@@ -31,6 +33,7 @@ export const SCHEMAS = {
   'source-ref/0': SourceRefSchema,
   'evidence/0': EvidenceSetSchema,
   'material-card/0': MaterialCardSchema,
+  'color-card/0': ColorCardSchema,
   'tag-card/1': TagCardSchema,
   'openfilm.look/1': LookTreeSchema,
   'audio-map/0': AudioMapSchema,

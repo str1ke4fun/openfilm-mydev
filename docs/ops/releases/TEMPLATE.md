@@ -1,6 +1,6 @@
 # Release <version>
 
-每次交付复制本文件为 `docs/releases/<version>.md`，填完再发安装包。
+每次交付复制本文件为 `docs/ops/releases/<version>.md`，填完再发安装包。
 
 ## 交付件
 

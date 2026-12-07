@@ -14,6 +14,7 @@ import React from 'react';
 import { Check, ChevronDown, FolderSearch } from 'lucide-react';
 import { useT } from '@/i18n';
 import { SERVICE_VERBS, offered, providerOrder, useProviders, type OwnProvider, type ProviderVerb, type ProvidersHook } from '@/lib/providers';
+import { modelCard, type ModelCard } from '@/lib/model-cards';
 import { Popover } from '@/components/Popover';
 import { ProviderMark } from './ProviderMark';
 import { AddProviderDialog, KIND_ICON, ProviderDialog, ServicesBar } from './ProvidersSection';
@@ -29,6 +30,8 @@ interface Choice {
   provider: string;
   name: string;
   model: string;
+  /** what the catalog says of it (lib/model-cards), when it says anything */
+  card?: ModelCard | null;
 }
 
 export function ModelsSection() {
@@ -121,7 +124,7 @@ function ModelRow({ verb, hook, onConnect }: { verb: ProviderVerb; hook: Provide
   const model = models.find((m) => m.id === state.model[verb]) ?? models[0];
   const value = chosen ? `${chosen}:${model?.id ?? ''}` : '';
   const choicesOf = (p: OwnProvider): Choice[] => (p.models[verb] ?? [])
-    .map((m) => ({ value: `${p.id}:${m.id}`, provider: p.id, name: m.name, model: m.id }));
+    .map((m) => ({ value: `${p.id}:${m.id}`, provider: p.id, name: m.name, model: m.id, card: modelCard(m) }));
   const current = order.connected.flatMap(choicesOf).find((c) => c.value === value) ?? null;
   const Icon = KIND_ICON[verb];
 
@@ -187,10 +190,24 @@ function ModelPicker({ label, connected, waiting, choicesOf, current, busy, empt
   const rowClass = 'flex w-full items-center gap-2.5 rounded-[7px] px-2.5 text-left outline-none hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)]';
   const option = (choice: Choice | null, text: string) => {
     const selected = (choice?.value ?? '') === (current?.value ?? '');
+    const card = choice?.card ?? null;
+    /* a card the catalog filled with nothing to show adds no line */
+    const facts = card && (card.badges.length > 0 || card.cost !== null || card.privacy !== null);
     return (
       <button key={choice?.value ?? ''} type="button" role="option" aria-selected={selected} onClick={() => pick(choice)}
-        className={`${rowClass} h-9 pl-[38px] text-[14px] ${choice ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'}`}>
-        <span className="min-w-0 flex-1 truncate">{text}</span>
+        className={`${rowClass} ${facts ? 'min-h-9 py-1.5' : 'h-9'} pl-[38px] text-left text-[14px] ${choice ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'}`}>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate">{text}</span>
+          {facts ? (
+            <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-[var(--text-faint)]">
+              {card.badges.map((badge) => (
+                <span key={badge} className="rounded-[4px] border border-[var(--border)] px-1 leading-[15px]">{t(`model.badge.${badge}`)}</span>
+              ))}
+              {card.cost ? <span>{t(`model.cost.${card.cost}`)}</span> : null}
+              {card.privacy ? <span>{t(`model.privacy.${card.privacy}`)}</span> : null}
+            </span>
+          ) : null}
+        </span>
         {selected ? <Check size={16} className="shrink-0" /> : null}
       </button>
     );

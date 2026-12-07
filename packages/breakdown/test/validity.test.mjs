@@ -110,3 +110,10 @@ test('an unknown action is a programming error, not a silent allow', () => {
   assert.throws(() => gate('publish', { confidence: 'exact' }), /unknown consumer action/);
   assert.ok(Object.isFrozen(CONSUMER_ACTIONS));
 });
+
+test('a refusal names the evidence it read', () => {
+  const verdict = gate('cut-by-shot', { confidence: 'estimated', evidenceId: 'clip.mp4:shots:ph' });
+  assert.equal(verdict.status, 'blocked');
+  assert.match(verdict.reason, /^evidence clip\.mp4:shots:ph: state 'estimated'/);
+  assert.equal(gate('display', { confidence: 'exact', evidenceId: 'clip:shots' }).reason, '', 'an allow needs no explanation');
+});

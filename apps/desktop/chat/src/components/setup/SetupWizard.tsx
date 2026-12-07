@@ -16,6 +16,7 @@ import { useT } from '@/i18n';
 import { desktopBridge } from '@/lib/desktop-bridge';
 import { syncChatFromSetup } from '@/lib/setup-agent-sync';
 import { closeSetupWizard, useSetupWizardOpen, useSetupWizardPreselect } from '@/state/setup-wizard';
+import { openEnvironmentPanel } from '@/state/environment-panel';
 import {
   canSetUp, defaultApi, destinationNeedsKey, draftErrors, dshChoices, firstDestination, firstDshPick, isReady,
   providerIdFor, type ApplyResult, type DshPick, type HarnessEntry, type ScanReport,
@@ -492,7 +493,8 @@ export function SetupWizard() {
           ) : null}
 
           {step === 'result' && result && chosen ? (
-            <ProviderResult result={result} harness={chosen} onDone={() => { void done(); }} onRetry={() => setStep(result.destination === 'dsh-existing' ? 'source' : 'credentials')} onRescan={rescan} />
+            <ProviderResult result={result} harness={chosen} onDone={() => { void done(); }} onRetry={() => setStep(result.destination === 'dsh-existing' ? 'source' : 'credentials')} onRescan={rescan}
+              onModify={() => { closeSetupWizard(); openEnvironmentPanel(); }} />
           ) : null}
         </div>
       </div>

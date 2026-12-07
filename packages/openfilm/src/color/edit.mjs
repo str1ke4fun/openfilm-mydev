@@ -5,8 +5,8 @@
  * operations OpenFilm's tools name for what they do (`balance`, `match`, `primary`, `curves`…); a file written by
  * another program or by hand keeps every operation and every comment of its own.
  *
- * The operations OpenFilm writes are those a grade is made of, in OpenColorIO's Common Transform Format: ASC_CDL,
- * GradingPrimary, GradingTone, GradingRGBCurve and GradingHueCurve. Each is written with only the values that differ
+ * The operations OpenFilm writes are those a grade is made of, in OpenColorIO's Common Transform Format: Matrix,
+ * ASC_CDL, GradingPrimary, GradingTone, GradingRGBCurve, GradingHueCurve and the 1D and 3D tables. Each is written with only the values that differ
  * from its default, as OpenColorIO writes it, and reads back (ctf.mjs) as the same operation. A file OpenFilm makes
  * says version 2.5: the first CTF version whose readers take GradingHueCurve.
  */
@@ -142,6 +142,48 @@ export function hueCurveXml(name, curves) {
   });
   return `    <GradingHueCurve name="${escape(name)}" inBitDepth="32f" outBitDepth="32f" style="log">
 ${lines.join('\n')}${lines.length ? '\n' : ''}    </GradingHueCurve>`;
+}
+
+/**
+ * A Matrix: a 3 × 3 matrix over the channels and an offset after it (as a 3 × 4 array, OpenColorIO's own shape for a
+ * matrix with an offset).
+ * @param {string} name @param {{ matrix: number[], offset?: number[] }} m
+ */
+export function matrixXml(name, { matrix, offset = [0, 0, 0] }) {
+  const rows = [0, 1, 2].map((r) => `            ${num(matrix[r * 3])} ${num(matrix[r * 3 + 1])} ${num(matrix[r * 3 + 2])} ${num(offset[r])}`);
+  return `    <Matrix name="${escape(name)}" inBitDepth="32f" outBitDepth="32f">
+        <Array dim="3 4">
+${rows.join('\n')}
+        </Array>
+    </Matrix>`;
+}
+
+/**
+ * A LUT1D: a table of red, green and blue values, a row for each 8-bit input (its size), linear between entries.
+ * @param {string} name @param {{ size: number, values: ArrayLike<number> }} lut
+ */
+export function lut1dXml(name, { size, values }) {
+  const rows = [];
+  for (let i = 0; i < size; i++) rows.push(`            ${num(values[i * 3])} ${num(values[i * 3 + 1])} ${num(values[i * 3 + 2])}`);
+  return `    <LUT1D name="${escape(name)}" inBitDepth="32f" outBitDepth="32f" interpolation="linear">
+        <Array dim="${size} 3">
+${rows.join('\n')}
+        </Array>
+    </LUT1D>`;
+}
+
+/**
+ * A LUT3D: a table of the cube's nodes, blue fastest (as OpenColorIO writes them), trilinear between them.
+ * @param {string} name @param {{ size: number, values: ArrayLike<number>, interpolation?: 'trilinear' | 'tetrahedral' }} lut
+ */
+export function lut3dXml(name, { size, values, interpolation = 'trilinear' }) {
+  const rows = [];
+  for (let i = 0; i < size ** 3; i++) rows.push(`            ${num(values[i * 3])} ${num(values[i * 3 + 1])} ${num(values[i * 3 + 2])}`);
+  return `    <LUT3D name="${escape(name)}" inBitDepth="32f" outBitDepth="32f" interpolation="${interpolation}">
+        <Array dim="${size} ${size} ${size} 3">
+${rows.join('\n')}
+        </Array>
+    </LUT3D>`;
 }
 
 /**

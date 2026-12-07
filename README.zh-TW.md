@@ -1,6 +1,6 @@
 <p align="center">
-  <img src="docs/logo-light.svg#gh-light-mode-only" alt="OpenFilm" height="48">
-  <img src="docs/logo-dark.svg#gh-dark-mode-only" alt="OpenFilm" height="48">
+  <img src="docs/assets/logo-light.svg#gh-light-mode-only" alt="OpenFilm" height="48">
+  <img src="docs/assets/logo-dark.svg#gh-dark-mode-only" alt="OpenFilm" height="48">
 </p>
 <p align="center">開源的 AI 影片代理。</p>
 <p align="center">
@@ -35,12 +35,12 @@
 </p>
 
 <p align="center">
-  <a href="https://openfilm.dev"><img alt="前往官網" src="docs/buttons/website.zh-TW.svg" /></a>
-  <a href="https://discord.gg/dgk4MtNWFZ"><img alt="Discord 中文社群" src="docs/buttons/discord.zh-TW.svg" /></a>
-  <a href="https://www.youtube.com/@riverisbuilding"><img alt="在 YouTube 觀看" src="docs/buttons/youtube.zh-TW.svg" /></a>
+  <a href="https://openfilm.dev"><img alt="前往官網" src="docs/assets/buttons/website.zh-TW.svg" /></a>
+  <a href="https://discord.gg/dgk4MtNWFZ"><img alt="Discord 中文社群" src="docs/assets/buttons/discord.zh-TW.svg" /></a>
+  <a href="https://www.youtube.com/@riverisbuilding"><img alt="在 YouTube 觀看" src="docs/assets/buttons/youtube.zh-TW.svg" /></a>
 </p>
 
-[![OpenFilm：代理做片子，你在旁邊看著，再親手修改](docs/openfilm.webp)](https://openfilm.dev)
+[![OpenFilm：代理做片子，你在旁邊看著，再親手修改](docs/assets/openfilm.webp)](https://openfilm.dev)
 
 ---
 

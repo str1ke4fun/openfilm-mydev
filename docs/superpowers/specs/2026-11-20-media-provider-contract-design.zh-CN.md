@@ -2,7 +2,7 @@
 id: SPEC-004
 type: spec
 status: 待审
-implementation: 已实现（P0；P1/P2 未做）
+implementation: 已实现（P0；P1 的预算与 route.when、P2 的用户 catalog 已实现；diarization 与签名未做）
 date: 2026-11-20
 related: [R-509, R-503, R-504, R-505, R-507, R-508]
 ---
@@ -10,6 +10,8 @@ related: [R-509, R-503, R-504, R-505, R-507, R-508]
 # 媒体 Provider / 模型实现契约
 
 > **实现进展（2026-12-04 回填）**：P0 契约已实现。`defined.mjs` 的扁平 provider 校验、`media/capabilities.mjs` 的能力匹配与诊断、`media/execute.mjs` 的候选链/回退/幂等键、`media/errors.mjs` 的统一错误词表与 `media/catalog.mjs` 的 catalog 合并均在 `packages/openfilm/studio/server/providers/media/`。未做：P1 的 diarization 与预算、P2 的用户 catalog / 命名路线 / 企业签名。
+>
+> **实现进展（2026-12-05 回填）**：P1 预算与 P2 用户 catalog 的契约切片已实现。`.film/settings.json` 的 `budget.maxUsd` 可读写，`patchProjectSettings` 保留未知字段（`mediaRoutes` 不再被编辑器 PATCH 抹掉）；`maxUsd: 0` 在 `routePlanFor` 里翻成 `max-cost: free`，正数放行付费模型。`route.when` 由 `whenMatches` 实现并在 `evaluateCandidate` 中执行，失配记为 `capability-mismatch` 并附 detail，不新增诊断码。用户 catalog 走 `loadUserCatalog`/`mergeCatalogs`：按 id 合并 provider、用户 routes/fallback 优先、未知字段保留、catalog 版本高于 2 拒绝。定义服务的模型元数据在表单里原样往返，身份字段（id/name/capability/voices）不会被元数据覆盖。未做：diarization（无 adapter 请求/解析 speaker）、企业签名校验与命名路线（签名路线见 SPEC-003 进展）、精确金额与预算确认（`needsConfirmation` 仍是未被设置的钩子）。
 >
 > 状态：设计草案 v0.2（按 LLM 侧同构重写）  
 > 关联：R-509、R-503、R-504、R-505、R-507、R-508、ADR-015、ADR-016、ADR-017、ADR-018  
