@@ -18,7 +18,7 @@ import { inferRole } from './inspect.mjs';
 import { fingerprint } from './media-fingerprint.mjs';
 import { lookProject } from './plugin-look.mjs';
 import { findProposalEvidence, openProposals, readProposalEvidence, TRANSITIONS, writeProposalEvidence } from './proposals-store.mjs';
-import { collectGarbage, deriveAsset, deriveList, deriveShow, DeriveError, RECIPES, removeDerived } from './derive.mjs';
+import { collectGarbage, deriveAsset, deriveList, deriveShow, DeriveError, MODES, RECIPES, removeDerived } from './derive.mjs';
 import { refreshRangeSummaries } from './range-summary.mjs';
 import { summarizeAudio, summarizeColor } from './card-summary.mjs';
 import { openWorkspace, projectReport, projectUsage } from './workspace.mjs';
@@ -40,8 +40,9 @@ export const BREAKDOWN_HELP = `openfilm breakdown open|status|find|card|probe|in
   ranges <path>       the parts of a file that were proposed, confirmed or measured, and how the film uses them
   propose <path>      file a range claim (--from --to --claim --because); an LLM or a person proposes, never derives
   confirm <proposalId> / reject <proposalId>   decide a proposal; neither materializes anything
-  derive <path>       materialize a span (--from --to --recipe trim|trim-audio [--mode copy|exact] --confirm);
-                      --list, --show <id>, --rm <id>, --gc [--dry-run] read or collect derived files
+  derive <path>       materialize a span (--from --to --recipe trim|trim-audio [--mode copy|visually-lossless|generation]
+                      --confirm, with a confirmed --proposal <id> or --used); --list, --show <id>, --rm <id>,
+                      --gc [--dry-run] [--days 30] read or collect derived files
   enrich plan <path> --gap <field> [--tool <id>]   price and consent for filling one gap
   enrich run <planId> [--confirm]                  run an approved plan and reproject the card
   enrich status <path>                             what the card knows, its gaps, and its plans
@@ -56,7 +57,7 @@ const named = (text, run) => text.replace(/^( {2})?openfilm(?= )/gm, `$1${run}`)
  * @typedef {{ schema: string, ok: boolean, command: string, cached?: boolean, costMs?: number,
  *   warnings?: string[], next?: string[], error?: { code: string, message: string }, [field: string]: any }} Envelope
  * @typedef {{ run: string, cwd: string, json: boolean, started: number, makeHost: typeof createBreakdownHost,
- *   deriveRun?: (job: { input: string, output: string, recipe: string, mode: 'copy' | 'exact', t0: number, t1: number }) => Promise<void> }} Context
+ *   deriveRun?: (job: { input: string, output: string, recipe: string, mode: 'copy' | 'visually-lossless' | 'generation', t0: number, t1: number }) => Promise<void> }} Context
  */
 
 /** @param {string} command @param {string} code @param {string} message @param {{ next?: string[] }} [extra] @returns {Envelope} */
@@ -829,6 +830,8 @@ function weakestOf(list) {
 
 /** @param {number} value */
 const seconds = (value) => Number(value.toFixed(3)).toFixed(3);
+/** Milliseconds as `start–end` seconds, for messages about a span. @param {number[]} ms */
+const propair = (ms) => `${seconds(ms[0] / 1000)}–${seconds(ms[1] / 1000)}`;
 
 /** @param {Context} ctx @param {string[]} words */
 async function rangesCommand(ctx, words) {
@@ -887,6 +890,7 @@ async function rangesCommand(ctx, words) {
   };
   for (const record of records) {
     const target = record?.target;
+    if (record?.cap === 'range.proposal') continue; // a proposal is a decision, not a measurement; its id is not evidence
     if (target?.type !== 'range' || !Number.isFinite(target.t0) || !Number.isFinite(target.t1)) continue;
     spanAt(target.t0, target.t1).records.push(record);
   }
@@ -1111,7 +1115,7 @@ async function decideCommand(ctx, action, words) {
   const shown = proposal ? { ...proposal, status } : { id, status };
   const next = [];
   if (status === 'confirmed' && proposal?.source?.path) {
-    next.push(`${ctx.run} breakdown derive ${proposal.source.path} --from ${seconds(proposal.range.t0)} --to ${seconds(proposal.range.t1)} --recipe trim --confirm --json`);
+    next.push(`${ctx.run} breakdown derive ${proposal.source.path} --from ${seconds(proposal.range.t0)} --to ${seconds(proposal.range.t1)} --recipe trim --proposal ${id} --confirm --json`);
   }
   if (ctx.json) {
     /** @type {Envelope} */
@@ -1145,6 +1149,7 @@ async function deriveCommand(ctx, words) {
     rm: { type: 'string' },
     gc: { type: 'boolean' },
     'dry-run': { type: 'boolean' },
+    days: { type: 'string' },
     from: { type: 'string' },
     to: { type: 'string' },
     recipe: { type: 'string' },
@@ -1152,6 +1157,7 @@ async function deriveCommand(ctx, words) {
     confirm: { type: 'boolean' },
     'allow-generation': { type: 'boolean' },
     proposal: { type: 'string' },
+    used: { type: 'boolean' },
   }, { positionals: true });
   if (parsed.error) return parsed.error;
   if (parsed.done) return parsed.done;
@@ -1217,10 +1223,12 @@ async function deriveCommand(ctx, words) {
 
   if (o.gc) {
     const dryRun = Boolean(o['dry-run']);
-    /** @type {{ keep: string[], collect: string[], deleted: string[] }} */
+    const gcDays = o.days == null ? 30 : Number(o.days);
+    if (!Number.isFinite(gcDays) || gcDays < 0) return usage(ctx, 'derive', `--days is a number of days, not ${o.days}`);
+    /** @type {{ keep: string[], collect: string[], deleted: string[], reasons: Record<string, string>, gcDays: number }} */
     let collected;
     try {
-      collected = await withAnalysisLock(project, () => collectGarbage(project, { dryRun }));
+      collected = await withAnalysisLock(project, () => collectGarbage(project, { dryRun, gcDays }));
     } catch (error) {
       return failed(ctx, 'derive', error);
     }
@@ -1229,8 +1237,9 @@ async function deriveCommand(ctx, words) {
       const value = { schema: ENVELOPE_SCHEMA, ok: true, command: 'derive', costMs: Date.now() - ctx.started, dryRun, derived: collected, warnings: [], next: [] };
       return { code: /** @type {const} */ (0), lines: [JSON.stringify(value, null, 2)] };
     }
-    const lines = [`gc  ${dryRun ? 'would collect' : 'collected'} ${collected.collect.length}  ·  keep ${collected.keep.length}`];
-    for (const id of collected.collect) lines.push(`${dryRun ? 'would delete' : 'deleted'}  ${id}`);
+    const lines = [`gc  ${dryRun ? 'would collect' : 'collected'} ${collected.collect.length}  ·  keep ${collected.keep.length}  ·  ${collected.gcDays} days`];
+    for (const id of collected.keep) lines.push(`keep  ${id}  ${collected.reasons[id]}`);
+    for (const id of collected.collect) lines.push(`${dryRun ? 'would delete' : 'deleted'}  ${id}  ${collected.reasons[id]}`);
     return { code: /** @type {const} */ (0), lines };
   }
 
@@ -1243,7 +1252,8 @@ async function deriveCommand(ctx, words) {
   if (o.recipe == null) return usage(ctx, 'derive', `--recipe takes ${Object.keys(RECIPES).join(' or ')}`);
   if (!RECIPES[String(o.recipe)]) return usage(ctx, 'derive', `--recipe takes ${Object.keys(RECIPES).join(' or ')}, not ${o.recipe}`);
   const mode = o.mode == null ? undefined : String(o.mode);
-  if (mode != null && mode !== 'copy' && mode !== 'exact') return usage(ctx, 'derive', `--mode is copy or exact, not ${mode}`);
+  const modeNames = [...MODES, 'exact'];
+  if (mode != null && !modeNames.includes(mode)) return usage(ctx, 'derive', `--mode is ${modeNames.join(', ')}, not ${mode}`);
 
   const host = await ctx.makeHost({ project });
   /** @type {any} */
@@ -1263,11 +1273,30 @@ async function deriveCommand(ctx, words) {
   }
 
   const proposalIdAsked = o.proposal == null ? null : String(o.proposal);
+  const usedAsked = Boolean(o.used);
   if (proposalIdAsked) {
     const book = await openProposals(project);
     const status = book.get(proposalIdAsked)?.status;
-    if (status !== 'confirmed') {
+    if (!['confirmed', 'materialized'].includes(String(status))) {
       return failed(ctx, 'derive', new HostError('proposal-not-confirmed', `proposal ${proposalIdAsked} is ${status ?? 'unknown'}; confirm it first`), 'proposal-not-confirmed');
+    }
+    const proposal = await findProposalEvidence(project, proposalIdAsked);
+    if (!proposal) return failed(ctx, 'derive', new HostError('not-found', `no proposal evidence ${proposalIdAsked}`), 'not-found');
+    if (String(proposal.source?.sha256).toLowerCase() !== String(source.sha256).toLowerCase() || proposal.source?.path !== file.path) {
+      return failed(ctx, 'derive', new HostError('proposal-source-mismatch', `proposal ${proposalIdAsked} is for ${proposal.source?.path ?? 'another source'}, not ${file.path}`), 'proposal-source-mismatch');
+    }
+    const askedMs = [Math.round(range.t0 * 1000), Math.round(range.t1 * 1000)];
+    const proposalMs = [Math.round(Number(proposal.range?.t0) * 1000), Math.round(Number(proposal.range?.t1) * 1000)];
+    if (askedMs[0] !== proposalMs[0] || askedMs[1] !== proposalMs[1]) {
+      return failed(ctx, 'derive', new HostError('proposal-range-mismatch', `proposal ${proposalIdAsked} covers ${propair(proposalMs)}, not ${propair(askedMs)}`), 'proposal-range-mismatch');
+    }
+  } else if (!usedAsked) {
+    return refused(ctx, 'derive', 'needs-confirmation', 'an A-class derivation needs a confirmed proposal (--proposal <id>) or --used');
+  } else {
+    const usedKey = `${file.path}#${Math.round(range.t0 * 1000)}-${Math.round(range.t1 * 1000)}`;
+    const inFilm = projectUsage(project).byRange.get(usedKey) ?? 0;
+    if (!inFilm) {
+      return refused(ctx, 'derive', 'range-not-used', `${file.path} ${propair([Math.round(range.t0 * 1000), Math.round(range.t1 * 1000)])} is not used in film.html; confirm a proposal or use the span first`);
     }
   }
 
@@ -1310,12 +1339,13 @@ async function deriveCommand(ctx, words) {
       range,
       asset: result.asset,
       derived: await deriveList(project),
-      warnings: [],
+      warnings: result.warnings,
       next,
     };
     return { code: /** @type {const} */ (0), lines: [JSON.stringify(value, null, 2)] };
   }
   const lines = [`derived  ${result.asset.id}  ${result.asset.path}  ${seconds(range.t0)}–${seconds(range.t1)}  ${result.cached ? 'cached' : 'wrote'}  ${result.asset.bytes} B`];
+  for (const warning of result.warnings) lines.push(`warning  ${warning}`);
   for (const suggestion of next) lines.push(`next  ${suggestion}`);
   return { code: /** @type {const} */ (0), lines };
 }

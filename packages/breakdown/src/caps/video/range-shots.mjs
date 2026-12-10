@@ -12,7 +12,7 @@ export const rangeShotsCapability = {
   inputs: ['shots'],
   outputs: ['range-shots'],
   cost: /** @type {const} */ ('S'),
-  confidenceCap: /** @type {const} */ ('estimated'),
+  confidenceCap: /** @type {const} */ ('exact'),
   failureModes: ['shots-unavailable'],
   deps: ['shots'],
   /** @param {import('../../providers/types.mjs').CapabilityContext} ctx */
@@ -33,7 +33,10 @@ export const rangeShotsCapability = {
       ];
     }
 
-    const allShots = /** @type {{ start: number, end: number }[]} */ (shotsRecord.m?.shots ?? []);
+    const duration = Number(ctx.source?.duration);
+    const endOf = (end) => (Number.isFinite(duration) && duration > 0 ? Math.min(end, duration) : end);
+    const allShots = /** @type {{ start: number, end: number }[]} */ (shotsRecord.m?.shots ?? [])
+      .map((shot) => ({ ...shot, end: endOf(shot.end) }));
     const shots = allShots.filter((shot) => shot.end > t0 + EPS && shot.start < t1 - EPS);
     const cuts = /** @type {number[]} */ (shotsRecord.m?.times ?? []).filter((t) => t > t0 + EPS && t < t1 - EPS);
     const startsMidShot = allShots.some((shot) => shot.start < t0 - EPS && shot.end > t0 + EPS);

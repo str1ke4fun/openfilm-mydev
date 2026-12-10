@@ -491,11 +491,11 @@ REA 迁移新增的逐镜能力（R-511，M1–M2）：
 | `stats`/`palette`/`shots` | exact | 暗场高光带为空、单色无区分、闪白误切 |
 | `anchor`/`fitTree`/`evaluate` | model | 收敛差、覆盖低、训练/评估重叠 |
 | `vad`/`music_activity`/`tempo` | estimated | 边界 F1 低、八度歧义 |
-| `beatGrid` | hypothesis（显著时 estimated） | 无脉冲、网格不显著 |
-| `sections` | estimated | 无结构、过短 |
+| `beatGrid` | estimated（网格不显著时 hypothesis） | 无脉冲、网格不显著 |
+| `sections` | estimated（无结构时 hypothesis） | 无结构、过短 |
 | `rhythm`/`cadence`/`overlays` | exact / estimated | 镜头太少、VFR、无候选 |
-| `transitions`/`motion` | estimated | 转场模糊、跟踪丢失 |
-| `kenburns`/`packaging` | model | 非刚性运动、样式冲突 |
+| `transitions`/`motion` | transitions exact（无切点）/ estimated；motion estimated | 转场模糊、跟踪丢失 |
+| `kenburns`/`packaging` | kenburns estimated；packaging model | 非刚性运动、样式冲突 |
 | `composition` | hypothesis | 无人脸、无黑边 |
 | `ocr` | estimated | provider 缺失、低置信 |
 | `embeddedAssets` | estimated | 无 overlays、无 OCR |

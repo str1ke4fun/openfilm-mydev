@@ -14,6 +14,7 @@ related: [SPEC-005, SPEC-010, SPEC-011, SPEC-013, SPEC-014, SPEC-015, SPEC-017, 
 > 范围：设计。本文不直接改代码；实现落在 `feat/R-511-rea-capability-transfer` 上，与 SPEC-016/017/018 一起作为机械层大版本发布。
 > 关联：证据模型 [SPEC-013]、有效性门 [SPEC-017]、完整卡增强 [SPEC-018]、素材卡 UI [SPEC-014]；成片流总图见 `docs/superpowers/research/2026-11-27-film-workflow-graph.zh-CN.md`（RES-020）。
 > **实现进展（2026-12-04 回填）**：M1–M2 已随 R-511 合入 `dev`；changeset 为 `openfilm` minor（0.4.0 → 0.5.0），但当前版本仍是 `0.4.0-custom.1`，尚未发版。已实现：`range-ref/0`/`range-proposal/0`/`derived-asset/0`/`derived-index/0` schema 与 `normalizeRange`/`derivationKey`/`derivedId`；`range.boundary`/`range.loudness`/`range.speech`/`range.shots` cap；`probe --cap … --range t0:t1`（含区间缓存与 `cached`/`target`）；`ranges`/`propose`/`confirm`/`reject`/`derive`（`--list/--show/--rm/--gc`）；`.film/proposals.json`、`.film/derived.json`、`assets/derived/`；`byRange` 使用统计与卡摘要 `ranges{confirmed,used,proposed,derived}`。顺延：M3 Studio 面、`copy` 容器级精切、B 类配方、6 个 `look` 警告全量接入（见实施计划 §4）。
+> **实现进展（2026-12-10 回填）**：RES-022 实测的 P0/P1 偏差已在 `fix/R-519-range-review-fixes` 修正：临时文件保留最终扩展名；默认 `visually-lossless`，`copy` 只在关键帧对齐且写后校验通过时使用（否则回退并记 `copy-fallback`）；`mode` 进入 `recipe.params` 与 `derivationKey`；代次从 1 起，只有 >2 需要 `--allow-generation`；`derive` 按源 fps 对齐并记录 `frames/deltaMs`；GC 默认 30 天、保留父级、只把 confirmed/materialized 提案算引用；A 类派生必须有已确认提案或 `--used`，并校验源与区间；`look` 接入 6 个区间警告；`confidenceCap` 改为"强于上限即拒绝"。§5.5 与 §15 已同步。
 
 ## 0. 结论
 
@@ -288,12 +289,16 @@ openfilm breakdown reject <proposalId> [--because "…"] [--json]
 
 ```
 openfilm breakdown derive <path> --from 3.2 --to 6.8 --recipe trim \
-  [--mode copy|visually-lossless|generation] [--confirm] [--allow-generation] [--json]
+  [--mode copy|visually-lossless|generation] [--confirm] [--allow-generation] \
+  [--proposal <id> | --used] [--json]
 openfilm breakdown derive --list [--json]
 openfilm breakdown derive --show <id> [--json]
 openfilm breakdown derive --rm <id> [--keep-file] [--json]
-openfilm breakdown derive --gc [--dry-run] [--json]
+openfilm breakdown derive --gc [--dry-run] [--days 30] [--json]
 ```
+
+- 已有同 `derivationKey` 条目时返回 `cached: true`（退出码 0），不写第二个文件；它不占用 `code`。
+- A 类配方需 `--proposal <id>`（提案须为 confirmed/materialized，且源 sha 与区间一致）或 `--used`（film.html 已在使用该 `#t=`）；两者都没有时返回 `needs-confirmation`（退出码 2）。
 
 成功信封：
 
@@ -315,12 +320,20 @@ openfilm breakdown derive --gc [--dry-run] [--json]
 | --- | --- | --- |
 | `invalid-range` | 越界、倒置、过短 | 1 |
 | `range-too-short` | 小于 0.1 s | 1 |
+| `invalid-mode` | 不是 `copy`/`visually-lossless`/`generation`（或旧名 `exact`） | 1 |
 | `source-changed` | sha 与提案时不一致 | 1 |
-| `needs-confirmation` | 料源/配方需要人工确认 | 2 |
+| `needs-confirmation` | 料源/配方需要人工确认，或 A 类缺 `--proposal`/`--used` | 2 |
 | `recipe-unsupported` | 未知配方或参数 | 1 |
 | `generation-limit` | 超过代次上限 | 1 |
-| `already-exists` | 同 key 已存在（返回 id） | 0 |
 | `ffmpeg-missing` | 环境缺 ffmpeg | 1 |
+| `ffmpeg-failed` | ffmpeg 失败或产出空文件 | 1 |
+| `in-use` | `--rm` 的目标仍被 film、已确认提案或另一派生件引用 | 1 |
+| `proposal-not-confirmed` | `--proposal` 的提案不是 confirmed/materialized | 1 |
+| `proposal-source-mismatch` | 提案的源与当前素材不一致 | 1 |
+| `proposal-range-mismatch` | 提案的区间与实际派生区间不一致 | 1 |
+| `range-not-used` | `--used` 但 film.html 没有使用该区间 | 1 |
+
+同 `derivationKey` 已存在时返回 `cached: true` 而不报错；旧码 `already-exists` 不再发出。
 
 ### 5.6 `look` 警告
 
@@ -328,12 +341,14 @@ openfilm breakdown derive --gc [--dry-run] [--json]
 
 | code | 触发 |
 | --- | --- |
-| `range-boundary-unsafe` | 边界落在淡入淡出中段、黑帧、冻帧 |
-| `range-mid-speech` | 音频切点落在 VAD 语音段内部 |
-| `range-not-frame-aligned` | 区间未对齐帧，渲染可能有 1 帧偏差 |
-| `derived-missing` | film 引用派生件但文件不在 |
-| `derived-parent-changed` | 派生件的父源 sha 已变 |
+| `range-boundary-unsafe` | 已存 `range.boundary` 证据含 `cuts-shot`、淡入淡出中段、黑帧、冻帧或 `click-risk` |
+| `range-mid-speech` | 已存 `range.speech` 证据的切点落在语音段内部 |
+| `range-not-frame-aligned` | 已存 `range.boundary` 证据标记区间未对齐帧，或 `deltaMs≠0` |
+| `derived-missing` | film 引用派生件但文件不在（此时不再重复 `missing-media`） |
+| `derived-parent-changed` | 派生件记录的父源 sha 与 `cards.json` 当前 sha 不同 |
 | `derived-generation-high` | 使用 generation ≥ 2 的派生件 |
+
+警告只读已有证据与索引，不重新解码；film 里的 `#t=` 区间按毫秒与证据的 `target{t0,t1}` 匹配，没有证据的区间不报警。
 
 ## 6. 机械层：范围证据与重跑
 
@@ -598,6 +613,8 @@ stateDiagram-v2
 | A9 | B 类需确认；C 类在 v1 明确拒绝 |
 | A10 | 相关测试、`pnpm typecheck`、`pnpm check:docs` 全绿 |
 
+**验收状态（2026-12-10）**：A3/A5/A6/A8 由 `fix/R-519-range-review-fixes` 的 `derive.test.mjs` 与 `look-json.test.mjs` 覆盖——同 key 返回缓存、`lineage.parentChanged`、淡入/语音中段 warning、GC 保留父级与已确认提案；A2/A7 为既有测试。A9 的 B/C 类配方仍顺延到 M3。
+
 ## 14. 分期与依赖
 
 | 期 | 内容 | 依赖 | 分支建议 |
@@ -609,8 +626,8 @@ stateDiagram-v2
 ## 15. 开放问题
 
 - 区间证据继续放在源 `EvidenceSet`，还是独立 `range-card`？本文选前者；若单源区间数超过阈值（如 64），再考虑独立投影。
-- `copy` 模式的默认边界策略：只允许关键帧对齐，还是允许容器级精确切？需要 ffmpeg 实测。
-- 派生件的 GC 期限与"未引用"判定：`film.html` 之外的引用（导出历史、聊天附件）是否算引用？
+- ~~`copy` 模式的默认边界策略：只允许关键帧对齐，还是允许容器级精确切？需要 ffmpeg 实测。~~ **已定（RES-022 §6.3 实测）**：`-c copy` 不能从任意帧起切，容器级精切并不存在；v1 默认 `visually-lossless`，只有起点落在源关键帧（半帧容差）且写后时长校验通过时才用 `copy`，否则回退并记 `copy-fallback`。
+- 派生件的 GC 期限与"未引用"判定：~~`film.html` 之外的引用（导出历史、聊天附件）是否算引用？~~ v1 定 30 天（`--days` 可调），只把 film 使用与 confirmed/materialized 提案算引用，并传递保护父级；导出历史/聊天附件在 v1 不算引用，需要保留的派生件应先确认提案或进入 film。
 - 跨项目复用：先复制文件，还是引入内容寻址 store？复制会丢共享血统，store 会引入清理与权限问题。
 - 语义 range 标签由 VLM 逐区间标注，还是由镜头标签投影？前者贵、后者粒度粗。
 - 人剪的边界与 LLM 提案冲突时，是否把人的边界反写成 `exact` 证据？这会污染证据语义，需谨慎。

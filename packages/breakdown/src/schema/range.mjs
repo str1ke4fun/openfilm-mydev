@@ -70,6 +70,7 @@ export const RangeRefSchema = z.strictObject({
 export const RangeSpanSchema = z.strictObject({
   t0: z.number().nonnegative(),
   t1: z.number().nonnegative(),
+  frames: FramesSchema.optional(),
 });
 
 export const RangeProposalSchema = z.strictObject({
@@ -110,6 +111,12 @@ export const DerivedAssetSchema = z.strictObject({
   }),
   recipe: RecipeSchema,
   generation: z.number().int().nonnegative(),
+  lineage: z
+    .strictObject({
+      parentChanged: z.boolean(),
+      parentSha256AtCreation: z.string().regex(HEX64),
+    })
+    .optional(),
   createdBy: z.strictObject({
     kind: z.enum(['llm', 'human', 'tool']),
     id: z.string().min(1),

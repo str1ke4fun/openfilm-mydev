@@ -24,7 +24,7 @@ export const rangeSpeechCapability = {
         makeRecord(ctx, {
           cap: rangeSpeechCapability,
           confidence: 'unsupported',
-          m: { t0, t1, segments: [], speechPct: 0 },
+          m: { t0, t1, segments: [] },
           warnings: ['vad-model-missing'],
         }),
       ];

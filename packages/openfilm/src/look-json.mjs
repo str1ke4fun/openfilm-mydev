@@ -5,19 +5,30 @@
  *
  *   { ok, version: 1, duration, clips, mix: { lufs, dbtp }, warnings: [{ code, asset?, clip?, t?, message }], files }
  *
- * The warning codes this batch knows are `overlap`, `out-of-range`, `missing-media`, `source-audio-dropped`,
+ * The film-and-asset warning codes are `overlap`, `out-of-range`, `missing-media`, `source-audio-dropped`,
  * `reference-used`, `music-not-analyzed` and `synthetic-disclosure`. Each is a rule over the film.html and the asset
  * manifest: no model is called and no new analysis is made. A disclosure is reported only when a transcript beside the
  * media (its `.vtt`) or the manifest already says one is there.
+ *
+ * Six range codes read what is already stored instead of measuring again (SPEC-019 §5.6): a clip cut to a range that
+ * `probe --range` examined is warned when its stored `range.boundary`/`range.speech` evidence flags an unsafe edge, a
+ * cut inside speech or a frame misalignment. A clip that plays a derived asset is warned when the file is gone, when
+ * its parent's sha no longer matches the one recorded at creation, or when its generation is 2 or more.
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { extname, join, resolve } from 'node:path';
+import { readdir, readFile } from 'node:fs/promises';
+import { extname, join, relative, resolve, sep } from 'node:path';
+import { openDerived } from './derived-store.mjs';
 import { clipSpan, kindOf } from './film-doc.mjs';
 import { fingerprint } from './media-fingerprint.mjs';
 import { fileOf } from './shared.mjs';
 
-/** @typedef {{ code: 'overlap'|'out-of-range'|'missing-media'|'source-audio-dropped'|'reference-used'|'music-not-analyzed'|'synthetic-disclosure', asset?: string, clip?: string, t?: number, text?: string, message: string }} LookWarning */
+/** @typedef {{ code: 'overlap'|'out-of-range'|'missing-media'|'source-audio-dropped'|'reference-used'|'music-not-analyzed'|'synthetic-disclosure'|'range-boundary-unsafe'|'range-mid-speech'|'range-not-frame-aligned'|'derived-missing'|'derived-parent-changed'|'derived-generation-high', asset?: string, clip?: string, t?: number, text?: string, message: string }} LookWarning */
+
+/** `range.boundary` warnings that make a cut unsafe: a mid-shot edge, a fade, a black or frozen frame, a click. */
+const UNSAFE_EDGE = new Set(['cuts-shot', 'starts-in-fade', 'ends-in-fade', 'black-start', 'black-end', 'frozen-start', 'frozen-end', 'click-risk']);
+const MID_SPEECH = new Set(['starts-mid-speech', 'ends-mid-speech']);
 
 /**
  * The manifest's assets, or none when the project has no manifest (or it does not read).
@@ -109,6 +120,17 @@ export async function lookWarnings({ project, film = 'film.html', doc, assets = 
   const videos = new Map();
   let duration = 0;
 
+  /* What the cards index and the derivation index already know; both are optional. */
+  const known = await knownShas(root);
+  /** @type {Map<string, any>} */
+  const derivedByPath = new Map();
+  try {
+    const index = await openDerived(root);
+    for (const asset of index.list()) {
+      if (asset && typeof asset.path === 'string') derivedByPath.set(resolve(root, asset.path), asset);
+    }
+  } catch { /* no readable index: no derived warnings */ }
+
   doc.tracks.forEach((track, ti) => {
     const list = [];
     for (const clip of track.clips ?? []) {
@@ -127,7 +149,11 @@ export async function lookWarnings({ project, film = 'film.html', doc, assets = 
       list.push({ clip: row, file, native });
       if (at + (span.length ?? 0) > duration) duration = at + (span.length ?? 0);
       if (file && !existsSync(file)) {
-        warnings.push({ code: 'missing-media', clip: clip.id, t: at, message: `${clip.src} is not in the project` });
+        const derived = derivedByPath.get(file);
+        warnings.push(derived
+          ? { code: 'derived-missing', asset: derived.id, clip: clip.id, t: at, message: `${derived.path} is a derived asset, but its file is not in the project` }
+          : { code: 'missing-media', clip: clip.id, t: at, message: `${clip.src} is not in the project` });
+        if (derived) warnings.push(...derivedWarnings(row, derived, known));
         continue;
       }
       if (native != null && (span.from < -1e-6 || span.from > native + 0.001 || (span.to != null && span.to > native + 0.001))) {
@@ -149,6 +175,28 @@ export async function lookWarnings({ project, film = 'film.html', doc, assets = 
       }
     }
   });
+
+  /* range warnings: the stored evidence of the span a clip uses, read once per source */
+  /** @type {Map<string, any[]>} */
+  const evidence = new Map();
+  for (const row of clips) {
+    if (row.kind !== 'video' && row.kind !== 'sound') continue;
+    const file = fileFor(row.src);
+    if (!file) continue;
+    const sha = known.get(posix(relative(root, file)));
+    if (!sha) continue;
+    if (!evidence.has(sha)) evidence.set(sha, await rangeRecords(root, sha));
+    for (const warning of rangeWarnings(row, /** @type {any[]} */ (evidence.get(sha)))) warnings.push(warning);
+  }
+
+  /* derived warnings for a file that is still there; a missing one was reported above */
+  for (const row of clips) {
+    const file = fileFor(row.src);
+    if (!file) continue;
+    const derived = derivedByPath.get(file);
+    if (!derived || !existsSync(file)) continue;
+    for (const warning of derivedWarnings(row, derived, known)) warnings.push(warning);
+  }
 
   const assetsByFile = new Map(assets.map((asset) => [resolve(root, String(asset.path)), asset]));
 
@@ -226,6 +274,119 @@ function spanOf(clip, native) {
 
 function formatSpan(from, to) {
   return to == null ? `from ${from} s` : `${from}–${to} s`;
+}
+
+/** A project path as the cards index spells it. */
+const posix = (path) => path.split(sep).join('/');
+
+/** path → sha256 from `.film/cards.json`; an absent or unreadable index knows nothing. */
+async function knownShas(project) {
+  try {
+    const raw = JSON.parse(await readFile(join(project, '.film', 'cards.json'), 'utf8'));
+    /** @type {Map<string, string>} */
+    const shas = new Map();
+    for (const [path, card] of Object.entries(raw?.media ?? {})) {
+      const sha = /** @type {any} */ (card)?.sha256;
+      if (typeof sha === 'string') shas.set(posix(path), sha.toLowerCase());
+    }
+    return shas;
+  } catch { return new Map(); }
+}
+
+/** Every stored range record of one source; the evidence store's layout is `<sha>/<cap>/<key>.v<n>.json`. */
+async function rangeRecords(project, sha) {
+  const base = join(project, '.film', 'analysis', sha);
+  const records = [];
+  let caps;
+  try { caps = await readdir(base); } catch { return records; }
+  for (const cap of caps) {
+    let files;
+    try { files = await readdir(join(base, cap)); } catch { continue; }
+    for (const name of files.sort()) {
+      if (!name.endsWith('.json')) continue;
+      try {
+        const set = JSON.parse(await readFile(join(base, cap, name), 'utf8'));
+        for (const record of Array.isArray(set?.records) ? set.records : []) {
+          if (record?.target?.type === 'range') records.push(record);
+        }
+      } catch { /* an unreadable set is not a warning */ }
+    }
+  }
+  return records;
+}
+
+/**
+ * What stored evidence says about one clip's span: an unsafe edge, a cut inside speech, or a span off the frame grid.
+ * A record is matched to the clip by its exact millisecond span; a clip without evidence has no range warning.
+ * @param {any} row @param {any[]} records @returns {LookWarning[]}
+ */
+function rangeWarnings(row, records) {
+  const t0 = Number(row.from);
+  const t1 = row.to == null ? null : Number(row.to);
+  if (!Number.isFinite(t0) || (t1 != null && !Number.isFinite(t1))) return [];
+  const matches = (record) => record?.target?.type === 'range'
+    && Math.abs(Number(record.target.t0) - t0) <= 0.002
+    && (t1 == null || Math.abs(Number(record.target.t1) - t1) <= 0.002);
+  /** @type {LookWarning[]} */
+  const out = [];
+
+  const boundary = records.find((record) => record.cap === 'range.boundary' && matches(record));
+  if (boundary) {
+    const flags = (Array.isArray(boundary.warnings) ? boundary.warnings : []).filter((/** @type {string} */ w) => UNSAFE_EDGE.has(w));
+    if (flags.length) {
+      out.push({
+        code: 'range-boundary-unsafe', clip: row.id, t: t0,
+        message: `${row.src} ${formatSpan(t0, t1)} has an unsafe edge (${[...new Set(flags)].join(', ')})`,
+      });
+    }
+    const delta = Number(boundary.m?.deltaMs);
+    const offGrid = (Array.isArray(boundary.warnings) ? boundary.warnings : []).includes('range-not-frame-aligned')
+      || (Number.isFinite(delta) && delta !== 0);
+    if (offGrid) {
+      out.push({
+        code: 'range-not-frame-aligned', clip: row.id, t: t0,
+        message: `${row.src} ${formatSpan(t0, t1)} does not start on a frame boundary; a render may be off by one frame`,
+      });
+    }
+  }
+
+  const speech = records.find((record) => record.cap === 'range.speech' && matches(record));
+  if (speech) {
+    const flags = (Array.isArray(speech.warnings) ? speech.warnings : []).filter((/** @type {string} */ w) => MID_SPEECH.has(w));
+    const mid = speech.m?.startsMidSpeech === true || speech.m?.endsMidSpeech === true;
+    if (flags.length || mid) {
+      out.push({
+        code: 'range-mid-speech', clip: row.id, t: t0,
+        message: `${row.src} ${formatSpan(t0, t1)} is cut inside speech; the word may be clipped`,
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * What the derivation index says about a clip that plays a derived asset: generation 2 or more, or a parent whose sha
+ * changed since the file was made.
+ * @param {any} row @param {any} asset @param {Map<string, string>} known @returns {LookWarning[]}
+ */
+function derivedWarnings(row, asset, known) {
+  /** @type {LookWarning[]} */
+  const out = [];
+  if (Number(asset.generation) >= 2) {
+    out.push({
+      code: 'derived-generation-high', asset: asset.id, clip: row.id, t: row.at,
+      message: `${asset.path} is generation ${asset.generation}; the picture has been encoded more than once`,
+    });
+  }
+  const parentSha = known.get(posix(String(asset.derivedFrom?.path ?? '')));
+  const creationSha = String(asset.derivedFrom?.sha256 ?? '').toLowerCase();
+  if (parentSha && creationSha && parentSha !== creationSha) {
+    out.push({
+      code: 'derived-parent-changed', asset: asset.id, clip: row.id, t: row.at,
+      message: `${asset.derivedFrom.path} changed after ${asset.path} was derived; the file no longer matches its source`,
+    });
+  }
+  return out;
 }
 
 /** Whether a music asset has a beat map: in the manifest, beside its file, or in the analysis cache by fingerprint. */

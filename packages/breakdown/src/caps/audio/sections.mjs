@@ -230,7 +230,7 @@ export const sectionsCapability = {
   inputs: ['pcm'],
   outputs: ['sections'],
   cost: /** @type {const} */ ('M'),
-  confidenceCap: /** @type {const} */ ('hypothesis'),
+  confidenceCap: /** @type {const} */ ('estimated'),
   failureModes: ['no-audio-provider', 'no-structure', 'too-short'],
   deps: [],
   /** @param {import('../../providers/types.mjs').CapabilityContext} ctx */

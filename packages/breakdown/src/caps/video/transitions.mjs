@@ -158,7 +158,7 @@ export const transitionsCapability = {
   inputs: ['frame'],
   outputs: ['transitions'],
   cost: /** @type {const} */ ('M'),
-  confidenceCap: /** @type {const} */ ('hypothesis'),
+  confidenceCap: /** @type {const} */ ('exact'),
   failureModes: ['no-frame-provider', 'ambiguous-transition', 'missing-shots'],
   deps: ['shots'],
   /** @param {import('../../providers/types.mjs').CapabilityContext} ctx */

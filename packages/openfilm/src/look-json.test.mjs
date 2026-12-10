@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { filmHtml, readFilmFile } from './film-doc.mjs';
@@ -101,6 +102,81 @@ test('lookWarnings finds overlaps, out-of-range cuts, missing media, dropped sou
   const again = await lookWarnings({ project: dir, film: 'film.html', doc, assets: manifest.assets });
   assert.ok(!again.warnings.some((w) => w.code === 'music-not-analyzed'));
   assert.ok(!again.warnings.some((w) => w.code === 'synthetic-disclosure'));
+});
+
+/** One stored range record in the evidence store's layout, under `<project>/.film/analysis/<sha>/<cap>/`. */
+function putEvidence(project, sha, cap, records) {
+  const dir = join(project, '.film', 'analysis', sha, cap);
+  mkdirSync(dir, { recursive: true });
+  const set = { schema: 'evidence/0', source: { sha256: sha, duration: 2 }, version: 1, records, relations: [] };
+  const key = String(records[0]?.target?.t0 ?? 'x').replace('.', '_');
+  writeFileSync(join(dir, `${key}.v1.json`), JSON.stringify(set));
+}
+
+function rangeRecord({ cap, t0, t1, warnings = [], m = {} }) {
+  return {
+    evidenceId: `ev_${cap}_${t0}_${t1}`, cap, target: { type: 'range', t0, t1 },
+    paramsHash: 'a'.repeat(64), method: { id: cap, version: 1 }, confidence: 'exact', m, warnings,
+  };
+}
+
+function derivedAsset(id, path, { generation, parentSha, sha256 }) {
+  return {
+    schema: 'derived-asset/0', id, path, sha256, bytes: 1,
+    derivedFrom: { sha256: parentSha, path: 'assets/take.mp4', range: { t0: 0, t1: 1 } },
+    recipe: { id: 'trim', version: 1, class: 'A', params: {}, paramsHash: 'b'.repeat(64) },
+    generation, createdBy: { kind: 'tool', id: 'test' }, synthetic: false, createdAt: '2026-12-10T00:00:00.000Z',
+  };
+}
+
+test('lookWarnings reads stored range evidence and derived lineage instead of measuring again', { skip, timeout: 60_000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-look-range-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'assets', 'derived'), { recursive: true });
+  const take = video(join(dir, 'assets', 'take.mp4'));
+  const sha = createHash('sha256').update(readFileSync(take)).digest('hex');
+  mkdirSync(join(dir, '.film'), { recursive: true });
+  writeFileSync(join(dir, '.film', 'cards.json'), JSON.stringify({ schema: 'cards-index/0', version: 1, media: { 'assets/take.mp4': { sha256: sha } } }));
+
+  putEvidence(dir, sha, 'range.boundary', [rangeRecord({
+    cap: 'range.boundary', t0: 0.5, t1: 1.5, warnings: ['cuts-shot', 'starts-in-fade'],
+    m: { t0: 0.5, t1: 1.5, deltaMs: 0, frames: { t0: 15, t1: 45, fps: 30, deltaMs: 0 } },
+  })]);
+  putEvidence(dir, sha, 'range.boundary', [rangeRecord({
+    cap: 'range.boundary', t0: 0.1, t1: 1.9, warnings: ['range-not-frame-aligned'],
+    m: { t0: 0.1, t1: 1.9, deltaMs: 33, frames: { t0: 3, t1: 57, fps: 30, deltaMs: 33 } },
+  })]);
+  putEvidence(dir, sha, 'range.speech', [rangeRecord({
+    cap: 'range.speech', t0: 0.5, t1: 1.5, warnings: ['starts-mid-speech'], m: { t0: 0.5, t1: 1.5, startsMidSpeech: true, endsMidSpeech: false },
+  })]);
+
+  writeFileSync(join(dir, 'assets', 'derived', 'one.mp4'), 'not a video');
+  writeFileSync(join(dir, '.film', 'derived.json'), JSON.stringify({
+    schema: 'derived-index/0', version: 1, assets: {
+      drv_0000000000000001: derivedAsset('drv_0000000000000001', 'assets/derived/one.mp4', { generation: 1, parentSha: 'c'.repeat(64), sha256: 'd'.repeat(64) }),
+      drv_0000000000000002: derivedAsset('drv_0000000000000002', 'assets/derived/two.mp4', { generation: 2, parentSha: sha, sha256: 'e'.repeat(64) }),
+    },
+  }));
+
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [
+    { id: 'unsafe', src: 'assets/take.mp4', at: 0, time: [0.5, 1.5] },
+    { id: 'off', src: 'assets/take.mp4', at: 2, time: [0.1, 1.9] },
+    { id: 'one', src: 'assets/derived/one.mp4', at: 4 },
+    { id: 'two', src: 'assets/derived/two.mp4', at: 6 },
+  ] }] }));
+  const { doc } = readFilmFile(readFileSync(join(dir, 'film.html'), 'utf8'));
+  const { warnings } = await lookWarnings({ project: dir, film: 'film.html', doc, assets: [] });
+  const one = (code) => warnings.filter((w) => w.code === code);
+  for (const code of ['range-boundary-unsafe', 'range-mid-speech', 'range-not-frame-aligned', 'derived-missing', 'derived-parent-changed', 'derived-generation-high']) {
+    assert.ok(one(code).length > 0, `${code}: ${JSON.stringify(warnings, null, 2)}`);
+  }
+  assert.deepEqual(one('range-boundary-unsafe').map((w) => w.clip), ['unsafe']);
+  assert.deepEqual(one('range-mid-speech').map((w) => w.clip), ['unsafe']);
+  assert.deepEqual(one('range-not-frame-aligned').map((w) => w.clip), ['off']);
+  assert.deepEqual(one('derived-missing').map((w) => w.clip), ['two'], 'a missing derived file is not also missing-media');
+  assert.deepEqual(one('derived-parent-changed').map((w) => w.clip), ['one']);
+  assert.deepEqual(one('derived-generation-high').map((w) => w.clip), ['two']);
+  assert.equal(one('missing-media').length, 0);
 });
 
 test('look --json of a film that does not read is one JSON object, ok false: no human line escapes', async (t) => {
