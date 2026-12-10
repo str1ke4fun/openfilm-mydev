@@ -5,7 +5,7 @@
  *
  *   { ok, version: 1, duration, clips, mix: { lufs, dbtp }, warnings: [{ code, asset?, clip?, t?, message }], files }
  *
- * The warning codes this batch knows are `overlap`, `out-of-range`, `missing-media`, `source-audio-dropped`,
+ * The film-and-asset warning codes are `overlap`, `out-of-range`, `missing-media`, `source-audio-dropped`,
  * `reference-used`, `music-not-analyzed` and `synthetic-disclosure`. Each is a rule over the film.html and the asset
  * manifest: no model is called and no new analysis is made. A disclosure is reported only when a transcript beside the
  * media (its `.vtt`) or the manifest already says one is there.
