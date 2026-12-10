@@ -442,6 +442,12 @@ function decisionId(plan) {
   return `d${n}`;
 }
 
+/** A write is for the revision the caller read: a plan changed since is refused before anything else is judged. */
+function expectRevision(view, expectedRevision) {
+  const revision = view.plan && Number.isInteger(view.plan.revision) ? view.plan.revision : 0;
+  if (revision !== expectedRevision) throw new PlanError('plan-changed', `the plan is at revision ${revision}, not ${expectedRevision}: read it again`);
+}
+
 /**
  * Answer one question on the host's side (SPEC-023 §6.1). The question must exist and not be answered.
  * @param {string} project
@@ -451,6 +457,7 @@ function decisionId(plan) {
 export async function answerQuestion(project, { questionId, answer, expectedRevision }) {
   const view = await planView(project);
   if (!view.plan) throw new PlanError('no-plan', 'there is no plan to answer');
+  expectRevision(view, expectedRevision);
   if (view.status === 'invalid') throw new PlanError('plan-invalid', 'the plan has errors: fix it before answering');
   if (view.status === 'expired') throw new PlanError('plan-stale', 'the plan was written against a different film');
   if (view.status === 'draft') throw new PlanError('plan-draft', 'the agent is still writing the plan');
@@ -474,6 +481,7 @@ export async function decidePlan(project, { action, note, expectedRevision, deci
   if (!PLAN_ACTIONS.includes(action)) throw new PlanError('bad-request', `action is one of ${PLAN_ACTIONS.join(' / ')}`);
   const view = await planView(project);
   if (!view.plan) throw new PlanError('no-plan', 'there is no plan to decide');
+  expectRevision(view, expectedRevision);
   if (view.status === 'invalid') throw new PlanError('plan-invalid', 'the plan has errors: fix it before deciding');
   if (view.status === 'expired' || view.freshness.reason === 'freshness-unknown') throw new PlanError('plan-stale', 'the plan does not match the film as it is now');
   if (view.status === 'question_pending') throw new PlanError('blocking-questions', 'blocking questions are not answered yet');

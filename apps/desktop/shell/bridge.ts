@@ -31,6 +31,8 @@ interface Native {
   tabs: NonNullable<StudioHost['tabs']>;
   localAgents: Record<string, unknown>;
   chat: Record<string, (...args: never[]) => Promise<unknown>>;
+  /* a project's plan, beside the chat (src/plan-ipc.mjs) */
+  plan: Record<string, (...args: never[]) => Promise<unknown>> & { onEvent(listener: Listener<unknown>): Stop };
   /* the composer's Skills button (src/skills-ipc.mjs) */
   skills: Record<string, (...args: never[]) => Promise<unknown>>;
   /* a harness's providers and readiness (src/harness-ipc.mjs, src/setup-ipc.mjs); keys never come back */
@@ -487,6 +489,7 @@ function commandFor(ref: StudioRef): StudioCommand {
   setMenuOpen() {},
   /* the chat's record of each project, in its .film/chat and .film/logs */
   chat: native.chat,
+  plan: native.plan,
   skills: native.skills,
   harness: native.harness,
   setup: native.setup,
