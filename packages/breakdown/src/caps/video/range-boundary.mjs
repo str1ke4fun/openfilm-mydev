@@ -64,7 +64,7 @@ export const rangeBoundaryCapability = {
   inputs: ['frame', 'pcm'],
   outputs: ['range-boundary'],
   cost: /** @type {const} */ ('S'),
-  confidenceCap: /** @type {const} */ ('estimated'),
+  confidenceCap: /** @type {const} */ ('exact'),
   failureModes: ['no-frame-provider', 'missing-fps', 'short-window'],
   deps: [],
   /** @param {import('../../providers/types.mjs').CapabilityContext} ctx */

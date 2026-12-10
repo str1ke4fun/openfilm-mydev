@@ -127,7 +127,7 @@ export const kenburnsCapability = {
   inputs: ['frame'],
   outputs: ['kenburns'],
   cost: /** @type {const} */ ('M'),
-  confidenceCap: /** @type {const} */ ('model'),
+  confidenceCap: /** @type {const} */ ('estimated'),
   failureModes: ['missing-motion', 'not-rigid', 'insufficient-motion'],
   deps: ['motion'],
   /** @param {import('../../providers/types.mjs').CapabilityContext} ctx */

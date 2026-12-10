@@ -1245,6 +1245,28 @@ test('derive writes a span once, links a confirmed proposal, and collects only w
   assert.equal(JSON.parse(bare.lines.join('\n')).error.code, 'needs-confirmation');
   assert.equal(jobs.length, 0);
 
+  const noEvidence = await breakdownCommand(
+    ['derive', 'assets/a.mp4', '--from', '3.2', '--to', '6.8', '--recipe', 'trim', '--confirm', '--json'],
+    { cwd: root, makeHost: host.makeHost, deriveRun },
+  );
+  assert.equal(noEvidence.code, 2, 'a confirmation without a proposal or --used is not enough');
+  assert.equal(JSON.parse(noEvidence.lines.join('\n')).error.code, 'needs-confirmation');
+  assert.equal(jobs.length, 0);
+
+  const other = await breakdownCommand(
+    ['propose', 'assets/a.mp4', '--from', '3.5', '--to', '6.8', '--claim', 'usable', '--because', 'other', '--json'],
+    { cwd: root, makeHost: host.makeHost },
+  );
+  const otherId = JSON.parse(other.lines.join('\n')).proposal.id;
+  assert.equal((await breakdownCommand(['confirm', otherId, '--json'], { cwd: root })).code, 0);
+  const mismatched = await breakdownCommand(
+    ['derive', 'assets/a.mp4', '--from', '3.2', '--to', '6.8', '--recipe', 'trim', '--confirm', '--proposal', otherId, '--json'],
+    { cwd: root, makeHost: host.makeHost, deriveRun },
+  );
+  assert.equal(mismatched.code, 1);
+  assert.equal(JSON.parse(mismatched.lines.join('\n')).error.code, 'proposal-range-mismatch');
+  assert.equal(jobs.length, 0);
+
   const made = await breakdownCommand(
     ['derive', 'assets/a.mp4', '--from', '3.2', '--to', '6.8', '--recipe', 'trim', '--confirm', '--proposal', proposalId, '--json'],
     { cwd: root, makeHost: host.makeHost, deriveRun },
@@ -1253,7 +1275,7 @@ test('derive writes a span once, links a confirmed proposal, and collects only w
   const value = JSON.parse(made.lines.join('\n'));
   assert.equal(value.command, 'derive');
   assert.equal(value.cached, false);
-  assert.equal(value.asset.generation, 0);
+  assert.equal(value.asset.generation, 1);
   assert.deepEqual(value.range, { t0: 3.2, t1: 6.8 });
   assert.equal(value.derived.length, 1);
   assert.equal((await readFile(join(root, value.asset.path), 'utf8')), 'derived-1');
@@ -1267,12 +1289,20 @@ test('derive writes a span once, links a confirmed proposal, and collects only w
   assert.equal(card.note, 'keep');
 
   const again = await breakdownCommand(
-    ['derive', 'assets/a.mp4', '--from', '3.2', '--to', '6.8', '--recipe', 'trim', '--confirm', '--json'],
+    ['derive', 'assets/a.mp4', '--from', '3.2', '--to', '6.8', '--recipe', 'trim', '--confirm', '--proposal', proposalId, '--json'],
     { cwd: root, makeHost: host.makeHost, deriveRun },
   );
   assert.equal(again.code, 0);
   assert.equal(JSON.parse(again.lines.join('\n')).cached, true);
   assert.equal(jobs.length, 1, 'the same derivation runs ffmpeg once');
+
+  const used = await breakdownCommand(
+    ['derive', 'assets/a.mp4', '--from', '3.2', '--to', '6.8', '--recipe', 'trim', '--confirm', '--used', '--json'],
+    { cwd: root, makeHost: host.makeHost, deriveRun },
+  );
+  assert.equal(used.code, 0, '--used accepts a span the film already plays');
+  assert.equal(JSON.parse(used.lines.join('\n')).cached, true);
+  assert.equal(jobs.length, 1);
 
   const listed = JSON.parse((await breakdownCommand(['derive', '--list', '--json'], { cwd: root })).lines.join('\n'));
   assert.deepEqual(listed.derived.map((asset) => asset.id), [value.asset.id]);

@@ -9,6 +9,7 @@ const CONFIDENCE_RANK = { exact: 0, estimated: 1, model: 2, hypothesis: 3 };
 const SPECIAL = new Set(['unsupported', 'unverified']);
 
 /**
+ * A capability's cap is the strongest confidence it may claim: a result may be weaker, never stronger.
  * @param {import('./registry.mjs').Capability} cap
  * @param {import('./schema/evidence.mjs').EvidenceRecord} record
  */
@@ -16,8 +17,8 @@ function assertConfidence(cap, record) {
   if (SPECIAL.has(record.confidence)) return;
   const got = CONFIDENCE_RANK[record.confidence];
   const max = CONFIDENCE_RANK[cap.confidenceCap];
-  if (got == null || max == null || got > max) {
-    throw new Error(`capability ${cap.id} returned confidence ${record.confidence}, above its cap ${cap.confidenceCap}`);
+  if (got == null || max == null || got < max) {
+    throw new Error(`capability ${cap.id} returned confidence ${record.confidence}, stronger than its cap ${cap.confidenceCap}`);
   }
 }
 

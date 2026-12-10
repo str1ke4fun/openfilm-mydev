@@ -11,7 +11,7 @@ export const rangeLoudnessCapability = {
   inputs: ['pcm'],
   outputs: ['range-loudness'],
   cost: /** @type {const} */ ('S'),
-  confidenceCap: /** @type {const} */ ('estimated'),
+  confidenceCap: /** @type {const} */ ('exact'),
   failureModes: ['no-audio-provider', 'range-loudness-unsupported'],
   deps: [],
   /** @param {import('../../providers/types.mjs').CapabilityContext} ctx */

@@ -94,7 +94,7 @@ export const beatGridCapability = {
   inputs: ['pcm'],
   outputs: ['beats'],
   cost: /** @type {const} */ ('S'),
-  confidenceCap: /** @type {const} */ ('hypothesis'),
+  confidenceCap: /** @type {const} */ ('estimated'),
   failureModes: ['no-audio-provider', 'no-pulse', 'beat-not-significant'],
   deps: ['tempo', 'onset'],
   /** @param {import('../../providers/types.mjs').CapabilityContext} ctx */
