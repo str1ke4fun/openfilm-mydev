@@ -26,15 +26,19 @@ export function ComposerCard({
   icon,
   title,
   body,
+  bodyMax = 'max-h-[min(40vh,240px)]',
   onClose,
   collapse,
   children,
   role,
+  ariaLabel,
   className = '',
 }: {
   icon?: React.ReactNode;
   title: React.ReactNode;
   body?: React.ReactNode;
+  /** How tall the body may grow before it scrolls in its own box; a plan is longer than a question. */
+  bodyMax?: string;
   onClose?: () => void;
   /**
    * Collapsible: a collapse button left of the close button. Collapsed, only the title row remains (the matter still
@@ -43,6 +47,8 @@ export function ComposerCard({
   collapse?: { collapsed: boolean; onToggle: () => void; label: string };
   children?: React.ReactNode;
   role?: React.AriaRole;
+  /** The card's own name, for a card whose title is drawn from parts (a plan's goal, a status pill). */
+  ariaLabel?: string;
   className?: string;
 }) {
   const t = useT();
@@ -51,6 +57,7 @@ export function ComposerCard({
   return (
     <div
       {...(role ? { role } : {})}
+      {...(ariaLabel ? { 'aria-label': ariaLabel } : {})}
       className={`relative rounded-[12px] border border-[var(--border)] bg-[var(--bg-raised)] px-3.5 shadow-[0_8px_24px_-12px_rgba(0,0,0,0.35)] ${collapsed ? 'py-2' : 'pb-3 pt-3'} ${className}`}
     >
       <div className={`absolute right-2 flex items-center gap-0.5 ${collapsed ? 'top-1.5' : 'top-2'}`}>
@@ -88,7 +95,7 @@ export function ComposerCard({
           )}
           {/* a long body (a whole script to run) scrolls in its own box: the buttons and the composer stay in view */}
           {body && !collapsed ? (
-            <div className="mt-1 max-h-[min(40vh,240px)] overflow-y-auto overscroll-contain pr-1 text-[12.5px] leading-relaxed text-[var(--text-muted)]">{body}</div>
+            <div className={`mt-1 ${bodyMax} overflow-y-auto overscroll-contain pr-1 text-[12.5px] leading-relaxed text-[var(--text-muted)]`}>{body}</div>
           ) : null}
         </div>
       </div>

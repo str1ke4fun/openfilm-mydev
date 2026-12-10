@@ -34,6 +34,10 @@ export interface ProjectVersion {
   fileChanges?: FileChange[];
   /** the app keeps the files as the turn found them: the turn can be undone (its footer's Undo) */
   undoable?: boolean;
-  /** 'background': the agent started it by itself, a background task of its own having come back (no message) */
-  origin?: 'background';
+  /** 'background': the agent started it by itself, a background task of its own having come back (no message);
+   *  'plan': the person's decision on the project's plan sent it on (SPEC-023, no message of theirs) */
+  origin?: 'background' | 'plan';
+  /** a plan turn: which decision sent the agent on, and the plan revision it read */
+  planAction?: 'approve' | 'revise';
+  planRevision?: number;
 }

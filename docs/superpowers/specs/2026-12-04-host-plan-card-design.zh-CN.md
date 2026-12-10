@@ -2,7 +2,7 @@
 id: SPEC-023
 type: spec
 status: 待审
-implementation: 未实现
+implementation: 已实现（M1–M2）
 date: 2026-12-04
 related: [SPEC-022, SPEC-014, RES-021, RES-023, R-503, R-511, R-515, R-525]
 ---
