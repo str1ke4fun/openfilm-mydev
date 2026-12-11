@@ -40,9 +40,10 @@ export const BREAKDOWN_HELP = `openfilm breakdown open|status|find|card|probe|in
   ranges <path>       the parts of a file that were proposed, confirmed or measured, and how the film uses them
   propose <path>      file a range claim (--from --to --claim --because); an LLM or a person proposes, never derives
   confirm <proposalId> / reject <proposalId>   decide a proposal; neither materializes anything
-  derive <path>       materialize a span (--from --to --recipe trim|trim-audio [--mode copy|visually-lossless|generation]
-                      --confirm, with a confirmed --proposal <id> or --used); --list, --show <id>, --rm <id>,
-                      --gc [--dry-run] [--days 30] read or collect derived files
+  derive <path>       materialize a span (--from --to --recipe trim|trim-audio
+                      [--mode copy|visually-lossless|generation|pcm] --confirm, with a confirmed
+                      --proposal <id> or --used); pcm writes a WAV analysis copy and is trim-audio only;
+                      --list, --show <id>, --rm <id>, --gc [--dry-run] [--days 30] read or collect derived files
   enrich plan <path> --gap <field> [--tool <id>]   price and consent for filling one gap
   enrich run <planId> [--confirm]                  run an approved plan and reproject the card
   enrich status <path>                             what the card knows, its gaps, and its plans
@@ -57,7 +58,7 @@ const named = (text, run) => text.replace(/^( {2})?openfilm(?= )/gm, `$1${run}`)
  * @typedef {{ schema: string, ok: boolean, command: string, cached?: boolean, costMs?: number,
  *   warnings?: string[], next?: string[], error?: { code: string, message: string }, [field: string]: any }} Envelope
  * @typedef {{ run: string, cwd: string, json: boolean, started: number, makeHost: typeof createBreakdownHost,
- *   deriveRun?: (job: { input: string, output: string, recipe: string, mode: 'copy' | 'visually-lossless' | 'generation', t0: number, t1: number }) => Promise<void> }} Context
+ *   deriveRun?: (job: { input: string, output: string, recipe: string, mode: 'copy' | 'visually-lossless' | 'generation' | 'pcm', t0: number, t1: number }) => Promise<void> }} Context
  */
 
 /** @param {string} command @param {string} code @param {string} message @param {{ next?: string[] }} [extra] @returns {Envelope} */
@@ -795,6 +796,9 @@ async function probeCommand(ctx, words) {
     ...(result.records ?? []).flatMap((/** @type {any} */ record) => record.warnings ?? []),
   ])].sort();
   const target = range ? { type: /** @type {const} */ ('range'), t0: range.t0, t1: range.t1 } : (result.records?.[0]?.target ?? { type: 'file' });
+  /* look matches a clip to its stored range evidence through `.film/cards.json` (path → sha), and probe leaves the
+     card index alone: when the file has no current card, say how to get one instead of leaving the evidence invisible. */
+  const next = knownSha == null ? [`openfilm breakdown card ${file.path}`] : [];
   const value = {
     schema: ENVELOPE_SCHEMA,
     ok: true,
@@ -808,13 +812,14 @@ async function probeCommand(ctx, words) {
     cost: level,
     evidence,
     warnings,
-    next: [],
+    next,
   };
 
   if (ctx.json) return { code: /** @type {const} */ (0), lines: [JSON.stringify(value, null, 2)], ...(stderr.length ? { stderr } : {}) };
   const lines = [`probe  ${file.path}  ${probe}  ${range ? `${range.t0.toFixed(3)}–${range.t1.toFixed(3)}  ` : ''}${level}  ${Date.now() - ctx.started} ms${result.cached ? '  cached' : ''}`];
   for (const record of evidence) lines.push(`evidence  ${record.cap} v${record.version}  ${record.confidence}`);
   for (const warning of warnings) lines.push(`! ${warning}`);
+  for (const step of next) lines.push(`next  ${step}`);
   return { code: /** @type {const} */ (0), lines, ...(stderr.length ? { stderr } : {}) };
 }
 
