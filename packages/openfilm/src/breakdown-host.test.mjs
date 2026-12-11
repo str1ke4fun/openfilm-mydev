@@ -220,6 +220,30 @@ test('probe runs one capability and stores it, and absent models stay unsupporte
   assert.ok((await host.recordsOf(asset.sha256)).some((record) => record.cap === 'stats'));
 });
 
+test('a range probe keeps the asked span as its evidence target; the capability reports frame alignment', async (t) => {
+  const root = await project(t, { 'assets/a.mp4': '' });
+  const host = await createBreakdownHost({ project: root, providers: synthetic() });
+  const asset = {
+    path: 'assets/a.mp4', sha256: 'f'.repeat(64), duration: 4, width: 48, height: 27, fps: 25,
+    video: { codec: 'h264' }, audio: { codec: 'pcm', channels: 1, sampleRate: 8000 }, hasAudio: true,
+  };
+  const source = sourceRefOf(asset, { path: 'assets/a.mp4' });
+
+  /* 1.128 s at 25 fps is 28.2 frames: the tail moves to 1.16 s, more than half a frame away */
+  const asked = { t0: 0.52, t1: 1.128 };
+  const first = await host.probe('range.boundary', { source, range: asked });
+  assert.equal(first.cached, false);
+  const record = first.records[0];
+  assert.deepEqual(record.target, { type: 'range', t0: 0.52, t1: 1.128 }, 'the evidence keeps the span the caller asked for');
+  assert.deepEqual(record.m.frames, { t0: 13, t1: 29 });
+  assert.equal(record.m.deltaMs, 0, 'the start was already on a frame; the end is the edge that moved');
+  assert.ok(record.warnings.includes('range-not-frame-aligned'), JSON.stringify(record.warnings));
+
+  const again = await host.probe('range.boundary', { source, range: asked });
+  assert.equal(again.cached, true);
+  assert.deepEqual(again.records[0].target, record.target, 'the cached answer is about the same asked span');
+});
+
 test('a plan is priced from the project table; a broken table is an error, not free', async (t) => {
   const root = await project(t, {
     'assets/a.mp4': '',

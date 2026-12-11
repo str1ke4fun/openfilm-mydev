@@ -296,23 +296,36 @@ async function knownShas(project) {
 /** Every stored range record of one source; the evidence store's layout is `<sha>/<cap>/<key>.v<n>.json`. */
 async function rangeRecords(project, sha) {
   const base = join(project, '.film', 'analysis', sha);
-  const records = [];
+  /** @type {{ record: any, version: number }[]} */
+  const found = [];
   let caps;
-  try { caps = await readdir(base); } catch { return records; }
+  try { caps = await readdir(base); } catch { return []; }
   for (const cap of caps) {
     let files;
     try { files = await readdir(join(base, cap)); } catch { continue; }
-    for (const name of files.sort()) {
+    /* A set is `<key>.v<n>.json`, and the newest version of a key replaces the older ones. Compare versions as
+       numbers: a lexicographic sort puts v10 before v2, and superseded evidence would win. */
+    /** @type {Map<string, { name: string, version: number }>} */
+    const newest = new Map();
+    for (const name of files) {
       if (!name.endsWith('.json')) continue;
+      const match = /^(.*)\.v(\d+)\.json$/.exec(name);
+      const key = match ? match[1] : name;
+      const version = match ? Number(match[2]) : 0;
+      const had = newest.get(key);
+      if (!had || version > had.version) newest.set(key, { name, version });
+    }
+    for (const { name, version } of newest.values()) {
       try {
         const set = JSON.parse(await readFile(join(base, cap, name), 'utf8'));
         for (const record of Array.isArray(set?.records) ? set.records : []) {
-          if (record?.target?.type === 'range') records.push(record);
+          if (record?.target?.type === 'range') found.push({ record, version });
         }
       } catch { /* an unreadable set is not a warning */ }
     }
   }
-  return records;
+  found.sort((a, b) => b.version - a.version);
+  return found.map((entry) => entry.record);
 }
 
 /**
@@ -331,30 +344,38 @@ function rangeWarnings(row, records) {
   const out = [];
 
   const boundary = records.find((record) => record.cap === 'range.boundary' && matches(record));
+  /* A shot boundary inside the span is not re-measured here: `range.shots` stores it, and `range.boundary` cannot
+     claim it without decoding the whole clip (§6.4). Both records describe the same edge. */
+  const shots = records.find((record) => record.cap === 'range.shots' && matches(record));
+  const edgeWarnings = (/** @type {any} */ record) => (Array.isArray(record?.warnings) ? record.warnings : []);
+  const flags = [
+    ...edgeWarnings(boundary),
+    ...edgeWarnings(shots),
+  ].filter((/** @type {string} */ w) => UNSAFE_EDGE.has(w));
+  if (shots?.m?.startsMidShot === true || shots?.m?.endsMidShot === true) flags.push('cuts-shot');
+  if (flags.length) {
+    out.push({
+      code: 'range-boundary-unsafe', clip: row.id, t: t0,
+      message: `${row.src} ${formatSpan(t0, t1)} has an unsafe edge (${[...new Set(flags)].join(', ')})`,
+    });
+  }
   if (boundary) {
-    const flags = (Array.isArray(boundary.warnings) ? boundary.warnings : []).filter((/** @type {string} */ w) => UNSAFE_EDGE.has(w));
-    if (flags.length) {
-      out.push({
-        code: 'range-boundary-unsafe', clip: row.id, t: t0,
-        message: `${row.src} ${formatSpan(t0, t1)} has an unsafe edge (${[...new Set(flags)].join(', ')})`,
-      });
-    }
     const delta = Number(boundary.m?.deltaMs);
     const offGrid = (Array.isArray(boundary.warnings) ? boundary.warnings : []).includes('range-not-frame-aligned')
       || (Number.isFinite(delta) && delta !== 0);
     if (offGrid) {
       out.push({
         code: 'range-not-frame-aligned', clip: row.id, t: t0,
-        message: `${row.src} ${formatSpan(t0, t1)} does not start on a frame boundary; a render may be off by one frame`,
+        message: `${row.src} ${formatSpan(t0, t1)} is not on the frame grid; a render may be off by one frame`,
       });
     }
   }
 
   const speech = records.find((record) => record.cap === 'range.speech' && matches(record));
   if (speech) {
-    const flags = (Array.isArray(speech.warnings) ? speech.warnings : []).filter((/** @type {string} */ w) => MID_SPEECH.has(w));
+    const speechFlags = (Array.isArray(speech.warnings) ? speech.warnings : []).filter((/** @type {string} */ w) => MID_SPEECH.has(w));
     const mid = speech.m?.startsMidSpeech === true || speech.m?.endsMidSpeech === true;
-    if (flags.length || mid) {
+    if (speechFlags.length || mid) {
       out.push({
         code: 'range-mid-speech', clip: row.id, t: t0,
         message: `${row.src} ${formatSpan(t0, t1)} is cut inside speech; the word may be clipped`,

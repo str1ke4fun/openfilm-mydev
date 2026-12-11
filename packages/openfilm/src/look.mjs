@@ -44,7 +44,17 @@ export async function look(args, opts = {}) {
   try { s = await open(target, { root: opts.root, offline: opts.offline, network: opts.network, transparent: true, launch: opts.launch, playable: true }); }
   catch (e) {
     if (e instanceof FrameError) {
-      if (json) return jsonOnly({ ok: false, files: [] });
+      if (json) {
+        /* The picture will not open, but the edit and its indexes still read: report what a caller can act on
+           (a derived file that went missing, a clip with no media) instead of an empty answer. */
+        let found = { clips: [], warnings: [], duration: null };
+        try {
+          const site = locate(target, opts.root);
+          const { doc } = readFilmFile(readFileSync(join(site.dir, FILM_FILE), 'utf8'));
+          if (doc) found = await lookWarnings({ project: site.root, film: site.entry, doc, assets: readAssets(site.root) });
+        } catch { /* no readable film.html beside this entry: nothing to look through */ }
+        return jsonOnly({ ok: false, duration: found.duration, clips: found.clips, warnings: found.warnings, files: [] });
+      }
       return { ok: false, lines: [`✗ ${e.message}`], files: [] };
     }
     throw e;

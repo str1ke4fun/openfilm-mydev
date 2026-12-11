@@ -289,7 +289,7 @@ openfilm breakdown reject <proposalId> [--because "…"] [--json]
 
 ```
 openfilm breakdown derive <path> --from 3.2 --to 6.8 --recipe trim \
-  [--mode copy|visually-lossless|generation] [--confirm] [--allow-generation] \
+  [--mode copy|visually-lossless|generation|pcm] [--confirm] [--allow-generation] \
   [--proposal <id> | --used] [--json]
 openfilm breakdown derive --list [--json]
 openfilm breakdown derive --show <id> [--json]
@@ -320,7 +320,7 @@ openfilm breakdown derive --gc [--dry-run] [--days 30] [--json]
 | --- | --- | --- |
 | `invalid-range` | 越界、倒置、过短 | 1 |
 | `range-too-short` | 小于 0.1 s | 1 |
-| `invalid-mode` | 不是 `copy`/`visually-lossless`/`generation`（或旧名 `exact`） | 1 |
+| `invalid-mode` | 不是 `copy`/`visually-lossless`/`generation`/`pcm`（或旧名 `exact`）；`pcm` 只属于 `trim-audio` | 1 |
 | `source-changed` | sha 与提案时不一致 | 1 |
 | `needs-confirmation` | 料源/配方需要人工确认，或 A 类缺 `--proposal`/`--used` | 2 |
 | `recipe-unsupported` | 未知配方或参数 | 1 |
@@ -348,7 +348,7 @@ openfilm breakdown derive --gc [--dry-run] [--days 30] [--json]
 | `derived-parent-changed` | 派生件记录的父源 sha 与 `cards.json` 当前 sha 不同 |
 | `derived-generation-high` | 使用 generation ≥ 2 的派生件 |
 
-警告只读已有证据与索引，不重新解码；film 里的 `#t=` 区间按毫秒与证据的 `target{t0,t1}` 匹配，没有证据的区间不报警。
+警告只读已有证据与索引，不重新解码；film 里的 `#t=` 区间按毫秒与证据的 `target{t0,t1}` 匹配，没有证据的区间不报警。证据通过 `.film/cards.json` 的 path→sha 映射到源的证据目录；`probe` 不改写卡片，所以素材没有当前卡片条目时 `look` 无法匹配，`probe` 会在 `next` 里给出 `breakdown card <path>`。
 
 ## 6. 机械层：范围证据与重跑
 

@@ -103,6 +103,29 @@ test('derive refuses without confirmation, outside the source, and when the sour
   assert.equal((await deriveList(root)).length, 0, 'a refused derivation leaves no index entry');
 });
 
+test('a cached derivation whose file is gone is rebuilt, not answered as cached', async (t) => {
+  const { root, input, sha256 } = await project(t);
+  const calls = [];
+  const source = { sha256, path: 'assets/a.mp4', duration: 10, tech: { fps: 30 } };
+  const base = { project: root, input, source, range: { t0: 1.2, t1: 2.8 }, recipe: 'trim', confirm: true, run: writing(calls) };
+  const first = await deriveAsset(base);
+  assert.equal(first.cached, false);
+
+  await rm(join(root, first.asset.path));
+  await assert.rejects(deriveAsset({ ...base, confirm: false }), (error) => error.code === 'needs-confirmation', 'rebuilding writes a file, so it needs confirmation');
+  assert.equal(calls.length, 1, 'a refused rebuild runs nothing');
+
+  const rebuilt = await deriveAsset(base);
+  assert.equal(rebuilt.cached, false);
+  assert.equal(rebuilt.asset.id, first.asset.id, 'the same derivation has the same identity');
+  assert.equal(calls.length, 2);
+  assert.ok((await stat(join(root, rebuilt.asset.path))).size > 0);
+
+  const again = await deriveAsset(base);
+  assert.equal(again.cached, true, 'the rebuilt file is found again');
+  assert.equal(calls.length, 2);
+});
+
 test('generation starts at 1; only a derivation past 2 needs --allow-generation', async (t) => {
   const { root, input, sha256 } = await project(t);
   const calls = [];
@@ -186,6 +209,30 @@ test('derive aligns the span to the source frames and records them', async (t) =
   assert.ok(result.warnings.includes('range-not-frame-aligned'));
 });
 
+test('trim-audio defaults to pcm: a WAV for analysis, as SPEC-019 §7.1 says', async (t) => {
+  const { root, input, sha256 } = await project(t);
+  const calls = [];
+  const result = await deriveAsset({
+    project: root, input, source: { sha256, path: 'assets/a.mp4', duration: 10 }, range: { t0: 1, t1: 2.5 },
+    recipe: 'trim-audio', confirm: true, run: writing(calls),
+  });
+  assert.equal(calls[0].mode, 'pcm');
+  assert.match(result.asset.path, /\.wav$/, 'the analysis copy is PCM in WAV');
+  assert.equal(result.asset.recipe.params.mode, 'pcm');
+
+  const lossy = await deriveAsset({
+    project: root, input, source: { sha256, path: 'assets/a.mp4', duration: 10 }, range: { t0: 1, t1: 2.5 },
+    recipe: 'trim-audio', mode: 'visually-lossless', confirm: true, run: writing(calls),
+  });
+  assert.match(lossy.asset.path, /\.m4a$/, 'a re-encoded audio clip stays AAC');
+  assert.notEqual(lossy.asset.id, result.asset.id, 'the mode is part of the identity');
+
+  await assert.rejects(
+    deriveAsset({ project: root, input, source: { sha256, path: 'assets/a.mp4', duration: 10 }, range: { t0: 1, t1: 2 }, recipe: 'trim', mode: 'pcm', confirm: true, run: writing(calls) }),
+    (error) => error.code === 'invalid-mode' && /trim-audio/.test(error.message),
+  );
+});
+
 test('garbage collection honours age, parent lineage, and only confirmed proposals', async (t) => {
   const { root, input, sha256 } = await project(t);
   const calls = [];
@@ -249,6 +296,10 @@ test('recipe args cut the span asked for; visually-lossless is the default, gene
     '-ss', '2', '-i', 'in.mp4', '-t', '1', '-vn', '-c:a', 'aac', '-b:a', '192k',
     '-map_metadata', '-1', '-fflags', '+bitexact', '-flags', '+bitexact', 'out.m4a',
   ]);
+  assert.deepEqual(recipeArgs({ input: 'in.mp4', output: 'out.wav', recipe: 'trim-audio', mode: 'pcm', t0: 2, t1: 3 }), [
+    '-ss', '2', '-i', 'in.mp4', '-t', '1', '-vn', '-c:a', 'pcm_s16le',
+    '-map_metadata', '-1', '-fflags', '+bitexact', '-flags', '+bitexact', 'out.wav',
+  ]);
   assert.deepEqual(recipeArgs({ input: 'in.mp4', output: 'out.mp4', recipe: 'trim', mode: 'visually-lossless', t0: 1, t1: 2 }), [
     '-ss', '1', '-i', 'in.mp4', '-t', '1', '-c:v', 'libx264', '-preset', 'medium', '-crf', '14',
     '-c:a', 'aac', '-b:a', '192k', '-map_metadata', '-1', '-fflags', '+bitexact', '-flags', '+bitexact', 'out.mp4',
@@ -276,6 +327,24 @@ test('a real ffmpeg writes the derived file and records its version', ffmpeg, as
   assert.ok(Math.abs(duration - 0.6) <= 0.05, `derived duration ${duration} should be 0.6 s`);
   const index = JSON.parse(await readFile(join(root, '.film', 'derived.json'), 'utf8'));
   assert.match(String(index.ffmpeg), /^ffmpeg version/);
+});
+
+test('a real ffmpeg writes an analysis copy as PCM WAV', ffmpeg, async (t) => {
+  const { root } = await project(t);
+  const input = join(root, 'assets', 'real.mp4');
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=30:duration=1.2',
+    '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1.2', '-shortest', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', input],
+  { stdio: 'ignore', timeout: 120_000 });
+  const sha256 = await sha256OfFile(input);
+  const result = await deriveAsset({
+    project: root, input, source: { sha256, path: 'assets/real.mp4', duration: 1.2, tech: { fps: 30 } },
+    range: { t0: 0.2, t1: 0.8 }, recipe: 'trim-audio', confirm: true,
+  });
+  assert.equal(result.asset.recipe.params.mode, 'pcm');
+  assert.match(result.asset.path, /\.wav$/);
+  const codec = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name', '-of', 'csv=p=0',
+    join(root, result.asset.path)], { encoding: 'utf8' }).trim();
+  assert.equal(codec, 'pcm_s16le');
 });
 
 test('a real ffmpeg copy request falls back when the start is not a keyframe', ffmpeg, async (t) => {

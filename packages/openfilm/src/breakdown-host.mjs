@@ -503,13 +503,15 @@ export async function createBreakdownHost({
       /** @type {import('../../breakdown/src/schema/evidence.mjs').EvidenceRecord['target'] | undefined} */
       let target;
       if (range) {
-        let normalized;
+        let asked;
         try {
-          normalized = lib.normalizeRange({ t0: range.t0, t1: range.t1, duration: source?.duration, fps: source?.tech?.fps });
+          /* The evidence target keeps the span the caller asked for: `look` matches stored evidence to film clips by
+             milliseconds, and snapping to frames belongs to `range.boundary`, which records `frames`/`deltaMs`. */
+          asked = lib.normalizeRange({ t0: Number(range.t0), t1: Number(range.t1), duration: source?.duration });
         } catch (error) {
           throw new HostError('invalid-range', error instanceof Error ? error.message : String(error));
         }
-        target = { type: 'range', t0: normalized.t0, t1: normalized.t1 };
+        target = { type: 'range', t0: asked.t0, t1: asked.t1 };
       } else if (String(id).startsWith('range.')) {
         throw new HostError('invalid-range', `${id} needs an explicit range (--range t0:t1)`);
       }

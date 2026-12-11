@@ -596,6 +596,21 @@ test('probe runs one capability and leaves the card index alone', async (t) => {
   assert.match(human.lines.join('\n'), /evidence {2}shots v1 {2}exact/);
 });
 
+test('probe names the card to build when the file has no current one, because look reads evidence through that index', async (t) => {
+  const root = await project(t, { files: ['assets/a.mp4'] });
+  const host = cardHostOf([{ ...oneVideo[0], abs: join(root, 'assets/a.mp4') }], {
+    probe: () => ({ id: 'shots', caps: ['shots'], costMs: 1, records: [] }),
+  });
+
+  const result = await breakdownCommand(['probe', 'assets/a.mp4', '--shots', '--json'], { cwd: root, makeHost: host.makeHost });
+  assert.equal(result.code, 0, (result.stderr ?? []).join('\n'));
+  const value = JSON.parse(result.lines.join('\n'));
+  assert.deepEqual(value.next, ['openfilm breakdown card assets/a.mp4']);
+
+  const human = await breakdownCommand(['probe', 'assets/a.mp4', '--shots'], { cwd: root, makeHost: host.makeHost });
+  assert.match(human.lines.join('\n'), /next {2}openfilm breakdown card assets\/a\.mp4/);
+});
+
 test('probe --cap runs any registered capability and keeps md and l', async (t) => {
   const root = await project(t, { files: ['assets/a.mp4'] });
   const host = cardHostOf([{ ...oneVideo[0], abs: join(root, 'assets/a.mp4') }], {

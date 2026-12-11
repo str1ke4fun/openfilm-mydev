@@ -7,7 +7,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createReadStream, existsSync } from 'node:fs';
 import { mkdir, rename, rm, stat } from 'node:fs/promises';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { loadBreakdown } from './breakdown-host.mjs';
@@ -16,15 +16,16 @@ import { openProposals } from './proposals-store.mjs';
 import { ffmpeg } from './shared.mjs';
 import { projectUsage } from './workspace.mjs';
 
-/** The encoding modes a recipe may run in (SPEC-019 §7.2). `exact` is the old name for `visually-lossless`. */
-export const MODES = /** @type {const} */ (['copy', 'visually-lossless', 'generation']);
+/** The encoding modes a recipe may run in (SPEC-019 §7.2). `exact` is the old name for `visually-lossless`; `pcm` is
+ * the analysis copy of `trim-audio` (PCM in WAV) and is refused for any other recipe. */
+export const MODES = /** @type {const} */ (['copy', 'visually-lossless', 'generation', 'pcm']);
 
-/** @typedef {'copy' | 'visually-lossless' | 'generation'} DeriveMode */
+/** @typedef {'copy' | 'visually-lossless' | 'generation' | 'pcm'} DeriveMode */
 
 /** Recipes v1: A-class only (the content is kept; only its extent changes). */
 export const RECIPES = Object.freeze(/** @type {Record<string, { id: string, version: number, class: 'A' | 'B' | 'C', extension?: string, defaultMode: DeriveMode }>} */ ({
   trim: { id: 'trim', version: 1, class: 'A', extension: 'mp4', defaultMode: 'visually-lossless' },
-  'trim-audio': { id: 'trim-audio', version: 1, class: 'A', extension: 'm4a', defaultMode: 'visually-lossless' },
+  'trim-audio': { id: 'trim-audio', version: 1, class: 'A', extension: 'm4a', defaultMode: 'pcm' },
 }));
 
 /** Generation 2 is the last free one: a derivation past it needs `--allow-generation`. */
@@ -66,7 +67,8 @@ export function canonicalMode(mode) {
 /**
  * The ffmpeg arguments a recipe needs. `copy` keeps the source streams untouched; the re-encoding modes are frame
  * exact. `visually-lossless` is the default (CRF 14, medium); `generation` is the fast tier for material an image or
- * video model reads rather than a person (CRF 18, veryfast). `trim-audio` keeps only the sound.
+ * video model reads rather than a person (CRF 18, veryfast); `pcm` is the analysis copy of an audio trim
+ * (pcm_s16le WAV, SPEC-019 §7.2). `trim-audio` keeps only the sound.
  * @param {{ input: string, output: string, recipe: string, mode: DeriveMode, t0: number, t1: number }} job
  * @returns {string[]}
  */
@@ -76,6 +78,7 @@ export function recipeArgs({ input, output, recipe, mode, t0, t1 }) {
     if (recipe === 'trim-audio') return [...seek, '-vn', '-c:a', 'copy', output];
     return [...seek, '-c', 'copy', '-avoid_negative_ts', 'make_zero', output];
   }
+  if (mode === 'pcm') return [...seek, '-vn', '-c:a', 'pcm_s16le', ...METADATA, output];
   const audio = recipe === 'trim-audio' ? ['-vn', '-c:a', 'aac', '-b:a', '192k'] : ['-c:a', 'aac', '-b:a', '192k'];
   if (recipe === 'trim-audio') return [...seek, ...audio, ...METADATA, output];
   if (mode === 'generation') {
@@ -150,7 +153,7 @@ const parentOf = (assets, source) => assets.find((asset) => asset.path === sourc
  *   source: { sha256: string, path: string, duration?: number, fps?: number, tech?: { fps?: number } },
  *   range: { t0: number, t1: number },
  *   recipe: string,
- *   mode?: 'copy' | 'visually-lossless' | 'exact' | 'generation',
+ *   mode?: 'copy' | 'visually-lossless' | 'exact' | 'generation' | 'pcm',
  *   confirm?: boolean,
  *   allowGeneration?: boolean,
  *   createdBy?: { kind: 'llm' | 'human' | 'tool', id: string },
@@ -169,6 +172,9 @@ export async function deriveAsset(options) {
   const recipe = RECIPES[recipeName];
   if (!recipe) throw new DeriveError('recipe-unsupported', `no recipe ${recipeName}; recipes: ${Object.keys(RECIPES).join(', ')}`);
   let mode = canonicalMode(options.mode ?? recipe.defaultMode);
+  if (mode === 'pcm' && recipe.id !== 'trim-audio') {
+    throw new DeriveError('invalid-mode', 'pcm is an analysis copy of sound; use --recipe trim-audio');
+  }
 
   const fps = Number(source.tech?.fps ?? source.fps);
   const hasFps = Number.isFinite(fps) && fps > 0;
@@ -201,7 +207,10 @@ export async function deriveAsset(options) {
   }
 
   const paramsOf = (/** @type {DeriveMode} */ which) => ({ mode: which, ...(hasFps ? { fps } : {}) });
-  const extension = recipe.extension ? `.${recipe.extension}` : extname(source.path) || '.mp4';
+  /* the analysis copy is a WAV; every other audio mode stays the recipe's container */
+  const extension = recipe.extension
+    ? `.${mode === 'pcm' ? 'wav' : recipe.extension}`
+    : extname(source.path) || '.mp4';
   /** @type {string | null} */
   let temporary = null;
   try {
@@ -211,7 +220,12 @@ export async function deriveAsset(options) {
       const key = lib.derivationKey({ parentSha256: source.sha256, t0: span.t0, t1: span.t1, recipe: { ...recipeRef, params } });
       const id = lib.derivedId(key);
       const had = index.get(id);
-      if (had) return { asset: had, cached: true, key, warnings };
+      if (had) {
+        if (existsSync(onDisk(project, had.path))) return { asset: had, cached: true, key, warnings };
+        /* The index remembers a file that is gone (deleted by hand, or a restore that missed it): forget it and write
+           it again rather than answering `cached: true` for a file that is not there. */
+        index.remove(id);
+      }
 
       if (!confirm) throw new DeriveError('needs-confirmation', `deriving ${source.path} ${span.t0}–${span.t1} writes a file; pass --confirm`);
 
