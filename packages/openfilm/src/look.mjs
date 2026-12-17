@@ -3,6 +3,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
+import { findSubtitles } from './auto-edit/observation.mjs';
 import { FILM_FILE, readFilmFile } from './film-doc.mjs';
 import { FrameError, launch, SOFTWARE_GL } from './host.mjs';
 import { LOUDNESS_SLACK, TRUE_PEAK } from './loudness.mjs';
@@ -28,7 +29,7 @@ export async function look(args, opts = {}) {
   const { film: target, at, range, moments } = parseTarget(args);
   if (MEDIA.test(target)) {
     const result = await lookMedia(target, at, range, opts, moments);
-    return opts.json ? jsonOnly(structuredFor(result)) : result;
+    return opts.json ? jsonOnly(structuredFor(result), { subtitles: findSubtitles(dirname(resolve(target)), basename(target)).items }) : result;
   }
   /* --json of a project is the same look, drawn as it always is, with one JSON object as its only output line */
   const isProject = (() => { try { return locate(target, opts.root).isFilm; } catch { return false; } })();
@@ -37,7 +38,9 @@ export async function look(args, opts = {}) {
   const several = moments.length > 1;
   if (opts.full) {
     const result = await lookRendered(target, at, range, opts);
-    return opts.json ? jsonOnly(structuredFor(result)) : result;
+    let where = null;
+    try { const site = locate(target, opts.root); if (site.isFilm) where = { project: site.root, film: site.entry }; } catch { /* loose file */ }
+    return opts.json ? jsonOnly(structuredFor(result), where ?? {}) : result;
   }
   let s;
   /* `playable`: footage the browser does not decode (ProRes; HEVC without a chip for it) is looked at through a copy it plays */
@@ -48,12 +51,14 @@ export async function look(args, opts = {}) {
         /* The picture will not open, but the edit and its indexes still read: report what a caller can act on
            (a derived file that went missing, a clip with no media) instead of an empty answer. */
         let found = { clips: [], warnings: [], duration: null };
+        let where = {};
         try {
           const site = locate(target, opts.root);
-          const { doc } = readFilmFile(readFileSync(join(site.dir, FILM_FILE), 'utf8'));
-          if (doc) found = await lookWarnings({ project: site.root, film: site.entry, doc, assets: readAssets(site.root) });
+          where = { project: site.root, film: site.entry };
+          const { doc, layout } = readFilmFile(readFileSync(join(site.dir, FILM_FILE), 'utf8'));
+          if (doc) found = await lookWarnings({ project: site.root, film: site.entry, doc, layout, assets: readAssets(site.root) });
         } catch { /* no readable film.html beside this entry: nothing to look through */ }
-        return jsonOnly({ ok: false, duration: found.duration, clips: found.clips, warnings: found.warnings, files: [] });
+        return jsonOnly({ ok: false, duration: found.duration, clips: found.clips, warnings: found.warnings, files: [], ...where });
       }
       return { ok: false, lines: [`✗ ${e.message}`], files: [] };
     }
@@ -261,13 +266,14 @@ export async function look(args, opts = {}) {
     const n = m.sounds.length;
     const head = `film  ${m.width}×${m.height} · ${m.duration != null ? fmt(m.duration) : 'no duration'} · ${n} sound${n === 1 ? '' : 's'}`;
     if (json) {
-      const { doc } = (() => {
+      const { doc, layout } = (() => {
         try { return readFilmFile(readFileSync(join(s.dir, FILM_FILE), 'utf8')); }
-        catch { return { doc: null }; }
+        catch { return { doc: null, layout: null }; }
       })();
-      const found = doc ? await lookWarnings({ project: s.root, film: s.entry, doc, assets: readAssets(s.root) }) : { clips: [], warnings: [], duration: null };
+      const found = doc ? await lookWarnings({ project: s.root, film: s.entry, doc, layout, assets: readAssets(s.root) }) : { clips: [], warnings: [], duration: null };
       return jsonOnly({
         ok: errors.length === 0,
+        project: s.root, film: s.entry,
         duration: Number.isFinite(m.duration) ? m.duration : found.duration,
         clips: found.clips, mix: s.mixLoudness ?? null, warnings: found.warnings, files,
       });
@@ -279,8 +285,8 @@ export async function look(args, opts = {}) {
 }
 
 /** The `--json` answer: one line, the value, and the pictures look wrote (paths a caller may keep). */
-function jsonOnly(value) {
-  const composed = structuredLook(value);
+function jsonOnly(value, extra = {}) {
+  const composed = structuredLook({ ...extra, ...value });
   return { ok: composed.ok, lines: [JSON.stringify(composed)], files: value.files ?? [] };
 }
 
@@ -549,14 +555,18 @@ async function lookMedia(target, at, range, opts, moments = []) {
 export const WORDS_AFTER_S = 30;
 
 /**
- * Footage with sound and no transcript beside it (`<name>.vtt`, as `get asr` writes one): the command that gives its
- * words, timed, in one run. What is said is read there, not guessed from frame after frame.
+ * Footage with a transcript beside it (found through `findSubtitles`, the same discovery `look --json` and the
+ * observation axis use: any video with a VTT, however short and whether or not it carries sound), or footage with
+ * sound and no transcript yet, pointed at its words. What is said is read there, not guessed frame after frame.
  * @param {string} file @param {{ video: boolean, audio: boolean, dur: number }} facts
  */
 export function wordsLine(file, { video, audio, dur }) {
-  if (!video || !audio || !(dur >= WORDS_AFTER_S)) return [];
-  const vtt = join(dirname(file), `${basename(file, extname(file))}.vtt`);
-  if (existsSync(vtt)) return [`♪ its words: ${shown(vtt)}`];
+  if (!video) return [];
+  const root = dirname(file);
+  const same = findSubtitles(root, basename(file)).items.find((item) => item.kind === 'same-name');
+  if (same) return [`♪ its words: ${shown(join(root, same.path))}`];
+  if (!audio || !(dur >= WORDS_AFTER_S)) return [];
+  const vtt = join(root, `${basename(file, extname(file))}.vtt`);
   const src = /\s/.test(shown(file)) ? `"${shown(file)}"` : shown(file);
   return [`♪ no transcript beside it yet: \`openfilm get asr --src ${src}\` writes its words, each timed, in ${basename(vtt)}; read them to know what is said and where, rather than frames`];
 }

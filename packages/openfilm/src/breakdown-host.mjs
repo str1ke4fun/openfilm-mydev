@@ -4,7 +4,9 @@
  * shared by the CLI and Studio. Nothing here writes into the project except `cardsOf`, which stores evidence under
  * `.film/analysis/`; the read commands build the same host and never create a folder.
  */
-import { mkdir, open, readFile, rm, stat } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { mkdir, open, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { openCards } from './cards-store.mjs';
@@ -53,8 +55,19 @@ export const analysisDir = (project) => join(resolve(project), ...ANALYSIS_DIR.s
 /** @param {string} p */
 const posix = (p) => String(p).replace(/\\/g, '/');
 
-/** Same path, however the file system spells its case. */
+/** Same path, however the file system spells its case. @param {string} a @param {string} b */
 const samePath = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
+
+/** The sha256 of a file's bytes, streamed so a long source does not sit in memory. @param {string} abs */
+function sha256File(abs) {
+  return new Promise((/** @type {(v: string) => void} */ keep, /** @type {(e: any) => void} */ fail) => {
+    const hash = createHash('sha256');
+    createReadStream(abs)
+      .on('data', (chunk) => hash.update(chunk))
+      .on('error', fail)
+      .on('end', () => keep(hash.digest('hex')));
+  });
+}
 
 /** @type {Map<string, any>} */
 const modules = new Map();
@@ -103,7 +116,7 @@ export function sourceRefOf(asset, { path, abs, bytes } = {}) {
     id: posix(path ?? asset.path),
     ...(abs ? { uri: pathToFileURL(abs).href } : {}),
     sha256: String(asset.sha256).toLowerCase(),
-    ...(Number.isFinite(bytes) && bytes >= 0 ? { bytes } : {}),
+    ...(bytes != null && Number.isFinite(bytes) && bytes >= 0 ? { bytes } : {}),
     duration: Number.isFinite(asset.duration) && asset.duration > 0 ? asset.duration : 0,
     tech,
   };
@@ -340,13 +353,39 @@ export async function createBreakdownHost({
 
       if (/^[0-9a-fA-F]{6,64}$/.test(text)) {
         const prefix = text.toLowerCase();
+        /* 1. the cards index, when it has a matching entry */
         const cards = await openCards(root);
         const hit = Object.entries(cards.raw.media)
           .find(([, entry]) => typeof entry.sha256 === 'string' && entry.sha256.toLowerCase().startsWith(prefix));
-        if (!hit) throw new HostError('not-found', `no material card has a sha256 starting ${prefix}`);
-        const file = media.find((entry) => samePath(entry.path, posix(hit[0])));
-        if (!file) throw new HostError('not-found', `${hit[0]} has a card but is not in the project now`);
-        return file;
+        if (hit) {
+          const file = media.find((entry) => samePath(entry.path, posix(hit[0])));
+          if (!file) throw new HostError('not-found', `${hit[0]} has a card but is not in the project now`);
+          return file;
+        }
+        /* 2. the asset manifest's verified sha256: the file's bytes must still hash to it */
+        try {
+          const manifest = JSON.parse(await readFile(join(root, '.film', 'assets.json'), 'utf8'));
+          for (const asset of Array.isArray(manifest?.assets) ? manifest.assets : []) {
+            const sha = typeof asset?.sha256 === 'string' ? asset.sha256.toLowerCase() : '';
+            if (!sha.startsWith(prefix)) continue;
+            const file = media.find((entry) => samePath(entry.path, posix(asset.path)));
+            if (!file) continue;
+            const real = await sha256File(file.abs).catch(() => null);
+            if (real === sha) return file;
+          }
+        } catch { /* no manifest: the analysis store may still identify the file */ }
+        /* 3. stored analysis directories are keyed by the content sha256: hash the project's media to find which it is */
+        /** @type {string[]} */
+        let dirs = [];
+        try { dirs = await readdir(analysisDir(root)); } catch { /* no analysis store */ }
+        const wanted = new Set(dirs.filter((name) => /^[0-9a-fA-F]{64}$/.test(name) && name.toLowerCase().startsWith(prefix)).map((name) => name.toLowerCase()));
+        if (wanted.size) {
+          for (const file of media) {
+            const real = await sha256File(file.abs).catch(() => null);
+            if (real && wanted.has(real)) return file;
+          }
+        }
+        throw new HostError('not-found', `no material card or stored analysis has a sha256 starting ${prefix}`);
       }
 
       if (isAbsolute(text)) {
@@ -370,7 +409,7 @@ export async function createBreakdownHost({
      * @param {{ sha256?: string }} [options]
      */
     async sourceOf(file, { sha256 } = {}) {
-      const entry = typeof file === 'string' ? await this.lookup(file) : file;
+      const entry = typeof file === 'string' ? await /** @type {any} */ (this).lookup(file) : file;
       const asset = await inspect(entry.abs, { sha256 });
       const cut = entry.path.lastIndexOf('/');
       const role = inferRole({ path: entry.path, dir: cut > 0 ? entry.path.slice(0, cut) : undefined });
@@ -381,7 +420,7 @@ export async function createBreakdownHost({
     /** Every evidence record the store holds for one source. @param {string} sha256 */
     async recordsOf(sha256) {
       const sets = await store.list({ source: String(sha256).toLowerCase() });
-      return sets.flatMap((set) => set.records);
+      return sets.flatMap((/** @type {any} */ set) => set.records);
     },
 
     /**
@@ -390,7 +429,7 @@ export async function createBreakdownHost({
      * @param {any} source
      */
     async audioMapOf(source) {
-      const records = (await this.recordsOf(source.sha256)).filter((record) => lib.isAudioCap(record.cap));
+      const records = (await /** @type {any} */ (this).recordsOf(source.sha256)).filter((/** @type {any} */ record) => lib.isAudioCap(record.cap));
       return lib.buildAudioMap({ source: { sha256: source.sha256, duration: source.duration }, records });
     },
 
@@ -414,7 +453,7 @@ export async function createBreakdownHost({
      * @param {any} source
      */
     async tagCardOf(source) {
-      const records = await this.recordsOf(source.sha256);
+      const records = await /** @type {any} */ (this).recordsOf(source.sha256);
       return lib.projectTagCard({ source, records, providers: all });
     },
 
@@ -425,7 +464,7 @@ export async function createBreakdownHost({
      * @param {{ tagCard: any, field: string, toolId: string, source: any }} parts
      */
     async buildEnrichPlan({ tagCard, field, toolId, source }) {
-      const tool = lib.toolsForField(field, { providers: all }).find((entry) => entry.id === toolId);
+      const tool = lib.toolsForField(field, { providers: all }).find((/** @type {any} */ entry) => entry.id === toolId);
       if (!tool) throw new HostError('tool-unavailable', `${toolId} cannot fill ${field} in this environment`);
       const prices = await pricesOf();
       return lib.buildPlan({
@@ -445,7 +484,7 @@ export async function createBreakdownHost({
      * @param {{ tagCard: any, sourceSha: string, now?: Date }} current
      */
     planStatus(plan, { tagCard, sourceSha, now = new Date() }) {
-      const tool = lib.toolsForField(plan.field, { providers: all }).find((entry) => entry.id === plan.tool.id);
+      const tool = lib.toolsForField(plan.field, { providers: all }).find((/** @type {any} */ entry) => entry.id === plan.tool.id);
       if (!tool) return { ok: false, reason: 'tool-changed' };
       return lib.planMatches(plan, {
         tagCard,
@@ -493,7 +532,7 @@ export async function createBreakdownHost({
      * record says `unsupported` so a reader never turns "not measured" into 0%. Range capabilities require an
      * explicit `[t0, t1)`; a stored range probe is a pure function and may come back `cached: true`.
      * @param {string} id
-     * @param {{ source: any, range?: { t0: number, t1: number }, level?: 'S' | 'M' | 'L' | 'XL', wallMs?: number }} [options]
+     * @param {{ source?: any, range?: { t0: number, t1: number }, level?: 'S' | 'M' | 'L' | 'XL', wallMs?: number }} [options]
      */
     async probe(id, { source, range, level = 'M', wallMs = 120_000 } = {}) {
       engine.registry.get(id); // an unknown id fails here, before any work

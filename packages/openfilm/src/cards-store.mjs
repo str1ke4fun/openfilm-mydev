@@ -123,7 +123,7 @@ export async function openCards(project) {
  * The state to show for an entry now. A file whose size or time changed since the card was written is `stale`: its
  * numbers are still in the file but must not be read as this file's.
  * @param {CardEntry | undefined} entry
- * @param {{ size?: number, mtime?: number }} [now]
+ * @param {{ size?: number, mtime?: number, [key: string]: any }} [now]
  * @returns {'none' | 'running' | 'partial' | 'done' | 'stale' | 'failed'}
  */
 export function stateOf(entry, { size, mtime } = {}) {

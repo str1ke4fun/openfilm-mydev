@@ -584,7 +584,14 @@ test('probe runs one capability and leaves the card index alone', async (t) => {
   assert.equal(value.probe, 'shots');
   assert.equal(value.cost, 'M');
   assert.deepEqual(value.media, { path: 'assets/a.mp4', sha256: 'a'.repeat(64) });
-  assert.deepEqual(value.evidence, [{ cap: 'shots', version: 1, confidence: 'exact', m: { times: [3.2, 11.7, 26.4], count: 3 } }]);
+  assert.equal(value.evidence.length, 1);
+  assert.equal(value.evidence[0].cap, 'shots');
+  assert.equal(value.evidence[0].version, 1);
+  assert.equal(value.evidence[0].methodVersion, 1);
+  assert.equal(value.evidence[0].confidence, 'exact');
+  assert.deepEqual(value.evidence[0].m, { times: [3.2, 11.7, 26.4], count: 3 });
+  assert.deepEqual(value.evidence[0].target, { type: 'file' });
+  assert.match(value.evidence[0].evidenceId, /^ev_[0-9a-f]{16}$/, 'probe records carry a stable evidence id');
   assert.deepEqual(value.warnings, []);
   assert.equal(host.probeCalls[0].id, 'shots');
   assert.equal(host.probeCalls[0].level, 'M');
@@ -633,14 +640,17 @@ test('probe --cap runs any registered capability and keeps md and l', async (t) 
   assert.equal(result.code, 0, (result.stderr ?? []).join('\n'));
   const value = JSON.parse(result.lines.join('\n'));
   assert.equal(value.probe, 'motion');
-  assert.deepEqual(value.evidence, [{
-    cap: 'motion',
-    version: 2,
-    confidence: 'estimated',
-    m: { pan: 0.2 },
-    md: { polynomial: [1, -0.1], r2: 0.94 },
-    l: { direction: 'right' },
-  }]);
+  assert.equal(value.evidence.length, 1);
+  const motion = value.evidence[0];
+  assert.equal(motion.cap, 'motion');
+  assert.equal(motion.version, 2);
+  assert.equal(motion.methodVersion, 2);
+  assert.equal(motion.confidence, 'estimated');
+  assert.deepEqual(motion.m, { pan: 0.2 });
+  assert.deepEqual(motion.md, { polynomial: [1, -0.1], r2: 0.94 });
+  assert.deepEqual(motion.l, { direction: 'right' });
+  assert.deepEqual(motion.target, { type: 'file' });
+  assert.match(motion.evidenceId, /^ev_[0-9a-f]{16}$/);
   assert.equal(host.probeCalls[0].id, 'motion');
 
   const unknown = cardHostOf([{ ...oneVideo[0], abs: join(root, 'assets/a.mp4') }], {
@@ -1194,6 +1204,10 @@ test('ranges reads stored evidence, groups by span, and filters by claim and use
     evidenceIds: ['b-1', 'l-1'],
     warnings: ['loudness-approximated'],
     used: 1,
+    intersections: [{
+      clipId: 'a', track: 0, source: [3.2, 6.8], timeline: [0, 3.6],
+      speed: 1, visibility: 'unknown', match: 'direct',
+    }],
   });
   assert.equal(value.ranges[1].t0, 8);
   assert.equal(value.ranges[1].claim, null, 'a proposed claim is not shown until it is confirmed');

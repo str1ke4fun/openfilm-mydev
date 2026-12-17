@@ -58,8 +58,8 @@ export async function manifestFor(project, { write = false, check = false } = {}
   }
 
   const existing = readManifest(root);
-  const before = new Map((existing?.assets ?? []).filter((a) => a && typeof a.path === 'string').map((asset) => [asset.path, asset]));
-  const taken = new Set((existing?.assets ?? []).map((asset) => asset?.id).filter(Boolean));
+  const before = new Map((existing?.assets ?? []).filter((/** @type {any} */ a) => a && typeof a.path === 'string').map((/** @type {any} */ asset) => [asset.path, asset]));
+  const taken = new Set((existing?.assets ?? []).map((/** @type {any} */ asset) => asset?.id).filter(Boolean));
   const scan = await inspectPath(root, { root });
   let next = 1;
   const assets = scan.assets.map((asset) => {
@@ -84,7 +84,7 @@ export async function manifestFor(project, { write = false, check = false } = {}
     };
   });
 
-  const oldCoverage = new Map((existing?.coverage?.sources ?? []).map((source) => [source.assetId, source]));
+  const oldCoverage = new Map((existing?.coverage?.sources ?? []).map((/** @type {any} */ source) => [source.assetId, source]));
   const manifest = {
     version: MANIFEST_VERSION,
     generatedAt: new Date().toISOString(),
@@ -148,7 +148,7 @@ async function checkManifest(root, manifest) {
 }
 
 /** The files the project's film.html plays, in its current edit. Empty when it cannot be read. */
-function usedFiles(root) {
+function usedFiles(/** @type {string} */ root) {
   const file = join(root, 'film.html');
   if (!existsSync(file)) return new Set();
   const { doc } = readFilmFile(readFileSync(file, 'utf8'));
@@ -164,7 +164,7 @@ function usedFiles(root) {
 }
 
 /** A file's sha256, streamed. */
-async function sha256Of(file) {
+async function sha256Of(/** @type {string} */ file) {
   const hash = createHash('sha256');
   for await (const piece of createReadStream(file)) hash.update(piece);
   return hash.digest('hex');

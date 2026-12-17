@@ -395,4 +395,11 @@ test("a long video with sound and no transcript beside it is pointed at its word
   assert.match(wordsLine(join(dir, 'my take.mp4'), facts)[0], /--src "[^"]*my take\.mp4"/, 'a path with a space is quoted');
   writeFileSync(join(dir, 'talk.vtt'), 'WEBVTT\n');
   assert.match(wordsLine(file, facts)[0], /its words: \S*talk\.vtt$/);
+  /* a transcript beside a short clip is named too: subtitle discovery has no duration threshold, and a silent
+     video with a VTT still has words to read */
+  const short = join(dir, 'short.mp4');
+  assert.deepEqual(wordsLine(short, { video: true, audio: true, dur: 2 }), [], 'no transcript, short: nothing to point at');
+  writeFileSync(join(dir, 'short.vtt'), 'WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nhi\n');
+  assert.match(wordsLine(short, { video: true, audio: true, dur: 2 })[0], /its words: \S*short\.vtt$/);
+  assert.match(wordsLine(short, { video: true, audio: false, dur: 1 })[0], /its words: \S*short\.vtt$/);
 });
