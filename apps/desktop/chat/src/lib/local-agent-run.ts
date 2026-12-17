@@ -33,6 +33,7 @@ import { translate } from '@/i18n';
 import { isEmptyBackgroundTurn, opensUnprompted } from '@/lib/unprompted';
 import { baseName, titleFile } from '@/lib/step-file';
 import { reduceTranscript, type TranscriptItem, type TranscriptPlanEntry } from '@/lib/agent-transcript';
+import { prepareTurnContext, type PreparedTurnContext } from '@/lib/auto-edit-context';
 import {
   desktopBridge,
   type LocalAgentAnswer,
@@ -543,6 +544,10 @@ interface LiveSession {
   /** the project and the conversation it is the session of */
   projectId: string;
   conversation: string;
+  /** Studio's project id, for the context route; absent when the page did not supply one */
+  studioProjectId?: string | null;
+  /** the model channel the stored context cursor belongs to (changed channel rebuilds the short summary) */
+  modelChannel?: string | null;
 }
 
 const sessions = new Map<string, LiveSession>();
@@ -766,6 +771,7 @@ export function useLocalAgentTurn(turnId: string | null): { turn: LocalAgentTurn
  */
 export async function runLocalAgentTurn({
   projectId,
+  studioProjectId = null,
   conversation,
   resume = null,
   agent,
@@ -776,10 +782,13 @@ export async function runLocalAgentTurn({
   onSessionInfo,
   onOptions,
   onStarted,
+  onSent,
   meta,
   images,
 }: {
   projectId: string;
+  /** Studio's project id, for the same-origin auto-edit context route (`projectId` is the folder path). */
+  studioProjectId?: string | null;
   /** the chat's conversation: each has its own session of the agent's */
   conversation: string;
   /** the agent's own id of this conversation, from a turn before (ProjectSessionItem.agentSessions) */
@@ -798,6 +807,8 @@ export async function runLocalAgentTurn({
   onOptions?: (options: LocalAgentSessionInfo['configOptions']) => void;
   /** Called once the agent has the message: its first event of the turn, or the turn's end without one. */
   onStarted?: () => void;
+  /** Called once the send actually succeeded: commits reminders and skills that preparation left untouched. */
+  onSent?: () => void;
 }): Promise<{ stopReason: string; lastTurnId: string }> {
   const bridge = desktopBridge()?.localAgents;
   if (!bridge) throw new Error('This needs the OpenFilm Mac app.');
@@ -808,12 +819,14 @@ export async function runLocalAgentTurn({
 
   const sessionKey = `${projectId}:${conversation}:${agent}`;
   let session = sessions.get(sessionKey);
+  /** resume failed for this turn: rebuild the short context summary instead of sending a stale incremental one */
+  let rebuildContext = false;
   if (!session || session.cwd !== cwd) {
     const started = await bridge.start(agent, cwd, resume, meta);
     if (!started.ok) {
       throw Object.assign(new Error(started.error), { code: started.code, install: started.install });
     }
-    session = { key: started.key, agent, cwd, info: started.info, projectId, conversation };
+    session = { key: started.key, agent, cwd, info: started.info, projectId, conversation, studioProjectId };
     sessions.set(sessionKey, session);
     tellContext();
     onSessionInfo?.(started.info);
@@ -821,7 +834,10 @@ export async function runLocalAgentTurn({
     if (resume && (!started.info.resumed || started.info.sessionId !== resume)) {
       text = withConversationSoFar(loadLocalAgentTurns(projectId, conversation).filter((x) => x.turn.id !== turn.turnId), text);
       turn.notice('agent.sessionNotResumed');
+      rebuildContext = true;
     }
+  } else if (studioProjectId) {
+    session.studioProjectId = studioProjectId;
   }
   /* a turn the agent was working on by itself ends as the person writes */
   endUnprompted(session.key);
@@ -861,13 +877,37 @@ export async function runLocalAgentTurn({
     for (const entry of picked.filter((entry) => !isModel(entry))) await setOption(entry);
     onOptions?.(live.info.configOptions);
 
+    /* Context is requested once the resume result and model options are settled. Preparing it is pure data work:
+       the cursor, reminders and skillsGiven are committed only after the prompt actually succeeds. */
+    const modelValue = live.info.configOptions?.find((o) => o.category === 'model')?.currentValue;
+    const modelNow = modelValue == null ? null : String(modelValue);
+    const modelChanged = live.modelChannel !== undefined && live.modelChannel !== modelNow;
+    live.modelChannel = modelNow;
+    let contextPrepared: PreparedTurnContext | null = null;
+    if (studioProjectId) {
+      contextPrepared = await prepareTurnContext({
+        studioProjectId,
+        conversation,
+        harnessSessionId: live.info.sessionId ?? resume ?? null,
+        turnId: turn.turnId,
+        turnSeq: Math.max(1, (meta?.turnNo ?? turn.turnNo) + 1),
+        kind: 'prompt',
+        rebuild: rebuildContext || modelChanged,
+      });
+      if (contextPrepared.status !== 'ok') turn.notice('agent.contextUnavailable');
+    }
+
     /* where it is and how to work (the project, the `openfilm` manual, Studio already open) it was told when the
-       session started (apps/desktop src/agents.mjs INSTRUCTIONS): the message goes as the person wrote it */
-    const r = await bridge.prompt(key, text, meta, images?.length ? images : undefined);
+       session started (apps/desktop src/agents.mjs INSTRUCTIONS): the message goes as the person wrote it, with the
+       short project context assembled by the shell after capability filtering */
+    const r = await bridge.prompt(key, text, meta, images?.length ? images : undefined, contextPrepared?.context ?? undefined);
     /* The answer to the prompt can overtake its last updates (the closing words of its reply): stop
        listening only once they have stopped coming, or the saved reply ends mid-sentence. */
     await drain(last());
     if (!r.ok) throw Object.assign(new Error(r.error), { lastTurnId: last().turnId }, r.balance ? { balance: r.balance } : {});
+    /* Commit the context cursor only when the shell acknowledged this delivery id (older shells lack the ack). */
+    if (contextPrepared && r.contextDelivery) contextPrepared.commit({ kind: 'prompt', ok: true });
+    onSent?.();
     started(turn);
     turn.model = last().model = r.model ?? null;
     return { stopReason: r.stopReason, lastTurnId: last().turnId };
@@ -898,14 +938,45 @@ export function canSteer(turnId: string): boolean {
  * agent says and does from then on goes to `next` (the message's own turn in the conversation), and `from` is done.
  * False when it did not join (the turn ended meanwhile, the agent refused): the caller sends it as a turn of its own.
  */
-export async function steerLocalAgentTurn(fromTurnId: string, next: LocalAgentTurn, text: string, images?: PromptImage[]): Promise<boolean> {
+export async function steerLocalAgentTurn(
+  fromTurnId: string,
+  next: LocalAgentTurn,
+  text: string,
+  images?: PromptImage[],
+  onSent?: () => void,
+): Promise<boolean> {
   const bridge = desktopBridge()?.localAgents;
   const key = [...turnByKey].find(([, t]) => t.turnId === fromTurnId)?.[0];
   if (!bridge?.steer || !key) return false;
+  const session = [...sessions.values()].find((s) => s.key === key) ?? null;
+  /* Steer requests its own context at send time: queued or failed steers never commit, and a fallback prompt asks
+     again from the refreshed snapshot with a fresh delivery id. */
+  let contextPrepared: PreparedTurnContext | null = null;
+  if (session?.studioProjectId) {
+    const modelValue = session.info.configOptions?.find((o) => o.category === 'model')?.currentValue;
+    const modelNow = modelValue == null ? null : String(modelValue);
+    const modelChanged = session.modelChannel !== undefined && session.modelChannel !== modelNow;
+    session.modelChannel = modelNow;
+    contextPrepared = await prepareTurnContext({
+      studioProjectId: session.studioProjectId,
+      conversation: session.conversation,
+      harnessSessionId: session.info.sessionId ?? null,
+      turnId: next.turnId,
+      turnSeq: Math.max(1, next.turnNo + 1),
+      kind: 'steer',
+      rebuild: modelChanged,
+    });
+  }
   turns.set(next.turnId, next);
-  const r = await bridge.steer(key, text, images?.length ? images : undefined).catch(() => null);
+  const r = await bridge.steer(key, text, images?.length ? images : undefined, contextPrepared?.context ?? undefined).catch(() => null);
   const from = turnByKey.get(key);
   if (!r?.ok || !from || from.turnId !== fromTurnId) return false;
+  /* Only an explicit `injected` acknowledgement commits; a queued or failed steer left the store untouched. */
+  if (r.outcome === 'injected') {
+    if (contextPrepared && r.contextDelivery) contextPrepared.commit({ kind: 'steer', ok: true, outcome: 'injected' });
+    if (contextPrepared && contextPrepared.status !== 'ok') next.notice('agent.contextUnavailable');
+    onSent?.();
+  }
   await drain(from, 150, 1000);
   from.seal();
   turnByKey.set(key, next);

@@ -269,3 +269,87 @@ setInterval(() => {}, 1000);
     assert.deepEqual(JSON.parse(readFileSync(argvFile, 'utf8')), ['--profile', 'acp', '--patch', overlay]);
   } finally { session.close(); }
 });
+
+test('prompt context: blocks are assembled in main, only success commits, a repeated deliveryId is a no-op and logs stay operational', async t => {
+  const { setChosenPaths } = await import('./agents.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'of-context-'));
+  const received = join(dir, 'received.jsonl');
+  mkdirSync(join(dir, 'shots'), { recursive: true });
+  writeFileSync(join(dir, 'shots', 'a.png'), Buffer.from('fake-png'));
+  const program = join(dir, 'dsh.mjs');
+  writeFileSync(program, `import { appendFileSync } from 'node:fs';
+let buf = '';
+const send = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
+process.stdin.on('data', (d) => {
+  buf += d;
+  let i;
+  while ((i = buf.indexOf('\\n')) >= 0) {
+    const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);
+    if (m.method === 'initialize') send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: 1, agentCapabilities: { promptCapabilities: { image: true } }, authMethods: [] } });
+    else if (m.method === 'session/new') send({ jsonrpc: '2.0', id: m.id, result: { sessionId: 's1' } });
+    else if (m.method === 'session/prompt') {
+      appendFileSync(${JSON.stringify(received)}, JSON.stringify(m.params.prompt) + '\\n');
+      send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ok' } } } });
+      const text = m.params.prompt.find((block) => block.type === 'text')?.text ?? '';
+      if (text.includes('FAIL')) send({ jsonrpc: '2.0', id: m.id, error: { code: -32603, message: 'boom' } });
+      else send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } });
+    }
+  }
+});
+setInterval(() => {}, 1000);
+`);
+  setChosenPaths({ deepseek: program });
+  const logged = [];
+  const handlers = new Map();
+  const api = registerLocalAgentIpc({ handle: (channel, fn) => handlers.set(channel, fn) }, {
+    trusted: () => true,
+    log: (line) => logged.push(line),
+  });
+  t.after(() => { api.closeAll(); setChosenPaths({}); });
+  const event = { sender: { once() {}, isDestroyed: () => false, send() {} } };
+  const start = opts => handlers.get('desktop:local-agents:start')(event, { agent: 'deepseek', cwd: dir, ...opts });
+  const prompt = opts => handlers.get('desktop:local-agents:prompt')(event, opts);
+  const opened = await start();
+  assert.equal(opened.ok, true, opened.error);
+  const summary = 'SECRET-CONTEXT-BODY project brief';
+  const context = {
+    summary,
+    snapshotId: 'snap1',
+    attachmentRefs: ['shots/a.png', '../../secret.png'],
+    omitted: 1,
+    requestId: 'req1',
+    deliveryId: 'delivery-1',
+    cursorKey: '["p","t","c","s1"]',
+    cursor: 'cur1',
+    turnSeq: 2,
+    taskId: 't1',
+    turnId: 'local:c1',
+  };
+  const first = await prompt({ key: opened.key, text: 'Make the cut', meta: { turnId: 'local:c1' }, context });
+  assert.equal(first.ok, true, first.error);
+  assert.equal(first.contextDelivery.committed, true);
+  assert.equal(first.contextDelivery.duplicate, false);
+  assert.equal(first.contextDelivery.cursorUpdated, true);
+  const sent = readFileSync(received, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+  const userBlock = sent[0].find((block) => block.type === 'text' && block.text.includes('Make the cut'));
+  assert.ok(userBlock, 'the user text and context reach the agent');
+  assert.ok(userBlock.text.startsWith('Make the cut\n\n<studio_context>'), 'user words come before the context');
+  assert.ok(userBlock.text.includes(summary));
+  assert.equal(sent[0].filter((block) => block.type === 'image').length, 1);
+  assert.equal(sent[0].find((block) => block.type === 'image').mimeType, 'image/png');
+  const operational = logged.map((line) => JSON.parse(line)).filter((line) => line.event === 'context-delivery');
+  assert.equal(operational.length, 1);
+  assert.equal(operational[0].deliveryId, 'delivery-1');
+  assert.ok(!JSON.stringify(operational[0]).includes('SECRET'), 'context body is not logged');
+  assert.ok(!JSON.stringify(operational[0]).includes('shots/a.png'), 'attachment paths are not logged');
+
+  const again = await prompt({ key: opened.key, text: 'Make the cut', meta: { turnId: 'local:c1' }, context });
+  assert.equal(again.ok, true);
+  assert.equal(again.contextDelivery.committed, false);
+  assert.equal(again.contextDelivery.duplicate, true);
+
+  const failed = await prompt({ key: opened.key, text: 'FAIL', meta: { turnId: 'local:c2' }, context: { ...context, deliveryId: 'delivery-2', turnId: 'local:c2', turnSeq: 3 } });
+  assert.equal(failed.ok, false);
+  assert.equal(failed.contextDelivery.committed, false);
+  assert.equal(failed.contextDelivery.duplicate, false);
+});

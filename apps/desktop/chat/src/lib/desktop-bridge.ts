@@ -161,6 +161,44 @@ export type LocalAgentEvent =
 /** A picture given to the agent with a message: base64 bytes and their type (an ACP image block). */
 export interface PromptImage { data: string; mimeType: string }
 
+/**
+ * The short auto-edit project context delivered with a message (SPEC-031 §5.2). The required fields come from the
+ * Studio context route; the optional routing fields let the shell assemble blocks and commit the cursor idempotently.
+ */
+export interface PromptContext {
+  summary: string;
+  snapshotId: string | null;
+  attachmentRefs: string[];
+  omitted: number;
+  requestId?: string;
+  deliveryId?: string;
+  /** stable key for the cursor store: project, task, conversation and actual harness session id */
+  cursorKey?: string;
+  key?: string;
+  turnSeq?: number;
+  incremental?: boolean;
+  budget?: number;
+  cursor?: string | null;
+  resetReason?: string | null;
+  taskId?: string | null;
+  turnId?: string | null;
+}
+
+/** The shell's idempotent acknowledgement for a delivered context. */
+export interface ContextDeliveryAck {
+  deliveryId: string;
+  requestId?: string | null;
+  snapshotId?: string | null;
+  turnSeq?: number;
+  taskId?: string | null;
+  resetReason?: string | null;
+  committed: boolean;
+  duplicate: boolean;
+  cursorUpdated: boolean;
+  staleCursor: boolean;
+  reason?: string;
+}
+
 /** What the page hands the shell with a prompt, so a reloaded page can put the running turn back. */
 export interface LocalAgentTurnMeta {
   turnId: string;
@@ -345,15 +383,16 @@ export interface DesktopBridge {
       | { ok: false; error: string; code?: string; install?: string }
     >;
     /** `images`: pictures sent after the text, to an agent that takes them (the shell asks the session) */
+    /** `context`: auto-edit project context assembled after capability filtering, then committed by deliveryId */
     /** `balance`: the service the app's own agent runs on had no balance left for it */
     /** `model`: the model that answered, for an agent whose session names none (GitHub Copilot's, from its record) */
-    prompt(key: string, text: string, meta?: LocalAgentTurnMeta, images?: PromptImage[]): Promise<{ ok: true; stopReason: string; model?: string } | { ok: false; error: string; balance?: Balance }>;
+    prompt(key: string, text: string, meta?: LocalAgentTurnMeta, images?: PromptImage[], context?: PromptContext): Promise<{ ok: true; stopReason: string; model?: string; contextDelivery?: ContextDeliveryAck } | { ok: false; error: string; balance?: Balance; contextDelivery?: ContextDeliveryAck }>;
     /** Turns still held by the shell (a reload mid-turn). Older shells lack it. */
     running?(): Promise<LocalAgentRunningTurn[]>;
     /** The page has put this finished turn back: the shell forgets it. */
     ack?(key: string, turnId: string): Promise<{ ok: true }>;
     /** A message sent while a turn runs, into that turn; ok: false when it did not join it. Older shells lack it. */
-    steer?(key: string, text: string, images?: PromptImage[]): Promise<{ ok: boolean; outcome: string }>;
+    steer?(key: string, text: string, images?: PromptImage[], context?: PromptContext): Promise<{ ok: boolean; outcome: string; contextDelivery?: ContextDeliveryAck }>;
     /** What the agent does with nobody having written is the turn `turnId` (null: no longer), in its log. */
     adopt?(key: string, turnId: string | null, meta?: LocalAgentTurnMeta): Promise<{ ok: boolean }>;
     cancel(key: string): Promise<{ ok: true }>;
