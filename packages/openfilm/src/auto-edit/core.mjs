@@ -55,7 +55,9 @@ export function asAutoEditError(/** @type {unknown} */ e) {
   return new AutoEditError('internal-error', message, { exitCode: 1 });
 }
 
-/** A successful envelope: `{ schema, command, ok, status, data, warnings, nextActions }`. */
+/** A successful envelope: `{ schema, command, ok, status, data, warnings, nextActions }`.
+ * @param {{ schema?: string, command?: string, status?: string, data?: any, warnings?: any[], nextActions?: any[] }} options
+ */
 export function envelope({
   schema = ENVELOPE_SCHEMA,
   command = '',
@@ -67,7 +69,9 @@ export function envelope({
   return { schema, command, ok: true, status, data, warnings, nextActions };
 }
 
-/** The envelope for a partial read: the request is still answered, missing pieces are listed in `missing`. */
+/** The envelope for a partial read: the request is still answered, missing pieces are listed in `missing`.
+ * @param {{ schema?: string, command?: string, data?: any, warnings?: any[], nextActions?: any[], missing?: any[] }} options
+ */
 export function partialEnvelope({ schema, command, data, warnings = [], nextActions = [], missing = [] } = {}) {
   return {
     schema,
@@ -80,7 +84,9 @@ export function partialEnvelope({ schema, command, data, warnings = [], nextActi
   };
 }
 
-/** The envelope for a failure, with `error` carrying the typed reason. */
+/** The envelope for a failure, with `error` carrying the typed reason.
+ * @param {{ schema?: string, command?: string, error?: unknown, data?: any, warnings?: any[], nextActions?: any[] }} options
+ */
 export function errorEnvelope({ schema = ENVELOPE_SCHEMA, command = '', error, data = null, warnings = [], nextActions = [] }) {
   const e = asAutoEditError(error);
   return {
@@ -132,6 +138,7 @@ export function requireHash(/** @type {string | null | undefined} */ value, /** 
 
 /** Canonical JSON: object keys sorted, array order kept, undefined members dropped, no whitespace. */
 export function canonicalJson(/** @type {unknown} */ value) {
+  /** @param {any} v @returns {any} */
   const walk = (v) => {
     if (v === undefined) return undefined;
     if (v === null || typeof v !== 'object') return typeof v === 'number' && !Number.isFinite(v) ? null : v;
