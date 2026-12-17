@@ -1,0 +1,423 @@
+// @ts-check
+/**
+ * Shared primitives for the auto-edit layer (SPEC-031 §3, §4): envelope, errors, content hashes, canonical JSON,
+ * atomic durable writes, dependency summaries and project-root resolution.
+ *
+ * Everything here is pure except the file helpers; none of it touches Studio, the desktop app or the network.
+ */
+import { createHash, randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdir, open, readFile, realpath, rename, stat, unlink } from 'node:fs/promises';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+
+export const AUTO_EDIT_DIR = '.film/auto-edit';
+export const OPS_FILE = '.film/ops.jsonl';
+export const FILM_FILE = 'film.html';
+export const ENVELOPE_SCHEMA = 'openfilm.auto-edit/1';
+
+/** A URL-, CLI- and log-safe code for a failure; `exitCode` 1 runtime, 2 argument or project error. */
+export class AutoEditError extends Error {
+  /**
+   * @param {string} code
+   * @param {string} message
+   * @param {{ retryable?: boolean, where?: string | null, expected?: unknown, actual?: unknown, exitCode?: number, data?: unknown }} [extra]
+   */
+  constructor(code, message, extra = {}) {
+    super(message);
+    this.name = 'AutoEditError';
+    this.code = code;
+    this.retryable = Boolean(extra.retryable);
+    this.where = extra.where ?? null;
+    if (extra.expected !== undefined) this.expected = extra.expected;
+    if (extra.actual !== undefined) this.actual = extra.actual;
+    this.exitCode = extra.exitCode ?? 1;
+    if (extra.data !== undefined) this.data = extra.data;
+  }
+
+  toJSON() {
+    return {
+      code: this.code,
+      message: this.message,
+      retryable: this.retryable,
+      where: this.where,
+      ...(this.expected !== undefined ? { expected: this.expected } : {}),
+      ...(this.actual !== undefined ? { actual: this.actual } : {}),
+    };
+  }
+}
+
+export const isAutoEditError = (/** @type {unknown} */ e) => e instanceof AutoEditError;
+
+/** Turn anything thrown into an AutoEditError. */
+export function asAutoEditError(/** @type {unknown} */ e) {
+  if (e instanceof AutoEditError) return e;
+  const message = e instanceof Error ? e.message : String(e);
+  return new AutoEditError('internal-error', message, { exitCode: 1 });
+}
+
+/** A successful envelope: `{ schema, command, ok, status, data, warnings, nextActions }`. */
+export function envelope({
+  schema = ENVELOPE_SCHEMA,
+  command = '',
+  status = 'ok',
+  data = null,
+  warnings = [],
+  nextActions = [],
+} = {}) {
+  return { schema, command, ok: true, status, data, warnings, nextActions };
+}
+
+/** The envelope for a partial read: the request is still answered, missing pieces are listed in `missing`. */
+export function partialEnvelope({ schema, command, data, warnings = [], nextActions = [], missing = [] } = {}) {
+  return {
+    schema,
+    command,
+    ok: true,
+    status: 'partial',
+    data: data === null || typeof data !== 'object' || Array.isArray(data) ? data : { ...data, missing },
+    warnings: warnings.length ? warnings : missing.map((m) => ({ code: 'partial', message: String(m) })),
+    nextActions,
+  };
+}
+
+/** The envelope for a failure, with `error` carrying the typed reason. */
+export function errorEnvelope({ schema = ENVELOPE_SCHEMA, command = '', error, data = null, warnings = [], nextActions = [] }) {
+  const e = asAutoEditError(error);
+  return {
+    schema,
+    command,
+    ok: false,
+    status: 'failed',
+    data,
+    error: e.toJSON(),
+    warnings,
+    nextActions,
+  };
+}
+
+export const okStatusOf = (/** @type {any} */ value) => (value?.status === 'partial' ? 'partial' : 'ok');
+
+/* ── hashing ─────────────────────────────────────────────────────────────── */
+
+/** sha256 of bytes or text, as 64 lowercase hex characters. */
+export function sha256Hex(/** @type {string | Uint8Array} */ data) {
+  return createHash('sha256').update(data).digest('hex');
+}
+
+/** The content identity of a film.html text: `sha256:<64 hex>`. The sole CAS key for controlled writes. */
+export function filmHashOf(/** @type {string} */ text) {
+  return `sha256:${sha256Hex(text)}`;
+}
+
+/** The display revision of a film hash (or a raw hex digest): its first 16 hex characters. */
+export function filmRevOf(/** @type {string} */ hashOrText) {
+  const hex = String(hashOrText).startsWith('sha256:') ? String(hashOrText).slice(7) : /^[0-9a-f]{16,64}$/i.test(String(hashOrText)) ? String(hashOrText) : sha256Hex(String(hashOrText));
+  return hex.slice(0, 16);
+}
+
+/** Normalize a caller-supplied hash: full sha256 or a 16-char display rev is never accepted as a CAS key. */
+export function normalizeHash(/** @type {string | null | undefined} */ value) {
+  if (value == null) return null;
+  const s = String(value).trim().toLowerCase();
+  if (!/^(sha256:)?[0-9a-f]{64}$/.test(s)) return null;
+  return s.startsWith('sha256:') ? s : `sha256:${s}`;
+}
+
+/** Require a full content hash; reject display revisions and malformed values with `invalid-hash`. */
+export function requireHash(/** @type {string | null | undefined} */ value, /** @type {string} */ where = 'hash') {
+  const h = normalizeHash(value);
+  if (!h) throw new AutoEditError('invalid-hash', `${where} must be sha256:<64 hex> (filmHash, not filmRev)`, { where, expected: 'sha256:<64 hex>', actual: value ?? null, exitCode: 2 });
+  return h;
+}
+
+/** Canonical JSON: object keys sorted, array order kept, undefined members dropped, no whitespace. */
+export function canonicalJson(/** @type {unknown} */ value) {
+  const walk = (v) => {
+    if (v === undefined) return undefined;
+    if (v === null || typeof v !== 'object') return typeof v === 'number' && !Number.isFinite(v) ? null : v;
+    if (Array.isArray(v)) return v.map((x) => (x === undefined ? null : walk(x)));
+    /** @type {Record<string, unknown>} */
+    const out = {};
+    for (const k of Object.keys(/** @type {Record<string, unknown>} */ (v)).sort()) {
+      const w = walk(/** @type {any} */ (v)[k]);
+      if (w !== undefined) out[k] = w;
+    }
+    return out;
+  };
+  return JSON.stringify(walk(value) ?? null);
+}
+
+export const hashCanonical = (/** @type {unknown} */ value) => `sha256:${sha256Hex(canonicalJson(value))}`;
+
+export async function sha256File(/** @type {string} */ file) {
+  const data = await readFile(file);
+  return `sha256:${sha256Hex(data)}`;
+}
+
+/* ── ranges ──────────────────────────────────────────────────────────────── */
+
+/**
+ * Parse a `[from, to)` range from `"a:b"` or `[a, b]`. Seconds, finite, non-negative, `to > from`.
+ * @param {string | number[] | null | undefined} input
+ * @param {string} [where]
+ * @returns {[number, number]}
+ */
+export function parseRange(input, where = 'range') {
+  /** @type {unknown[]} */
+  let pair;
+  if (typeof input === 'string') {
+    const m = input.trim().match(/^([+-]?\d*\.?\d+):([+-]?\d*\.?\d+)$/);
+    if (!m) throw new AutoEditError('invalid-range', `${where} must be "from:to" in seconds`, { where, expected: 'from:to', actual: input, exitCode: 2 });
+    pair = [Number(m[1]), Number(m[2])];
+  } else if (Array.isArray(input) && input.length === 2) {
+    pair = input;
+  } else {
+    throw new AutoEditError('invalid-range', `${where} must be [from, to] in seconds`, { where, expected: '[from,to]', actual: input ?? null, exitCode: 2 });
+  }
+  const [from, to] = pair.map((v) => (typeof v === 'number' ? v : Number(v)));
+  if (!Number.isFinite(from) || !Number.isFinite(to)) {
+    throw new AutoEditError('invalid-range', `${where} must hold finite seconds`, { where, expected: 'finite seconds', actual: input, exitCode: 2 });
+  }
+  if (from < 0 || to < 0) {
+    throw new AutoEditError('invalid-range', `${where} must not be negative`, { where, expected: '>= 0', actual: [from, to], exitCode: 2 });
+  }
+  if (!(to > from)) {
+    throw new AutoEditError('invalid-range', `${where} must end after it starts`, { where, expected: 'to > from', actual: [from, to], exitCode: 2 });
+  }
+  return [from, to];
+}
+
+/** Half-open intersection; adjacent endpoints do not overlap. Null when they do not meet. */
+export function intersectRange(/** @type {[number, number]} */ a, /** @type {[number, number]} */ b) {
+  const lo = Math.max(a[0], b[0]);
+  const hi = Math.min(a[1], b[1]);
+  return lo < hi ? /** @type {[number, number]} */ ([lo, hi]) : null;
+}
+
+/** Round for display only; internal computation keeps raw precision. */
+export const roundSec = (/** @type {number} */ n, /** @type {number} */ digits = 6) => {
+  const k = 10 ** digits;
+  return Math.round(n * k) / k;
+};
+
+/** Union length of sorted or unsorted half-open ranges, clamped to `[from, to)`. */
+export function coveredSeconds(/** @type {[number, number][]} */ ranges, /** @type {[number, number] | null} */ clamp = null) {
+  /** @type {[number, number][]} */
+  const clipped = [];
+  for (const r of ranges) {
+    const c = clamp ? intersectRange(r, clamp) : r;
+    if (c) clipped.push(c);
+  }
+  clipped.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  let total = 0;
+  let cur = null;
+  for (const r of clipped) {
+    if (!cur) { cur = [r[0], r[1]]; continue; }
+    if (r[0] <= cur[1]) cur[1] = Math.max(cur[1], r[1]);
+    else { total += cur[1] - cur[0]; cur = [r[0], r[1]]; }
+  }
+  if (cur) total += cur[1] - cur[0];
+  return total;
+}
+
+/** The gaps of `[from, to)` not covered by `ranges`, sorted. */
+export function uncoveredRanges(/** @type {[number, number][]} */ ranges, /** @type {[number, number]} */ query) {
+  /** @type {[number, number][]} */
+  const clipped = [];
+  for (const r of ranges) {
+    const c = intersectRange(r, query);
+    if (c) clipped.push(c);
+  }
+  clipped.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  /** @type {[number, number][]} */
+  const gaps = [];
+  let at = query[0];
+  for (const r of clipped) {
+    if (r[0] > at) gaps.push([at, r[0]]);
+    at = Math.max(at, r[1]);
+  }
+  if (at < query[1]) gaps.push([at, query[1]]);
+  return gaps;
+}
+
+/* ── files ───────────────────────────────────────────────────────────────── */
+
+/** ISO time helper so tests can freeze the clock through an explicit `now`. */
+export const isoNow = (/** @type {number} */ now = Date.now()) => new Date(now).toISOString();
+
+/**
+ * Write a file durably: same-directory temp file, fsync, atomic rename, then best-effort directory fsync.
+ * Returns `{ durability: 'synced' | 'best-effort' }` (Windows cannot fsync a directory handle).
+ * @param {string} file @param {string | Uint8Array} data
+ * @param {{ fsync?: boolean, mode?: number }} [o]
+ */
+export async function writeAtomic(file, data, { fsync = true, mode } = {}) {
+  const dir = dirname(file);
+  await mkdir(dir, { recursive: true });
+  const tmp = join(dir, `.${process.pid}.${randomBytes(6).toString('hex')}.tmp`);
+  let durability = 'synced';
+  const h = await open(tmp, 'wx', mode);
+  try {
+    await h.writeFile(data);
+    if (fsync) await h.sync();
+  } catch (e) {
+    try { await h.close(); } catch {}
+    try { await unlink(tmp); } catch {}
+    throw e;
+  }
+  await h.close();
+  await rename(tmp, file);
+  if (fsync) {
+    try {
+      const d = await open(dir, 'r');
+      try { await d.sync(); } catch { durability = 'best-effort'; }
+      await d.close();
+    } catch { durability = 'best-effort'; }
+  }
+  return { durability };
+}
+
+/** Append one line durably (open in append mode, write, fsync, close). */
+export async function appendLineDurable(/** @type {string} */ file, /** @type {string} */ line, { fsync = true } = {}) {
+  await mkdir(dirname(file), { recursive: true });
+  const h = await open(file, 'a');
+  try {
+    await h.writeFile(line.endsWith('\n') ? line : `${line}\n`);
+    if (fsync) await h.sync();
+  } finally {
+    await h.close();
+  }
+  return { durability: fsync ? 'synced' : 'best-effort' };
+}
+
+export async function readJsonFile(/** @type {string} */ file, fallback = null) {
+  try {
+    return JSON.parse(await readFile(file, 'utf8'));
+  } catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code === 'ENOENT' && fallback !== undefined) return fallback;
+    if (e instanceof SyntaxError && fallback !== undefined) return fallback;
+    throw e;
+  }
+}
+
+export async function writeJsonAtomic(/** @type {string} */ file, /** @type {unknown} */ value, o = {}) {
+  return writeAtomic(file, `${JSON.stringify(value, null, 2)}\n`, o);
+}
+
+export async function statOrNull(/** @type {string} */ file) {
+  try {
+    const s = await stat(file);
+    return { size: s.size, mtimeMs: s.mtimeMs, isFile: s.isFile(), isDirectory: s.isDirectory() };
+  } catch { return null; }
+}
+
+/** Find the project root around `start`: the nearest folder holding film.html. */
+export function findProjectRoot(/** @type {string} */ start = process.cwd()) {
+  let dir = resolve(start);
+  for (let i = 0; i < 64; i++) {
+    if (existsSync(join(dir, FILM_FILE))) return dir;
+    const up = dirname(dir);
+    if (up === dir) break;
+    dir = up;
+  }
+  throw new AutoEditError('not-a-project', `no ${FILM_FILE} in ${resolve(start)} or its folders`, { where: start, exitCode: 2 });
+}
+
+const RESERVED_WIN = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+
+/**
+ * Resolve a project-relative path safely: no `..` escape, absolute / drive / UNC / device path, Windows ADS (`:`),
+ * reserved device name, or symlink whose real path leaves `root`. Returns the absolute path.
+ * @param {string} root @param {string} rel @param {{ allowMissing?: boolean } } [o]
+ */
+export async function safeProjectPath(root, rel, { allowMissing = true } = {}) {
+  if (typeof rel !== 'string' || !rel || rel.includes('\0')) {
+    throw new AutoEditError('path-denied', 'a project path must be a non-empty relative path', { where: String(rel), exitCode: 2 });
+  }
+  const slashed = rel.replace(/\\/g, '/');
+  if (slashed.startsWith('/') || isAbsolute(rel) || /^[A-Za-z]:/.test(rel) || slashed.startsWith('//')) {
+    throw new AutoEditError('path-denied', 'absolute, drive and UNC paths are not allowed', { where: rel, exitCode: 2 });
+  }
+  for (const seg of slashed.split('/')) {
+    if (!seg || seg === '.') continue;
+    if (seg === '..') throw new AutoEditError('path-denied', '".." is not allowed in a project path', { where: rel, exitCode: 2 });
+    if (seg.includes(':')) throw new AutoEditError('path-denied', 'Windows ADS streams are not allowed', { where: rel, exitCode: 2 });
+    if (RESERVED_WIN.test(seg.replace(/[. ]+$/, ''))) throw new AutoEditError('path-denied', 'reserved device names are not allowed', { where: rel, exitCode: 2 });
+  }
+  const realRoot = await realpath(root).catch(() => resolve(root));
+  const abs = resolve(realRoot, slashed);
+  if (!inside(realRoot, abs)) throw new AutoEditError('path-denied', 'the path leaves the project root', { where: rel, exitCode: 2 });
+  let probe = abs;
+  for (let i = 0; i < 64; i++) {
+    try {
+      const real = await realpath(probe);
+      if (!inside(realRoot, probe === abs ? real : resolve(real, relative(probe, abs)))) {
+        throw new AutoEditError('path-denied', 'a symbolic link leaves the project root', { where: rel, exitCode: 2 });
+      }
+      break;
+    } catch (e) {
+      if (e instanceof AutoEditError) throw e;
+      if (/** @type {NodeJS.ErrnoException} */ (e).code === 'ENOENT' && allowMissing) {
+        const up = dirname(probe);
+        if (up === probe) throw new AutoEditError('path-denied', 'the path leaves the project root', { where: rel, exitCode: 2 });
+        probe = up;
+        continue;
+      }
+      if (/** @type {NodeJS.ErrnoException} */ (e).code === 'ENOENT') throw new AutoEditError('path-missing', `${rel} does not exist`, { where: rel, exitCode: 2 });
+      throw e;
+    }
+  }
+  return abs;
+}
+
+const inside = (/** @type {string} */ root, /** @type {string} */ abs) => {
+  const rel = relative(root, abs);
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel) && rel.split(sep)[0] !== '..');
+};
+
+/** Project-relative POSIX path for display and stable keys. */
+export const projectRel = (/** @type {string} */ root, /** @type {string} */ abs) => relative(root, abs).split(sep).join('/');
+
+/* ── dependencies ────────────────────────────────────────────────────────── */
+
+/**
+ * Content summary of the files a target reads (SPEC-031 §3.1): stable-sorted by project-relative path and role.
+ * @param {string} root
+ * @param {{ path: string, role?: string }[] | null | undefined} refs
+ */
+export async function dependencySummary(root, refs) {
+  if (refs == null) return { depsHash: null, depsStatus: 'unverified', dependencies: [] };
+  /** @type {Map<string, { path: string, role: string }>} */
+  const uniq = new Map();
+  for (const r of refs) {
+    if (!r || typeof r.path !== 'string') continue;
+    const path = r.path.replace(/\\/g, '/').replace(/^\.\//, '');
+    const role = r.role ?? 'file';
+    uniq.set(`${path}\0${role}`, { path, role });
+  }
+  const sorted = [...uniq.values()].sort((a, b) => a.path.localeCompare(b.path) || a.role.localeCompare(b.role));
+  /** @type {{ path: string, role: string, exists: boolean, hash: string | null, size: number | null }[]} */
+  const dependencies = [];
+  let missing = 0;
+  for (const r of sorted) {
+    let abs;
+    try { abs = await safeProjectPath(root, r.path); } catch { missing++; dependencies.push({ ...r, exists: false, hash: null, size: null }); continue; }
+    try {
+      const s = await stat(abs);
+      if (!s.isFile()) { missing++; dependencies.push({ ...r, exists: false, hash: null, size: null }); continue; }
+      dependencies.push({ ...r, exists: true, hash: await sha256File(abs), size: s.size });
+    } catch {
+      missing++;
+      dependencies.push({ ...r, exists: false, hash: null, size: null });
+    }
+  }
+  if (!dependencies.length) return { depsHash: null, depsStatus: 'unverified', dependencies };
+  const depsHash = hashCanonical(dependencies.map((d) => ({ path: d.path, role: d.role, hash: d.hash })));
+  return { depsHash, depsStatus: missing ? 'partial' : 'complete', dependencies };
+}
+
+/** Normalize a dependency summary to its comparable form. */
+export const depsKeyOf = (/** @type {any} */ summary) => (summary && typeof summary.depsHash === 'string' ? `${summary.depsHash}|${summary.depsStatus}` : 'unverified');
+
+/** Stable random-free suffix for ids when the caller has no counter: short content-derived token. */
+export const shortId = (/** @type {string} */ seed, /** @type {number} */ length = 8) => sha256Hex(seed).slice(0, length);
