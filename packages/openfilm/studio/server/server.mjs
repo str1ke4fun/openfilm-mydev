@@ -91,6 +91,7 @@ import { localModelsRoute } from './local-models.mjs';
 import { captionRoutes, writeSubtitleStyle } from './captions.mjs';
 import { projectSettingsRoute, readProjectSettings } from './project-settings.mjs';
 import { markersRoute } from './markers.mjs';
+import { autoEditRoute } from './auto-edit.mjs';
 import { CANVAS_FILE, agentCanvasRoute, canvasRoute, canvasWriteRoute, readCanvas } from './canvas.mjs';
 import { clipToolsRoute } from './clip-tools.mjs';
 import { copyBoardInto, projectTemplatesRoute, templatesRoute } from './canvas-templates.mjs';
@@ -1097,10 +1098,14 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     };
     /* film.html missing from a folder still there (an agent writing it again, or it lost): the project stays open, and
        says so; its version history is there to bring film.html back from; what writes the film waits for it */
-    const filmOptional = (!rest && req.method === 'GET') || rest === 'opened' || parts[2] === 'history';
+    const filmOptional = (!rest && req.method === 'GET') || rest === 'opened' || parts[2] === 'history'
+      || rest === 'context' || rest.startsWith('context/') || rest.startsWith('auto-edit/');
     if (!(!rest && req.method === 'DELETE')) {
       requireProject({ film: !filmOptional });
     }
+    /* auto-edit (SPEC-031): context, tasks, trials, previews, commits, operations, reviews, experience, delivery.
+       Auth-derived actor/policy are built inside the adapter from this connection; the body cannot assert them. */
+    if (await autoEditRoute(req, res, project.path, rest, url, { caller, projectId: project.id })) return;
     /* ── subtitles: the film's lines, the person's subtitle style, translation (see captions.mjs) ── */
     if (await captionRoutes(req, res, project.path, rest, { translate: (root) => subtitleTranslator(root, { askAgent }), transcribe: await subtitleTranscriber() })) return;
     /* caption tracks: a track's WebVTT file, read and written whole (caption-tracks.mjs) */
