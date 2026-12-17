@@ -1,0 +1,47 @@
+{
+  "schema": "openfilm.eval-case/0",
+  "id": "E3-cc0-beat-short",
+  "title": "Public CC0 beat-synced vertical short",
+  "required": true,
+  "public": true,
+  "materialSource": "Public CC0 material recorded in sources.md. Files are not stored in this repository; place them under the material root and fill sha256 before running. Filenames and counts here are the expected contract, replace them if the recorded files differ.",
+  "materials": [
+    {
+      "name": "music/beat-120bpm.wav",
+      "role": "music",
+      "sha256": null,
+      "duration": 40,
+      "bpm": 120,
+      "license": "CC0-1.0",
+      "source": "TBD, see sources.md",
+      "note": "Placeholder contract for the single CC0 music bed: 120 BPM, about 40 s. Replace name, duration and BPM with the actual recorded file; fill sha256 from the real file."
+    },
+    { "name": "shots/shot-01.mp4", "role": "video", "sha256": null, "license": "CC0-1.0", "source": "TBD, see sources.md", "note": "Placeholder shot 1 of about 20 CC0 clips; replace with actual recorded filename and sha256" },
+    { "name": "shots/shot-02.mp4", "role": "video", "sha256": null, "license": "CC0-1.0", "source": "TBD, see sources.md", "note": "Placeholder shot 2 of about 20 CC0 clips; replace with actual recorded filename and sha256" },
+    { "name": "shots/shot-03.mp4", "role": "video", "sha256": null, "license": "CC0-1.0", "source": "TBD, see sources.md", "note": "Placeholder shot 3 of about 20 CC0 clips; replace with actual recorded filename and sha256" },
+    { "name": "shots/shot-04.mp4", "role": "video", "sha256": null, "license": "CC0-1.0", "source": "TBD, see sources.md", "note": "Placeholder shot 4 of about 20 CC0 clips; replace with actual recorded filename and sha256" },
+    { "name": "shots/shot-05.mp4", "role": "video", "sha256": null, "license": "CC0-1.0", "source": "TBD, see sources.md", "note": "Placeholder shot 5 of about 20 CC0 clips; replace with actual recorded filename and sha256" },
+    { "name": "shots/shot-06.mp4", "role": "video", "sha256": null, "license": "CC0-1.0", "source": "TBD, see sources.md", "note": "Placeholder shot 6 of about 20 CC0 clips; replace with actual recorded filename and sha256" },
+    { "name": "shots/shot-07.mp4", "role": "video", "sha256": null, "license": "CC0-1.0", "source": "TBD, see sources.md", "note": "Placeholder shot 7 of about 20 CC0 clips; replace with actual recorded filename and sha256" },
+    { "name": "shots/shot-08.mp4", "role": "video", "sha256": null, "license": "CC0-1.0", "source": "TBD, see sources.md", "note": "Placeholder shot 8 of about 20 CC0 clips; replace with actual recorded filename and sha256" },
+    { "name": "shots/shot-09.mp4", "role": "video", "sha256": null, "license": "CC0-1.0", "source": "TBD, see sources.md", "note": "Placeholder shot 9 of about 20 CC0 clips; replace with actual recorded filename and sha256" },
+    { "name": "shots/shot-10.mp4", "role": "video", "sha256": null, "license": "CC0-1.0", "source": "TBD, see sources.md", "note": "Placeholder shot 10 of about 20 CC0 clips; replace with actual recorded filename and sha256" },
+    { "name": "shots/shot-11.mp4", "role": "video", "sha256": null, "license": "CC0-1.0", "source": "TBD, see sources.md", "note": "Placeholder shot 11 of about 20 CC0 clips; replace with actual recorded filename and sha256" },
+    { "name": "shots/shot-12.mp4", "role": "video", "sha256": null, "license": "CC0-1.0", "source": "TBD, see sources.md", "note": "Placeholder shot 12 of about 20 CC0 clips; replace with actual recorded filename and sha256" },
+    { "name": "shots/shot-13.mp4", "role": "video", "sha256": null, "license": "CC0-1.0", "source": "TBD, see sources.md", "note": "Placeholder shot 13 of about 20 CC0 clips; replace with actual recorded filename and sha256" },
+    { "name": "shots/shot-14.mp4", "role": "video", "sha256": null, "license": "CC0-1.0", "source": "TBD, see sources.md", "note": "Placeholder shot 14 of about 20 CC0 clips; replace with actual recorded filename and sha256" },
+    { "name": "shots/shot-15.mp4", "role": "video", "sha256": null, "license": "CC0-1.0", "source": "TBD, see sources.md", "note": "Placeholder shot 15 of about 20 CC0 clips; replace with actual recorded filename and sha256" },
+    { "name": "shots/shot-16.mp4", "role": "video", "sha256": null, "license": "CC0-1.0", "source": "TBD, see sources.md", "note": "Placeholder shot 16 of about 20 CC0 clips; replace with actual recorded filename and sha256" },
+    { "name": "shots/shot-17.mp4", "role": "video", "sha256": null, "license": "CC0-1.0", "source": "TBD, see sources.md", "note": "Placeholder shot 17 of about 20 CC0 clips; replace with actual recorded filename and sha256" },
+    { "name": "shots/shot-18.mp4", "role": "video", "sha256": null, "license": "CC0-1.0", "source": "TBD, see sources.md", "note": "Placeholder shot 18 of about 20 CC0 clips; replace with actual recorded filename and sha256" },
+    { "name": "shots/shot-19.mp4", "role": "video", "sha256": null, "license": "CC0-1.0", "source": "TBD, see sources.md", "note": "Placeholder shot 19 of about 20 CC0 clips; replace with actual recorded filename and sha256" },
+    { "name": "shots/shot-20.mp4", "role": "video", "sha256": null, "license": "CC0-1.0", "source": "TBD, see sources.md", "note": "Placeholder shot 20 of about 20 CC0 clips; replace with actual recorded filename and sha256" }
+  ],
+  "review": {
+    "targets": {
+      "duration.total": 30,
+      "format.ratio": "9:16",
+      "sound.loudness": -14
+    }
+  }
+}

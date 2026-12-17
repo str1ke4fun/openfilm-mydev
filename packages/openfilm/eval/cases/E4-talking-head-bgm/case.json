@@ -1,0 +1,36 @@
+{
+  "schema": "openfilm.eval-case/0",
+  "id": "E4-talking-head-bgm",
+  "title": "Talking head clean-up with background music",
+  "required": false,
+  "public": true,
+  "materialSource": "Placeholder contract for a public talking-head clip and a background music track. Media is not stored in this repository; record the real files, license and sha256 before running (see E3 sources.md for the recording format).",
+  "materials": [
+    {
+      "name": "voice/talking-head.mp4",
+      "role": "source",
+      "sha256": null,
+      "duration": 180,
+      "hasAudio": true,
+      "license": "TBD",
+      "source": "TBD",
+      "note": "Placeholder talking-head source containing slips and retakes; replace filename, duration, license and sha256 from the real file"
+    },
+    {
+      "name": "music/bgm.mp3",
+      "role": "music",
+      "sha256": null,
+      "duration": 120,
+      "license": "TBD",
+      "source": "TBD",
+      "note": "Placeholder background music bed; must be cleared for public use; replace filename, duration, license and sha256 from the real file"
+    }
+  ],
+  "review": {
+    "targets": {
+      "duration.total": 60,
+      "format.ratio": "16:9",
+      "sound.loudness": -14
+    }
+  }
+}

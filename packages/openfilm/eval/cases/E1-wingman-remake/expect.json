@@ -1,0 +1,39 @@
+{
+  "schema": "openfilm.eval-expect/0",
+  "caseId": "E1-wingman-remake",
+  "review": {
+    "requiredItems": [
+      "render.exists",
+      "render.fresh",
+      "render.duration",
+      "tech.missing-media",
+      "tech.out-of-range",
+      "tech.overlap",
+      "duration.total",
+      "format.ratio",
+      "sound.loudness"
+    ],
+    "advisoryItems": [
+      "pace.cutsPerMinute",
+      "pace.shotLength",
+      "pace.curve",
+      "beat.alignment",
+      "color.look",
+      "plan.status",
+      "plan.questions"
+    ],
+    "expectedDoneStatuses": ["done", "done-with-waivers"],
+    "targetSummary": "About 110 s total, 16:9, -14 LUFS. Pace is calibrated against the reference video and is advisory, not a hard pass/fail bar."
+  },
+  "humanFocus": {
+    "brief_fit": "Does the cut tell the takeoff-to-egress arc and land around 110 s without padding?",
+    "selection": "Were the right clips and moments chosen from the 14-clip library? Was the reference used as calibration rather than copied?",
+    "pace_music": "Do cuts follow the action and the music, with varied shot lengths and a clear build and release?",
+    "technical": "Are picture, audio, transitions and text clean, without black gaps, clipping or out-of-range media?",
+    "deliverable": "Would you publish this cut as it stands?"
+  },
+  "notes": [
+    "Reference media comes from the local RES-009 project and RES-019 library and is not in the repository.",
+    "All real material sha256 values are null because the repository docs do not record full digests; prepare rejects the case until the manifest is filled."
+  ]
+}

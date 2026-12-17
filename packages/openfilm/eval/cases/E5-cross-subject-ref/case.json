@@ -1,0 +1,34 @@
+{
+  "schema": "openfilm.eval-case/0",
+  "id": "E5-cross-subject-ref",
+  "title": "Borrow pacing from a reference about a different subject",
+  "required": false,
+  "public": false,
+  "materialSource": "Placeholder contract for a reference film and a clip set about a different subject. Media is not stored in this repository; record the real files and sha256 before running.",
+  "materials": [
+    { "name": "clips/clip-01.mp4", "role": "video", "sha256": null, "note": "Placeholder clip 1; replace filename and sha256 from the real file" },
+    { "name": "clips/clip-02.mp4", "role": "video", "sha256": null, "note": "Placeholder clip 2; replace filename and sha256 from the real file" },
+    { "name": "clips/clip-03.mp4", "role": "video", "sha256": null, "note": "Placeholder clip 3; replace filename and sha256 from the real file" },
+    { "name": "clips/clip-04.mp4", "role": "video", "sha256": null, "note": "Placeholder clip 4; replace filename and sha256 from the real file" }
+  ],
+  "reference": {
+    "name": "reference.mp4",
+    "role": "reference-video",
+    "sha256": null,
+    "note": "Placeholder reference video whose pacing and structure should be borrowed for different-subject material; replace filename, duration and sha256 from the real file",
+    "film": {
+      "name": "film.html",
+      "role": "reference-film",
+      "sha256": null,
+      "note": "Reference film.html with the timing and cut structure being borrowed; replace content and sha256 from the real file"
+    }
+  },
+  "review": {
+    "ref": "reference/reference.mp4",
+    "targets": {
+      "duration.total": 45,
+      "format.ratio": "16:9",
+      "sound.loudness": -14
+    }
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "schema": "openfilm.eval-case/0",
+  "id": "E1-wingman-remake",
+  "title": "Wingman remake from a shot library and reference film",
+  "required": true,
+  "public": false,
+  "materialSource": "RES-019 wingman shot library (14 video clips and 2 music tracks) plus the RES-009 reference film. Media is not stored in this repository; place it under the material root before running.",
+  "manifestNote": "Durations and the 14-clip layout come from RES-019; full sha256 digests are not recorded in the repository docs, so every entry below has sha256 null and prepare rejects the case until the manifest is filled from the real files. If a local file's name or container differs from the entry name, update the entry (name, sha256, duration) together.",
+  "materials": [
+    { "name": "01_takeoff/deck.mp4", "role": "video", "sha256": null, "duration": 3.251, "note": "RES-019 clip 01_takeoff/deck; duration is recorded in RES-019, the sha256 digest is not recorded in the repository docs" },
+    { "name": "01_takeoff/top.mp4", "role": "video", "sha256": null, "duration": 5.062, "note": "RES-019 clip 01_takeoff/top; duration recorded, sha256 not recorded in docs" },
+    { "name": "01_takeoff/catapult.mp4", "role": "video", "sha256": null, "duration": 15.302, "note": "RES-019 clip 01_takeoff/catapult; duration recorded, sha256 not recorded in docs" },
+    { "name": "01_takeoff/climb.mp4", "role": "video", "sha256": null, "duration": 22.546, "note": "RES-019 clip 01_takeoff/climb; duration recorded, sha256 not recorded in docs" },
+    { "name": "02_headon/wide.mp4", "role": "video", "sha256": null, "duration": 8.011, "note": "RES-019 clip 02_headon/wide; the .mp4 container is confirmed by the RES-019 ffmpeg command; sha256 not recorded in docs" },
+    { "name": "02_headon/pass.mp4", "role": "video", "sha256": null, "duration": 7.1, "note": "RES-019 clip 02_headon/pass; duration recorded, sha256 not recorded in docs" },
+    { "name": "03_dogfight/a.mp4", "role": "video", "sha256": null, "duration": 34.783, "note": "RES-019 clip 03_dogfight/a; duration recorded, sha256 not recorded in docs" },
+    { "name": "03_dogfight/b.mp4", "role": "video", "sha256": null, "duration": 46.788, "note": "RES-019 clip 03_dogfight/b; duration recorded, sha256 not recorded in docs" },
+    { "name": "04_strike/launch.mp4", "role": "video", "sha256": null, "duration": 5.062, "note": "RES-019 clip 04_strike/launch; duration recorded, sha256 not recorded in docs" },
+    { "name": "04_strike/missile.mp4", "role": "video", "sha256": null, "duration": 22.546, "note": "RES-019 clip 04_strike/missile; duration recorded, sha256 not recorded in docs" },
+    { "name": "04_strike/impact.mp4", "role": "video", "sha256": null, "duration": 4.156, "note": "RES-019 clip 04_strike/impact; duration recorded, sha256 not recorded in docs" },
+    { "name": "04_strike/fall.mp4", "role": "video", "sha256": null, "duration": 41.833, "note": "RES-019 clip 04_strike/fall; duration recorded, sha256 not recorded in docs" },
+    { "name": "05_egress/level.mp4", "role": "video", "sha256": null, "duration": 10.542, "note": "RES-019 clip 05_egress/level; duration recorded, sha256 not recorded in docs" },
+    { "name": "05_egress/outro.mp4", "role": "video", "sha256": null, "duration": 14.675, "note": "RES-019 clip 05_egress/outro; duration recorded, sha256 not recorded in docs" },
+    { "name": "audio/music/awakening.flac", "role": "music", "sha256": null, "duration": 240.5, "bpm": 170.213, "note": "RES-019 music track; duration and BPM recorded in RES-019, sha256 not recorded in docs" },
+    { "name": "audio/music/daredevil.flac", "role": "music", "sha256": null, "duration": 321.9, "bpm": 152.623, "note": "RES-019 music track also used by the RES-009 reference; duration and BPM recorded in RES-019, sha256 not recorded in docs" }
+  ],
+  "reference": {
+    "name": "project_wingman.mp4",
+    "role": "reference-video",
+    "sha256": null,
+    "duration": 109.433,
+    "note": "RES-009 reference film: 190,487,562 bytes, 109.433 s, 1920x1080 at 30 fps, H.264 + AAC 48 kHz stereo. RES-009 records only the sha256 prefix a901e6583acf; the full digest is not recorded in the repository docs.",
+    "film": {
+      "name": "film.html",
+      "role": "reference-film",
+      "sha256": null,
+      "note": "Reference film.html from the local project_wingman project (RES-009: 21 video clips, 20 cut points, 9 voice-over segments, 1 BGM entry). The file content and sha256 are not recorded in the repository docs."
+    }
+  },
+  "review": {
+    "ref": "reference/project_wingman.mp4",
+    "targets": {
+      "duration.total": 110,
+      "format.ratio": "16:9",
+      "sound.loudness": -14
+    }
+  }
+}
