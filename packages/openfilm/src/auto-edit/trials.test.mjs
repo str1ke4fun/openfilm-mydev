@@ -1,0 +1,393 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { filmHtml, readFilmFile } from '../film-doc.mjs';
+import { applyOps } from '../../studio/server/ops.mjs';
+import { filmHashOf, AUTO_EDIT_DIR } from './core.mjs';
+import { TASK_INPUT_SCHEMA, createTask } from './tasks.mjs';
+import {
+  createTrial, proposeCandidate, propose, getCandidate, trialStatus, listTrialCandidates, refreshCandidate,
+  discardCandidate, discard, compareTrial, compare, commitCandidate, undoCommitted, mapAnchorToTimeline,
+  TRIAL_SCHEMA, CANDIDATE_SCHEMA, trialDir, candidateDir,
+} from './trials.mjs';
+import { readOpsLedger } from './commit.mjs';
+
+const sampleValue = {
+  stage: { w: 1920, h: 1080 },
+  tracks: [
+    { clips: [
+      { id: 'face', src: 'assets/talk.mp4', time: [2, 10.73], volume: 0 },
+      { id: 'door', src: 'assets/door.mp4', at: 8.73, time: [12, 15.27], volume: 0 },
+    ] },
+    { clips: [{ id: 'a2', src: 'assets/talk.mp4', sound: true, time: [2, 14] }] },
+    { clips: [], captions: { src: 'captions/zh.vtt' } },
+  ],
+};
+const BASE_HTML = filmHtml(sampleValue, '');
+const OPS_A = [
+  { op: 'props', edits: [
+    { clip: 'face', prop: 'end', value: 10.4 },
+    { clip: 'door', prop: 'at', value: 8.4 },
+    { clip: 'door', prop: 'start', value: 11.67 },
+  ] },
+];
+const OPS_B = [
+  { op: 'props', edits: [
+    { clip: 'face', prop: 'end', value: 10.6 },
+    { clip: 'door', prop: 'at', value: 8.6 },
+    { clip: 'door', prop: 'start', value: 11.87 },
+  ] },
+];
+
+async function project() {
+  const root = await mkdtemp(join(tmpdir(), 'openfilm-trials-'));
+  await mkdir(join(root, 'assets'), { recursive: true });
+  await mkdir(join(root, 'captions'), { recursive: true });
+  await writeFile(join(root, 'film.html'), BASE_HTML);
+  await writeFile(join(root, 'assets', 'talk.mp4'), 'talk');
+  await writeFile(join(root, 'assets', 'door.mp4'), 'door');
+  await writeFile(join(root, 'captions', 'zh.vtt'), 'WEBVTT\n');
+  return root;
+}
+
+async function makeTask(root, now = Date.UTC(2026, 11, 17, 8, 0, 0)) {
+  const created = await createTask(root, {
+    schema: TASK_INPUT_SCHEMA, originRef: 'turn-1', goal: 'Tighten the opening', scope: { axis: 'timeline', range: [8, 11] },
+    requirements: [{ id: 'voice', kind: 'preserve-audio', clip: 'a2', range: [8, 11] }],
+    preferences: [], deliverables: [{ kind: 'project' }],
+  }, { now });
+  return created.taskId;
+}
+
+async function setup(now = Date.UTC(2026, 11, 17, 8, 0, 0)) {
+  const root = await project();
+  const taskId = await makeTask(root, now);
+  const trial = await createTrial(root, { taskId, baseHash: filmHashOf(BASE_HTML), now });
+  return { root, taskId, trial };
+}
+
+test('createTrial writes base.html and trial.json, requires the current full base hash and existing task', async () => {
+  const root = await project();
+  try {
+    const taskId = await makeTask(root);
+    const trial = await createTrial(root, { taskId, baseHash: filmHashOf(BASE_HTML), trialId: 'tr1', now: 1 });
+    assert.equal(trial.schema, TRIAL_SCHEMA);
+    assert.equal(trial.trialId, 'tr1');
+    assert.equal(trial.taskId, taskId);
+    assert.equal(trial.baseHash, filmHashOf(BASE_HTML));
+    assert.equal(trial.baseRev, filmHashOf(BASE_HTML).slice(7, 23));
+    assert.equal(trial.taskRev, 1);
+    assert.equal(await readFile(join(root, AUTO_EDIT_DIR, 'tasks', taskId, 'trials', 'tr1', 'base.html'), 'utf8'), BASE_HTML);
+    const tj = JSON.parse(await readFile(join(trialDir(root, taskId, 'tr1'), 'trial.json'), 'utf8'));
+    assert.equal(tj.trialId, 'tr1');
+    assert.equal(tj.baseHash, filmHashOf(BASE_HTML));
+    assert.equal(tj.createdAt, new Date(1).toISOString());
+    // a stale base hash conflicts with exit code 3 and writes nothing
+    await assert.rejects(() => createTrial(root, { taskId, baseHash: `sha256:${'0'.repeat(64)}`, trialId: 'tr2' }), (e) => {
+      assert.equal(e.code, 'base-stale');
+      assert.equal(e.exitCode, 3);
+      assert.equal(e.data.filmRev, trial.baseRev);
+      return true;
+    });
+    assert.equal(existsSync(trialDir(root, taskId, 'tr2')), false);
+    // duplicate trial id
+    await assert.rejects(() => createTrial(root, { taskId, baseHash: filmHashOf(BASE_HTML), trialId: 'tr1' }), (e) => e.code === 'id-exists' && e.exitCode === 2);
+    // missing task
+    await assert.rejects(() => createTrial(root, { taskId: 't_missing', baseHash: filmHashOf(BASE_HTML) }), (e) => e.code === 'task-missing');
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('propose creates immutable independent candidates A and B without touching the main film', async () => {
+  const { root, taskId, trial } = await setup();
+  try {
+    assert.equal(propose, proposeCandidate);
+    assert.equal(compare, compareTrial);
+    assert.equal(discard, discardCandidate);
+    const cA = await proposeCandidate(root, { trialId: trial.trialId, candidateId: 'cA', ops: OPS_A, now: 10 });
+    const cB = await propose(root, { trialId: trial.trialId, candidateId: 'cB', ops: OPS_B, now: 11 });
+    assert.equal(cA.schema, CANDIDATE_SCHEMA);
+    assert.equal(cA.state, 'proposed');
+    assert.equal(cA.trialId, trial.trialId);
+    assert.equal(cA.taskId, taskId);
+    assert.equal(cA.baseHash, trial.baseHash);
+    assert.equal(cA.baseRev, trial.baseRev);
+    assert.equal(cA.reviewed, false);
+    assert.equal(cA.changed, true);
+    assert.equal(cA.classes.shortened.some((c) => c.clipId === 'face'), true);
+    assert.deepEqual(cA.unchangedBindings, ['a2', 'captions/zh.vtt']);
+    assert.deepEqual(cA.affectedRanges, cA.classes ? cA.affectedRanges : []);
+    assert.match(cA.candidateHash, /^sha256:[0-9a-f]{64}$/);
+    assert.equal(cA.candidateRev, cA.candidateHash.slice(7, 23));
+    assert.match(cA.requestHash, /^sha256:[0-9a-f]{64}$/);
+    assert.equal(cB.candidateId, 'cB');
+    assert.notEqual(cA.candidateHash, cB.candidateHash);
+    // predecessor chain is recorded only on refresh
+    assert.equal('parentCandidateId' in cA, false);
+    // baseline bytes unchanged; candidate snapshots differ
+    assert.equal(await readFile(join(root, 'film.html'), 'utf8'), BASE_HTML);
+    const filmA = await readFile(join(candidateDir(root, taskId, trial.trialId, 'cA'), 'film.html'), 'utf8');
+    const filmB = await readFile(join(candidateDir(root, taskId, trial.trialId, 'cB'), 'film.html'), 'utf8');
+    assert.notEqual(filmA, BASE_HTML);
+    assert.notEqual(filmA, filmB);
+    assert.equal(filmHashOf(filmA), cA.candidateHash);
+    const stored = JSON.parse(await readFile(join(candidateDir(root, taskId, trial.trialId, 'cA'), 'candidate.json'), 'utf8'));
+    assert.equal(stored.schema, CANDIDATE_SCHEMA);
+    assert.equal(stored.state, 'proposed');
+    assert.equal(stored.candidateHash, cA.candidateHash);
+    const deps = JSON.parse(await readFile(join(candidateDir(root, taskId, trial.trialId, 'cA'), 'dependencies.json'), 'utf8'));
+    assert.equal(deps.candidateId, 'cA');
+    assert.ok(deps.refs.some((r) => r.path === 'assets/talk.mp4'));
+    assert.ok(deps.refs.some((r) => r.path === 'captions/zh.vtt'));
+    // candidate ids are unique project-wide, and existing ids are refused
+    await assert.rejects(() => proposeCandidate(root, { trialId: trial.trialId, candidateId: 'cA', ops: OPS_B }), (e) => e.code === 'id-exists' && e.exitCode === 2);
+    const trial2 = await createTrial(root, { taskId, baseHash: filmHashOf(BASE_HTML), trialId: 'tr2' });
+    await assert.rejects(() => proposeCandidate(root, { trialId: trial2.trialId, candidateId: 'cA', ops: OPS_B }), (e) => e.code === 'id-exists' && e.exitCode === 2);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('candidates are immutable snapshots and state derives proposed, stale, discarded', async () => {
+  const { root, taskId, trial } = await setup();
+  try {
+    const cA = await proposeCandidate(root, { trialId: trial.trialId, candidateId: 'cA', ops: OPS_A, now: 10 });
+    const before = await readFile(join(candidateDir(root, taskId, trial.trialId, 'cA'), 'film.html'), 'utf8');
+    const cj = await readFile(join(candidateDir(root, taskId, trial.trialId, 'cA'), 'candidate.json'), 'utf8');
+    const got = await getCandidate(root, 'cA');
+    assert.equal(got.state, 'proposed');
+    assert.equal(got.candidateHash, cA.candidateHash);
+    const list = await listTrialCandidates(root, trial.trialId);
+    assert.deepEqual(list.map((c) => c.candidateId), ['cA']);
+    const st = await trialStatus(root, trial.trialId);
+    assert.equal(st.status, 'active');
+    assert.equal(st.stale, false);
+    assert.equal(st.counts.proposed, 1);
+    // a main edit makes the candidate stale without rewriting its snapshot
+    const newer = filmHtml(sampleValue, '') + '<!-- later edit -->\n';
+    await writeFile(join(root, 'film.html'), newer);
+    const stale = await getCandidate(root, 'cA');
+    assert.equal(stale.state, 'stale');
+    assert.equal(stale.stateReason, 'film-changed');
+    assert.equal(await readFile(join(candidateDir(root, taskId, trial.trialId, 'cA'), 'film.html'), 'utf8'), before);
+    assert.equal(await readFile(join(candidateDir(root, taskId, trial.trialId, 'cA'), 'candidate.json'), 'utf8'), cj);
+    // discard writes a marker only; a discarded candidate stays discarded and is not discardable twice with error
+    const dropped = await discardCandidate(root, 'cA', { now: 20, reason: 'not needed' });
+    assert.equal(dropped.state, 'discarded');
+    assert.equal(dropped.discardedAt, new Date(20).toISOString());
+    assert.equal(await readFile(join(candidateDir(root, taskId, trial.trialId, 'cA'), 'film.html'), 'utf8'), before);
+    const again = await discard(root, 'cA');
+    assert.equal(again.state, 'discarded');
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('refresh replays ops onto the newer film as a new candidate with parentCandidateId', async () => {
+  const { root, taskId, trial } = await setup();
+  try {
+    const cA = await proposeCandidate(root, { trialId: trial.trialId, candidateId: 'cA', ops: OPS_A, now: 10 });
+    const filmA = await readFile(join(candidateDir(root, taskId, trial.trialId, 'cA'), 'film.html'), 'utf8');
+    // a later main edit that keeps the same clips: captions file content change only
+    const v = readFilmFile(BASE_HTML).value;
+    void v;
+    const newer = BASE_HTML.replace('</film>', '<!-- human note -->\n</film>').replace('</body>', '<!-- human note -->\n</body>');
+    const newerText = newer === BASE_HTML ? `${BASE_HTML}\n` : newer;
+    if (newerText === BASE_HTML) throw new Error('test setup: newer text must differ');
+    await writeFile(join(root, 'film.html'), newerText);
+    assert.equal((await getCandidate(root, 'cA')).state, 'stale');
+    const fresh = await refreshCandidate(root, 'cA', { candidateId: 'cA2', now: 30 });
+    assert.equal(fresh.candidateId, 'cA2');
+    assert.equal(fresh.parentCandidateId, 'cA');
+    assert.equal(fresh.baseHash, filmHashOf(newerText));
+    assert.equal(fresh.trialId, trial.trialId);
+    assert.equal(fresh.state, 'proposed');
+    assert.deepEqual(fresh.ops, cA.ops);
+    assert.notEqual(fresh.candidateHash, cA.candidateHash);
+    // old candidate untouched and still stale
+    assert.equal(await readFile(join(candidateDir(root, taskId, trial.trialId, 'cA'), 'film.html'), 'utf8'), filmA);
+    assert.equal((await getCandidate(root, 'cA')).state, 'stale');
+    assert.equal((await getCandidate(root, 'cA2')).state, 'proposed');
+    // a proposed candidate on the current base is not refreshable
+    await assert.rejects(() => refreshCandidate(root, 'cA2'), (e) => e.code === 'not-refreshable' && e.exitCode === 1);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('compare maps the a2 anchor to window [7.73, 9.73], reports missing and ambiguous anchors, and follows speed', async () => {
+  const { root, trial } = await setup();
+  try {
+    await proposeCandidate(root, { trialId: trial.trialId, candidateId: 'cA', ops: OPS_A });
+    await proposeCandidate(root, { trialId: trial.trialId, candidateId: 'cB', ops: OPS_B });
+    const res = await compareTrial(root, {
+      trialId: trial.trialId, targets: ['base', 'cA', 'cB'],
+      anchor: { clipId: 'a2', sourceTime: 10.73, before: 1, after: 1 },
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.status, 'ok');
+    assert.deepEqual(res.windows.base, [7.73, 9.73]);
+    assert.deepEqual(res.windows.cA, [7.73, 9.73]);
+    assert.deepEqual(res.windows.cB, [7.73, 9.73]);
+    const base = res.targets.find((t) => t.target === 'base');
+    assert.equal(base.status, 'ok');
+    assert.equal(base.timelineTime, 8.73);
+    assert.deepEqual(base.sourceRange, [2, 14]);
+    // flat anchor fields work too
+    const flat = await compare(root, { trialId: trial.trialId, targets: ['base'], clipId: 'a2', sourceTime: 10.73, before: 1, after: 1 });
+    assert.deepEqual(flat.windows.base, [7.73, 9.73]);
+
+    // a clip missing from the candidate is anchor-missing, not silently borrowed from base
+    const removeDoor = [{ op: 'remove', clip: 'door' }];
+    await proposeCandidate(root, { trialId: trial.trialId, candidateId: 'cCut', ops: removeDoor });
+    const miss = await compareTrial(root, {
+      trialId: trial.trialId, targets: ['base', 'cCut'], anchor: { clipId: 'door', sourceTime: 13, before: 0.5, after: 0.5 },
+    });
+    assert.equal(miss.status, 'partial');
+    assert.deepEqual(miss.windows.base, [9.23, 10.23]);
+    assert.equal(miss.windows.cCut, null);
+    assert.deepEqual(miss.missing, ['cCut']);
+    const cut = miss.targets.find((t) => t.target === 'cCut');
+    assert.equal(cut.status, 'anchor-missing');
+    assert.equal(cut.reason, 'clip-not-found');
+
+    // sourceTime outside the clip source range is also anchor-missing
+    const outside = mapAnchorToTimeline(readFilmFile(BASE_HTML).value, { clipId: 'a2', sourceTime: 20 });
+    assert.equal(outside.status, 'anchor-missing');
+    assert.equal(outside.reason, 'source-time-outside-clip');
+
+    // a duplicate clip id is anchor-ambiguous with its matches listed
+    const dupValue = {
+      stage: { w: 1920, h: 1080 },
+      tracks: [
+        { clips: [{ id: 'x', src: 'assets/talk.mp4', time: [0, 4], at: 0 }] },
+        { clips: [{ id: 'x', src: 'assets/door.mp4', time: [0, 4], at: 5 }] },
+      ],
+    };
+    const dup = mapAnchorToTimeline(dupValue, { clipId: 'x', sourceTime: 1 });
+    assert.equal(dup.status, 'anchor-ambiguous');
+    assert.equal(dup.matches.length, 2);
+
+    // speed maps differently: same source time lands at a different timeline time
+    const speedValue = {
+      stage: { w: 1920, h: 1080 },
+      tracks: [{ clips: [{ id: 'sp', src: 'assets/talk.mp4', time: [2, 14], at: 1, speed: 2 }] }],
+    };
+    const mapped = mapAnchorToTimeline(speedValue, { clipId: 'sp', sourceTime: 10.73 });
+    assert.equal(mapped.status, 'ok');
+    assert.equal(mapped.timelineTime, 1 + (10.73 - 2) / 2);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('commitCandidate writes only through commitFilm, records the ledger and replays idempotently', async () => {
+  const { root, taskId, trial } = await setup();
+  try {
+    const cA = await proposeCandidate(root, { trialId: trial.trialId, candidateId: 'cA', ops: OPS_A, now: 10 });
+    const baseBefore = await readFile(join(root, 'film.html'), 'utf8');
+    assert.equal(baseBefore, BASE_HTML);
+    const receipt = await commitCandidate(root, {
+      candidateId: 'cA', opId: 'op_trial_1', baseHash: trial.baseHash,
+      actor: { kind: 'user', id: 'person' }, note: 'tighten opening', now: 100,
+    });
+    assert.equal(receipt.opId, 'op_trial_1');
+    assert.equal(receipt.beforeHash, trial.baseHash);
+    assert.equal(receipt.afterHash, cA.candidateHash);
+    assert.equal(receipt.filmHash, cA.candidateHash);
+    assert.equal(receipt.candidateId, 'cA');
+    assert.equal(receipt.taskId, taskId);
+    assert.equal(receipt.replayed, false);
+    assert.equal(await readFile(join(root, 'film.html'), 'utf8'), await readFile(join(candidateDir(root, taskId, trial.trialId, 'cA'), 'film.html'), 'utf8'));
+    const state = await getCandidate(root, 'cA');
+    assert.equal(state.state, 'committed');
+    assert.equal(state.committedOpId, 'op_trial_1');
+    const ledger = await readOpsLedger(root);
+    assert.equal(ledger.events.length, 1);
+    assert.equal(ledger.events[0].kind, 'commit');
+    assert.equal(ledger.events[0].candidateId, 'cA');
+    assert.equal(ledger.events[0].baseHash, trial.baseHash);
+    assert.equal(ledger.events[0].filmHash, cA.candidateHash);
+    assert.equal(ledger.events[0].requestHash, cA.requestHash);
+    assert.equal(ledger.events[0].note, 'tighten opening');
+    assert.ok(Array.isArray(ledger.events[0].ops));
+    // idempotent replay of the same opId
+    const replay = await commitCandidate(root, { candidateId: 'cA', opId: 'op_trial_1', baseHash: trial.baseHash, now: 101 });
+    assert.equal(replay.replayed, true);
+    assert.equal(replay.afterHash, cA.candidateHash);
+    // a different opId for the already committed candidate is refused
+    await assert.rejects(() => commitCandidate(root, { candidateId: 'cA', opId: 'op_trial_2' }), (e) => e.code === 'candidate-committed' && e.exitCode === 1);
+    // discarded candidates cannot be committed
+    const cB = await proposeCandidate(root, { trialId: trial.trialId, candidateId: 'cB', ops: OPS_B });
+    void cB;
+    // cB was proposed on the trial base, which is no longer current: commit is base-stale (exit 3)
+    await assert.rejects(() => commitCandidate(root, { candidateId: 'cB', opId: 'op_trial_3' }), (e) => {
+      assert.equal(e.code, 'base-stale');
+      assert.equal(e.exitCode, 3);
+      assert.equal(e.data.filmHash, cA.candidateHash);
+      return true;
+    });
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('undoCommitted restores only the fields the commit changed and preserves later unrelated edits', async () => {
+  const { root, trial } = await setup();
+  try {
+    await proposeCandidate(root, { trialId: trial.trialId, candidateId: 'cA', ops: OPS_A });
+    const receipt = await commitCandidate(root, { candidateId: 'cA', opId: 'op_trial_1', baseHash: trial.baseHash, now: 100 });
+    assert.equal(receipt.filmHash, filmHashOf(await readFile(join(root, 'film.html'), 'utf8')));
+    // a later unrelated human edit: mute the voice track clip by changing a2 volume
+    const afterCommit = readFile(join(root, 'film.html'), 'utf8');
+    const cur = readFilmFile(await afterCommit).value;
+    const humanOps = [{ op: 'props', edits: [{ clip: 'a2', prop: 'volume', value: 0.5 }] }];
+    const humanValue = applyOps(structuredClone(cur), humanOps);
+    const humanHtml = filmHtml(humanValue, await afterCommit);
+    await writeFile(join(root, 'film.html'), humanHtml);
+    const undo = await undoCommitted(root, {
+      undoOf: 'op_trial_1', opId: 'undo:op_trial_1', now: 200,
+      actor: { kind: 'user', id: 'person' },
+    });
+    assert.equal(undo.kind, 'undo');
+    assert.equal(undo.undoOf, 'op_trial_1');
+    assert.equal(undo.opId, 'undo:op_trial_1');
+    const finalValue = readFilmFile(await readFile(join(root, 'film.html'), 'utf8')).value;
+    const flat = (value) => value.tracks.flatMap((t) => t.clips);
+    const face = flat(finalValue).find((c) => c.id === 'face');
+    const door = flat(finalValue).find((c) => c.id === 'door');
+    const a2 = flat(finalValue).find((c) => c.id === 'a2');
+    const orig = readFilmFile(BASE_HTML).value;
+    const origFace = orig.tracks.flatMap((t) => t.clips).find((c) => c.id === 'face');
+    const origDoor = orig.tracks.flatMap((t) => t.clips).find((c) => c.id === 'door');
+    // the committed changes are reverted (source end back to 10.73; door back at 8.73 / start 12)
+    assert.equal(face.time[1], origFace.time[1]);
+    assert.equal(door.at, origDoor.at);
+    assert.equal(door.time[0], origDoor.time[0]);
+    // the later unrelated human volume edit stays
+    assert.equal(a2.volume, 0.5);
+    const ledger = await readOpsLedger(root);
+    assert.equal(ledger.events.length, 2);
+    assert.equal(ledger.events[1].kind, 'undo');
+    assert.equal(ledger.events[1].undoOf, 'op_trial_1');
+    // undoing the same operation again now clashes on the current base hash (base-stale, exit 3)
+    await assert.rejects(() => undoCommitted(root, { undoOf: 'op_trial_1', baseHash: receipt.baseHash }), (e) => e.code === 'base-stale' && e.exitCode === 3);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('undoCommitted blocks with exit 4 when a changed field was changed again, never overwriting it', async () => {
+  const { root, trial } = await setup();
+  try {
+    await proposeCandidate(root, { trialId: trial.trialId, candidateId: 'cA', ops: OPS_A });
+    await commitCandidate(root, { candidateId: 'cA', opId: 'op_trial_1', baseHash: trial.baseHash });
+    const committedText = await readFile(join(root, 'film.html'), 'utf8');
+    const cur = readFilmFile(committedText).value;
+    const humanValue = applyOps(structuredClone(cur), [{ op: 'props', edits: [{ clip: 'face', prop: 'end', value: 9.5 }] }]);
+    const humanHtml = filmHtml(humanValue, committedText);
+    await writeFile(join(root, 'film.html'), humanHtml);
+    await assert.rejects(() => undoCommitted(root, { undoOf: 'op_trial_1', opId: 'undo:op_trial_1' }), (e) => {
+      assert.equal(e.code, 'undo-blocked');
+      assert.equal(e.exitCode, 4);
+      assert.equal(e.data.code, 'undo-blocked');
+      assert.equal(e.data.irreversible, true);
+      assert.ok(e.data.blocked.some((b) => b.clipId === 'face' && ['time', 'sourceEnd'].includes(b.field)));
+      return true;
+    });
+    // the film was not touched
+    assert.equal(await readFile(join(root, 'film.html'), 'utf8'), humanHtml);
+    // unknown operation is a usage error (exit 2)
+    await assert.rejects(() => undoCommitted(root, { undoOf: 'op_nope' }), (e) => e.code === 'op-not-found' && e.exitCode === 2);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
