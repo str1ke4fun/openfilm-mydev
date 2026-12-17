@@ -1277,11 +1277,13 @@ editProjectFilm(root, baseRev, ops, { undo })
 // → { text, rev, value, doc, rebased }
 ```
 
-- `rev`：`sha256(text).slice(0, 16)`。
-- `baseRev`：调用者读到的版本；与当前不同则 `rebased: true`。
-- 冲突：clip 已不存在、版本已变 → `EditError(kind: 'conflict')`。
+- `rev`：`sha256(text).slice(0, 16)`，用于显示与兼容旧调用。
+- `baseRev`：调用者读到的版本。与当前不同时，除 `track-layout` 外，操作按 clip id 在当前文件上重放，返回 `rebased: true`；`track-layout` 遇到版本变化直接报冲突。
+- 冲突：clip 或轨道已不存在、`track-layout` 遇到版本变化 → `EditError(kind: 'conflict')`。
 - 非法：结果不是合法影片、操作字段不合法 → `EditError(kind: 'invalid')`。
-- 最多重试 10 次；仍冲突则报 “film.html keeps changing”。
+- 写回时文件若已被改，会重新读取并再试，最多 10 次；仍冲突则报 “film.html keeps changing”。
+
+`editProjectFilm` 的按 id 重放只用于 Studio 人工编辑与显式兼容路径。受控 Agent 写入（CLI `openfilm edit`、试剪提交与自动剪片）以完整 `filmHash` 做 CAS，经共享 `commitFilm` 协调器提交；基线过期返回 `base-stale`，不静默 rebase。完整契约见 [SPEC-024](superpowers/specs/2026-12-10-edit-ops-cli-design.zh-CN.md)。
 
 ### 7.2 op 类型
 
