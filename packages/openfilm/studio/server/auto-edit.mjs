@@ -7,6 +7,7 @@
  * autonomy settings, and rejects identity claims made in request bodies. Service errors keep their typed code and
  * data; the adapter only maps them to an HTTP status and a uniform JSON envelope.
  */
+import { existsSync } from 'node:fs';
 import { access, readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { HttpError, json, readJson } from './http.mjs';
@@ -20,8 +21,22 @@ import {
   errorEnvelope,
   filmHashOf,
   hashCanonical,
+  isoNow,
 } from '../../src/auto-edit/core.mjs';
-import { effectiveAutonomy, effectiveDecision } from '../../src/auto-edit/autonomy.mjs';
+import {
+  AUTONOMY_MODES, effectiveAutonomy, effectiveDecision, readAutonomy, writeAutonomy,
+} from '../../src/auto-edit/autonomy.mjs';
+import {
+  delegationPolicyRev,
+  isDelegationProjectId,
+  readDelegationRecord,
+  summarizeDelegation,
+  verifyDelegation,
+  writeDelegationRecord,
+} from '../../src/auto-edit/delegation.mjs';
+import { durabilityInfo, operationDir } from '../../src/auto-edit/commit.mjs';
+import { readEditLog } from '../../plugins/edit/log.mjs';
+import { runOpsWrite, undoOperation, successPayload, readFilmState } from '../../plugins/edit/apply.mjs';
 
 /* ── service loading ─────────────────────────────────────────────────────── */
 
@@ -116,6 +131,15 @@ export function matchAutoEditRoute(rest) {
   const [a, b, c, d] = segs;
   const len = segs.length;
 
+  if (a === 'delegation') {
+    if (len === 1) return { name: 'delegation', params: {}, command: 'delegation' };
+    return null;
+  }
+  if (a === 'edit') {
+    if (len === 2 && b === 'apply') return { name: 'edit-apply', params: {}, command: 'edit apply' };
+    if (len === 2 && b === 'undo') return { name: 'edit-undo', params: {}, command: 'edit undo' };
+    return null;
+  }
   if (a === 'tasks') {
     if (len === 1) return { name: 'tasks-create', params: {}, command: 'task create' };
     if (len === 2) return { name: 'task', params: { taskId: b }, command: 'task status' };
@@ -166,6 +190,9 @@ export function matchAutoEditRoute(rest) {
 /** Methods allowed for each matched route; anything else is a 405 with a uniform body. */
 const ALLOWED_METHODS = {
   index: ['GET'],
+  delegation: ['GET', 'POST'],
+  'edit-apply': ['POST'],
+  'edit-undo': ['POST'],
   'context-project': ['GET'],
   'context-material': ['POST'],
   'tasks-create': ['POST'],
@@ -198,7 +225,7 @@ const STATUS_401 = new Set(['unauthenticated', 'not-authenticated', 'key-require
 
 const STATUS_404 = new Set([
   'target-missing', 'task-missing', 'trial-missing', 'candidate-missing', 'card-missing', 'review-missing',
-  'artifact-missing', 'operation-missing', 'delivery-missing', 'receipt-missing', 'not-found', 'no-such-task',
+  'artifact-missing', 'operation-missing', 'op-not-found', 'delivery-missing', 'receipt-missing', 'not-found', 'no-such-task',
   'no-such-trial', 'no-such-candidate', 'no-such-review', 'no-such-artifact', 'no-such-card', 'no-such-operation',
   'unknown-task', 'unknown-trial', 'unknown-candidate', 'unknown-review', 'unknown-artifact', 'unknown-card',
   'unknown-operation', 'missing-resource', 'no-such-project',
@@ -222,11 +249,12 @@ const STATUS_409 = new Set([
   'task-rev-conflict', 'trial-stale', 'base-changed', 'deps-changed', 'operation-in-flight', 'undo-conflict',
   'delivery-exists', 'delivery-id-conflict', 'review-superseded', 'cannot-cancel', 'candidate-committed', 'candidate-discarded',
   'not-discardable', 'not-refreshable', 'already-undone',
+  'needs-confirm', 'preserve-hit', 'locked-track', 'rebase-refused',
 ]);
 
 const STATUS_422 = new Set([
   'invalid-ops', 'invalid-op', 'invalid-operation', 'invalid-opset', 'op-invalid', 'invalid-target',
-  'no-change', 'undo-blocked',
+  'no-change', 'undo-blocked', 'plan-invalid',
   'scope-violation', 'out-of-scope', 'protected', 'protected-change', 'budget-unverified', 'over-budget',
   'budget-exhausted', 'preview-unsupported', 'unsupported', 'unsupported-target', 'anchor-missing',
   'anchor-ambiguous', 'deliver-blocked', 'needs-revision', 'missing-requirements', 'review-incomplete',
@@ -383,39 +411,129 @@ export function sanitizeBody(body) {
 }
 
 /**
+ * Filesystem durability for the project. `durabilityInfo(root)` probes inside `.film`; when that folder does not
+ * exist yet, read-only routes must not create it, so probe from the temp directory (the capability is per machine
+ * filesystem, not per file).
+ * @param {string} root
+ */
+async function hostDurability(root) {
+  return existsSync(join(root, '.film')) ? durabilityInfo(root) : durabilityInfo();
+}
+
+/**
  * Build the host context for one request: project root from the registry, caller from the authenticated Studio
- * connection, policy from effective autonomy settings and a host authorizer passed to the service layer.
+ * connection, policy from effective autonomy settings plus the host-owned delegation store, and a host authorizer
+ * passed to the service layer.
+ *
+ * `.film/settings.json` is never trusted as a grant. A person connection is the host's own user. An agent connection
+ * is authorized in autopilot only when a person delegation record exists for this Studio project id, matches the
+ * canonical project path, matches the current settings hash (mode + budget) and its claimed policy; a copied project
+ * or a direct settings edit fails closed. `managed` is honest: it comes from the filesystem's real durability.
  * @param {string} root
  * @param {{ caller?: string | null, projectId?: string }} conn
  */
 export async function hostContext(root, conn = {}) {
   const caller = conn.caller === 'person' || conn.caller === 'agent' ? conn.caller : null;
+  const projectId = typeof conn.projectId === 'string' && conn.projectId.trim() ? conn.projectId.trim() : null;
   const autonomy = await effectiveAutonomy(root);
-  const budget = { ...autonomy.budget, trusted: true };
-  const policyRev = `policy-${hashCanonical({ mode: autonomy.mode, settingsHash: autonomy.settingsHash, budget: autonomy.budget }).slice('sha256:'.length, 'sha256:'.length + 16)}`;
+  const durability = await hostDurability(root);
+  const managed = Boolean(durability.managed);
+  const storedMode = AUTONOMY_MODES.includes(autonomy.stored) ? autonomy.stored : autonomy.mode;
+  const record = projectId ? readDelegationRecord(projectId) : null;
+  const verification = record
+    ? verifyDelegation({ record, projectId, root, mode: storedMode, budget: autonomy.budget, settingsHash: autonomy.settingsHash })
+    : { ok: false, reason: 'delegation-missing' };
+  const delegationValid = Boolean(record && projectId && verification.ok);
+  const delegation = summarizeDelegation(record, verification);
+  const rawRecordRevision = record ? record.revision : null;
+  const recordRevision = Number.isInteger(rawRecordRevision) && rawRecordRevision > 0 ? rawRecordRevision : 0;
+  // A valid delegation owns the policy revision while the effective host mode still matches the stored grant.
+  // An environment downgrade changes the effective policy, so the revision must change with it.
+  const policyRev = record && delegationValid && autonomy.mode === storedMode
+    ? record.policyRev
+    : delegationPolicyRev({ projectId, revision: recordRevision, mode: autonomy.mode, budget: autonomy.budget, settingsHash: autonomy.settingsHash });
   const actor = caller === 'person' ? 'person' : caller === 'agent' ? 'agent:studio' : null;
   const via = caller === 'person' ? 'host' : caller === 'agent' ? 'agent' : null;
+
+  const agentAutopilot = caller === 'agent' && delegationValid && autonomy.mode === 'autopilot';
+  const untrustedBudget = { ...autonomy.budget, trusted: false };
+  const personBudget = { ...autonomy.budget, trusted: true };
+  const delegationBudget = { ...(record?.budget ?? autonomy.budget), trusted: true };
+  const budget = caller === 'person' ? personBudget : agentAutopilot ? delegationBudget : untrustedBudget;
+  const trusted = budget.trusted === true;
+  const connectionMode = caller === 'person' ? autonomy.mode : agentAutopilot ? 'autopilot' : 'copilot';
   /** @type {Record<string, any>} */
-  const policy = { mode: autonomy.mode, settingsHash: autonomy.settingsHash, policyRev };
+  const policy = { mode: connectionMode, settingsHash: autonomy.settingsHash, policyRev };
+
+  /** @param {string} reason @param {Record<string, any>} [extra] */
+  const deny = (reason, extra = {}) => ({
+    authorized: false,
+    reason,
+    actor,
+    via,
+    mode: 'copilot',
+    policyRev,
+    budget: untrustedBudget,
+    managed,
+    durability: durability.durability,
+    ...extra,
+  });
 
   /**
    * Host authorizer (SPEC-026 §5.4, SPEC-031 §3.2, §9.3). A person connection is the host's own user; an agent
-   * connection is delegated only in effective autopilot mode with a matching policy claim. Nothing in the HTTP body
-   * can raise this decision.
+   * connection needs a valid host delegation plus a matching policy claim. Nothing in the HTTP body or in project
+   * files can create or raise this decision.
    * @param {Record<string, any>} req
    */
   const hostAuthorize = async (req) => {
     if (caller === 'person') {
-      return { authorized: true, actor: 'person', via: 'host', mode: autonomy.mode, policyRev, budget };
+      return {
+        authorized: true,
+        actor: 'person',
+        via: 'host',
+        mode: autonomy.mode,
+        policyRev,
+        budget: personBudget,
+        managed,
+        durability: durability.durability,
+        authorizationRef: projectId ? `person:${projectId}` : null,
+      };
     }
-    if (caller !== 'agent') return { authorized: false, reason: 'unauthenticated' };
-    if (autonomy.mode !== 'autopilot') return { authorized: false, reason: 'copilot-mode-human-required' };
+    if (caller !== 'agent') {
+      return deny('unauthenticated', { actor: null, via: null });
+    }
+    const decidedBy = req && typeof req.decidedBy === 'string' && req.decidedBy.startsWith('agent:') ? req.decidedBy : (actor ?? 'agent:studio');
+    if (autonomy.mode !== 'autopilot') {
+      return deny('copilot-mode-human-required', { actor: decidedBy, via: 'agent' });
+    }
+    if (!projectId || !record) {
+      return deny('delegation-missing', { actor: decidedBy, via: 'agent' });
+    }
+    if (!verification.ok) {
+      return deny(verification.reason ?? 'delegation-settings-changed', { actor: decidedBy, via: 'agent' });
+    }
     const claimed = req && typeof req.policy === 'object' && req.policy ? req.policy : null;
-    if (!claimed || claimed.mode !== 'autopilot') return { authorized: false, reason: 'agent-policy-missing' };
-    if (autonomy.settingsHash && claimed.settingsHash !== autonomy.settingsHash) return { authorized: false, reason: 'agent-policy-settings-changed' };
-    if (claimed.policyRev != null && claimed.policyRev !== policyRev) return { authorized: false, reason: 'agent-policy-rev-mismatch' };
-    const decidedBy = typeof req.decidedBy === 'string' && req.decidedBy.startsWith('agent:') ? req.decidedBy : actor;
-    return { authorized: true, actor: decidedBy ?? 'agent:studio', via: 'agent', mode: 'autopilot', policyRev, budget };
+    if (!claimed || claimed.mode !== 'autopilot') {
+      return deny('agent-policy-missing', { actor: decidedBy, via: 'agent' });
+    }
+    if (claimed.settingsHash !== autonomy.settingsHash) {
+      return deny('agent-policy-settings-changed', { actor: decidedBy, via: 'agent' });
+    }
+    if (claimed.policyRev != null && claimed.policyRev !== policyRev) {
+      return deny('agent-policy-rev-mismatch', { actor: decidedBy, via: 'agent' });
+    }
+    return {
+      authorized: true,
+      actor: decidedBy,
+      via: 'agent',
+      mode: 'autopilot',
+      policyRev,
+      budget: delegationBudget,
+      managed,
+      durability: durability.durability,
+      authorizationRef: `delegation:${projectId}:r${record.revision}`,
+      delegation: { projectId, revision: record.revision, policyRev },
+    };
   };
 
   /**
@@ -435,15 +553,19 @@ export async function hostContext(root, conn = {}) {
 
   return {
     root,
-    projectId: conn.projectId ?? null,
+    projectId,
     caller,
     actor,
     via,
     autonomy,
     budget,
+    trusted,
     policy,
     policyRev,
-    managed: true,
+    managed,
+    durability: durability.durability,
+    durabilityWarnings: durability.warnings,
+    delegation,
     hostAuthorize,
     decide,
   };
@@ -653,6 +775,11 @@ function commitGrant(host, decision) {
   };
 }
 
+/** @param {any} decision */
+function commitDelegation(decision) {
+  return decision?.delegation && typeof decision.delegation === 'object' ? decision.delegation : null;
+}
+
 /**
  * Decision object passed to `commitFilm` as `request.decision`. `trusted` mirrors whether the host grant counts.
  * @param {any} host
@@ -667,6 +794,8 @@ function commitDecision(host, decision) {
     policyRev: decision?.policyRev ?? host.policyRev,
     budget: decision?.budget ?? host.budget,
     trusted: Boolean(decision?.counts),
+    authorizationRef: decision?.authorizationRef ?? null,
+    delegation: commitDelegation(decision),
   };
 }
 
@@ -695,6 +824,8 @@ function taskAuthorizationView(host, decision, input) {
     reason: decision.reason,
     policyRev: host.policyRev,
     settingsHash: decision.settingsHash ?? host.autonomy.settingsHash,
+    authorizationRef: decision.authorizationRef ?? null,
+    delegation: commitDelegation(decision),
     scope: input && typeof input === 'object' ? input.scope ?? null : null,
     deliverables: Array.isArray(input?.deliverables) ? input.deliverables.map((/** @type {any} */ d) => d?.kind).filter(Boolean) : [],
   };
@@ -715,6 +846,86 @@ function missingDecisionsFor(authorization) {
       ? 'Draft only: the host must confirm this delegation before any controlled write.'
       : 'The host has not confirmed a delegation for this task.',
   }];
+}
+
+/* ── host delegation (person only) ───────────────────────────────────────── */
+
+/**
+ * Read or update the host-owned delegation for the current Studio project (R-531). Only a person connection (the
+ * host's own user) may read or write it; an agent connection must never create, raise or revoke its own grant.
+ * POST writes `.film/settings.json` through `writeAutonomy` and the host delegation record with the same final
+ * mode and budget, returning a fresh monotonic revision and policyRev. `revoke: true` forces mode `copilot`.
+ * @param {any} ctx
+ */
+async function handleDelegation({ root, method, body, host }) {
+  if (host.caller !== 'person') {
+    throw new AutoEditError('forbidden', 'auto-edit delegation is a person-only host decision', {
+      where: 'authorization', exitCode: 4, retryable: false,
+      data: { caller: host.caller ?? null, reason: 'person-required' },
+    });
+  }
+  const projectId = host.projectId;
+  if (method !== 'POST') {
+    const autonomy = await effectiveAutonomy(root);
+    const record = projectId ? readDelegationRecord(projectId) : null;
+    const storedMode = AUTONOMY_MODES.includes(autonomy.stored) ? autonomy.stored : autonomy.mode;
+    const verification = record && projectId
+      ? verifyDelegation({ record, projectId, root, mode: storedMode, budget: autonomy.budget, settingsHash: autonomy.settingsHash })
+      : { ok: false, reason: 'delegation-missing' };
+    return {
+      ok: true,
+      projectId: projectId ?? null,
+      mode: autonomy.mode,
+      budget: autonomy.budget,
+      settingsHash: autonomy.settingsHash,
+      policyRev: host.policyRev,
+      revision: record?.revision ?? null,
+      delegation: summarizeDelegation(record, verification),
+    };
+  }
+  if (!projectId) {
+    throw new AutoEditError('invalid-arguments', 'auto-edit delegation requires a Studio project id', { where: 'projectId', exitCode: 2 });
+  }
+  if (!isDelegationProjectId(projectId)) {
+    throw new AutoEditError('invalid-arguments', 'projectId must be a safe Studio project id', {
+      where: 'projectId', expected: 'safe project id', actual: projectId, exitCode: 2,
+    });
+  }
+  const raw = requireBody(body);
+  if ('revoke' in raw && raw.revoke !== undefined && typeof raw.revoke !== 'boolean') {
+    throw new AutoEditError('invalid-arguments', 'revoke must be a boolean', { where: 'revoke', actual: raw.revoke, exitCode: 2 });
+  }
+  if (raw.mode !== undefined && !AUTONOMY_MODES.includes(raw.mode)) {
+    throw new AutoEditError('invalid-arguments', `mode must be one of ${AUTONOMY_MODES.join(', ')}`, {
+      where: 'mode', expected: AUTONOMY_MODES, actual: raw.mode, exitCode: 2,
+    });
+  }
+  if (raw.budget !== undefined && (typeof raw.budget !== 'object' || raw.budget === null || Array.isArray(raw.budget))) {
+    throw new AutoEditError('invalid-arguments', 'budget must be an object', { where: 'budget', actual: raw.budget, exitCode: 2 });
+  }
+  const revoke = raw.revoke === true;
+  const current = await readAutonomy(root);
+  const mode = revoke ? 'copilot' : raw.mode !== undefined ? raw.mode : current.mode;
+  // Validate and write settings first: a rejected value writes neither settings nor the host record.
+  const written = await writeAutonomy(root, {
+    mode,
+    ...(raw.budget !== undefined ? { budget: raw.budget } : {}),
+    setAt: isoNow(),
+  });
+  const record = await writeDelegationRecord({ projectId, root, mode: written.mode, budget: written.budget });
+  const verification = verifyDelegation({
+    record, projectId, root, mode: written.mode, budget: written.budget, settingsHash: record.settingsHash,
+  });
+  return {
+    ok: true,
+    projectId,
+    mode: written.mode,
+    budget: written.budget,
+    settingsHash: record.settingsHash,
+    policyRev: record.policyRev,
+    revision: record.revision,
+    delegation: summarizeDelegation(record, verification),
+  };
 }
 
 /* ── context handlers ────────────────────────────────────────────────────── */
@@ -1357,6 +1568,208 @@ async function handleCandidatePreview({ root, params, body }) {
   };
 }
 
+/* ── edit handlers ───────────────────────────────────────────────────────── */
+
+const EDIT_APPLY_ACTION = /^edit\.[A-Za-z][A-Za-z0-9_.-]*$/;
+const EDIT_UNDO_ACTIONS = ['edit.undo', 'trial.undo', 'operation.undo'];
+
+/**
+ * Validate the action name sent by a write caller. The edit routes only accept their own domain's actions; other
+ * domains use their own routes and host decisions.
+ * @param {Record<string, any>} raw
+ * @param {string} fallback
+ * @param {RegExp | string[]} allowed
+ */
+function editActionOf(raw, fallback, allowed) {
+  const action = raw.action === undefined || raw.action === null || raw.action === '' ? fallback : raw.action;
+  const valid = typeof action === 'string'
+    && (allowed instanceof RegExp ? allowed.test(action) : allowed.includes(action));
+  if (!valid) {
+    throw new AutoEditError('invalid-action', `unsupported edit action ${String(action)}`, {
+      where: 'action', exitCode: 2, actual: action ?? null,
+    });
+  }
+  return action;
+}
+
+/**
+ * Apply a controlled ops batch for an authenticated Studio connection. Dry-run is a pure local preview on the
+ * current film (no host call, no write). A real apply passes the host's authorizer to `runOpsWrite`, so
+ * `prepareAuthorization` is the one external decision and `commitFilm` reuses its grant.
+ * @param {any} ctx
+ */
+async function handleEditApply({ root, body, host }) {
+  if (!host.caller) {
+    throw new AutoEditError('unauthenticated', 'edit apply requires an authenticated Studio connection', {
+      where: 'authorization', exitCode: 4,
+    });
+  }
+  const raw = requireBody(body);
+  const action = editActionOf(raw, 'edit.apply', EDIT_APPLY_ACTION);
+  const dryRun = raw.dryRun === true;
+  let opId = raw.opId;
+  if ((typeof opId !== 'string' || !opId) && dryRun) opId = 'dry-run';
+  if (typeof opId !== 'string' || !opId) {
+    throw new AutoEditError('invalid-request', 'opId is required for an idempotent edit apply', { where: 'opId', exitCode: 2 });
+  }
+  if (raw.expect !== undefined && raw.expect !== null && (typeof raw.expect !== 'object' || Array.isArray(raw.expect))) {
+    throw new AutoEditError('invalid-request', 'expect must be an object of field guards', { where: 'expect', exitCode: 2 });
+  }
+  return runOpsWrite(root, {
+    io: { authorize: host.hostAuthorize, env: process.env },
+    command: 'edit apply',
+    action,
+    opId,
+    ops: raw.ops,
+    requestedBaseHash: raw.baseHash ?? null,
+    requestedBaseRev: raw.baseRev ?? null,
+    rebase: raw.rebase === true,
+    expect: raw.expect ?? {},
+    dryRun,
+    confirm: raw.confirm ?? null,
+    note: typeof raw.note === 'string' ? raw.note : null,
+    taskId: raw.taskId != null && raw.taskId !== '' ? stringOf(raw.taskId) : null,
+    candidateId: raw.candidateId != null && raw.candidateId !== '' ? stringOf(raw.candidateId) : null,
+  });
+}
+
+/**
+ * Read-only preview for a dry-run undo probe. Mirrors the replay/base/evidence/plan checks without running the
+ * guard, asking the host for authorization, or writing any file.
+ * @param {string} root
+ * @param {{ targetOpId: string, newOpId: string | null, requestedBaseHash: string | null }} opts
+ */
+async function previewEditUndo(root, { targetOpId, newOpId, requestedBaseHash }) {
+  const log = await readEditLog(root);
+  const target = [...log.events].reverse().find((e) => e?.opId === targetOpId && ['commit', 'undo'].includes(e.kind ?? 'commit'));
+  if (!target) {
+    throw new AutoEditError('op-not-found', `no committed operation ${targetOpId}`, {
+      exitCode: 2, where: 'opId', actual: targetOpId, data: { code: 'op-not-found', opId: targetOpId },
+    });
+  }
+  const loaded = await readFilmState(root);
+  const plannedNewOpId = newOpId ?? `undo:${targetOpId}`;
+  const prior = log.events.find((e) => e?.opId === plannedNewOpId && ['commit', 'undo'].includes(e.kind ?? 'commit'));
+  if (prior) {
+    if (prior.kind === 'undo' && prior.undoOf === targetOpId) {
+      return {
+        ok: true, dryRun: true, replayed: true, state: 'undone', targetOpId, undoOf: targetOpId,
+        opId: plannedNewOpId, currentHash: loaded.hash, currentRev: loaded.rev, baseHash: loaded.hash,
+        baseRev: loaded.rev, filmHash: loaded.hash, filmRev: loaded.rev, rev: loaded.rev,
+        planned: [], skipped: [], warnings: [],
+      };
+    }
+    throw new AutoEditError('opid-reused', `opId ${plannedNewOpId} was already used for a different request`, {
+      exitCode: 2, where: 'opId', actual: plannedNewOpId, data: { code: 'opid-reused', opId: plannedNewOpId },
+    });
+  }
+  if (typeof requestedBaseHash === 'string' && requestedBaseHash && requestedBaseHash !== loaded.hash) {
+    throw new AutoEditError('base-stale', 'film.html changed since the request baseline', {
+      exitCode: 3, where: 'baseHash', expected: requestedBaseHash, actual: loaded.hash, retryable: true,
+      data: { code: 'base-stale', filmHash: loaded.hash, filmRev: loaded.rev, rev: loaded.rev },
+    });
+  }
+  const dir = operationDir(root, targetOpId);
+  const beforeText = await readTextOrNull(join(dir, 'before.html'));
+  const afterText = await readTextOrNull(join(dir, 'after.html'));
+  if (beforeText == null || afterText == null) {
+    throw new AutoEditError('undo-unavailable', `operation ${targetOpId} has no before/after evidence to undo from`, {
+      exitCode: 1, where: 'opId', actual: targetOpId, data: { code: 'undo-unavailable', opId: targetOpId },
+    });
+  }
+  const beforeParsed = readFilmFile(beforeText);
+  const afterParsed = readFilmFile(afterText);
+  if (!beforeParsed?.value || !afterParsed?.value) {
+    throw new AutoEditError('undo-unavailable', `operation ${targetOpId} evidence does not read as a film`, {
+      exitCode: 1, where: 'opId', actual: targetOpId, data: { code: 'undo-unavailable', opId: targetOpId },
+    });
+  }
+  const planUndo = await serviceFn('edits', 'planUndo');
+  const targetOps = Array.isArray(target.ops) ? target.ops : [];
+  const plan = planUndo({
+    currentValue: loaded.value,
+    targetOp: { ops: targetOps, beforeValue: beforeParsed.value, afterValue: afterParsed.value },
+    currentRev: loaded.rev,
+  });
+  if (plan?.blocked?.length) {
+    const first = plan.blocked[0];
+    throw new AutoEditError('undo-blocked', `undo of ${targetOpId} is blocked: ${first.reason ?? first.code}`, {
+      exitCode: 4, where: 'undo', retryable: false,
+      data: { code: 'undo-blocked', opId: targetOpId, blocked: plan.blocked, irreversible: true },
+    });
+  }
+  const planned = Array.isArray(plan?.ops) ? plan.ops : [];
+  return {
+    ok: true, dryRun: true, replayed: false, state: planned.length ? 'would-undo' : 'already-before',
+    targetOpId, undoOf: targetOpId, opId: plannedNewOpId, currentHash: loaded.hash, currentRev: loaded.rev,
+    baseHash: loaded.hash, baseRev: loaded.rev, filmHash: loaded.hash, filmRev: loaded.rev, rev: loaded.rev,
+    planned, skipped: plan?.skipped ?? [], warnings: [],
+  };
+}
+
+/**
+ * Undo one committed operation with a typed inverse. The shared `undoOperation` core replays by `newOpId`, checks
+ * the optional strict base hash, plans and verifies the inverse, runs the unified guard, and takes the single host
+ * authorization decision through `prepareAuthorization`. Already-before plans return their clean state record.
+ * `dryRun: true` performs a read-only preview (never calls the host or writes the film).
+ * @param {any} ctx
+ */
+async function handleEditUndo({ root, body, host }) {
+  if (!host.caller) {
+    throw new AutoEditError('unauthenticated', 'edit undo requires an authenticated Studio connection', {
+      where: 'authorization', exitCode: 4,
+    });
+  }
+  const raw = requireBody(body);
+  const action = editActionOf(raw, 'edit.undo', EDIT_UNDO_ACTIONS);
+  const targetOpId = raw.undoOf ?? raw.opId;
+  if (typeof targetOpId !== 'string' || !targetOpId) {
+    throw new AutoEditError('invalid-request', 'undoOf (the operation id to undo) is required', {
+      where: 'undoOf', exitCode: 2,
+    });
+  }
+  const newOpId = raw.newOpId ?? raw.undoOpId ?? null;
+  if (newOpId !== null && (typeof newOpId !== 'string' || !newOpId)) {
+    throw new AutoEditError('invalid-request', 'newOpId must be a non-empty string', { where: 'newOpId', exitCode: 2 });
+  }
+  if (raw.dryRun === true) {
+    return previewEditUndo(root, {
+      targetOpId,
+      newOpId,
+      requestedBaseHash: raw.baseHash ?? raw.requestedBaseHash ?? null,
+    });
+  }
+  const result = await undoOperation(root, {
+    targetOpId,
+    newOpId,
+    io: { authorize: host.hostAuthorize, env: process.env },
+    action,
+    command: 'edit undo',
+    requestedBaseHash: raw.baseHash ?? raw.requestedBaseHash ?? null,
+    confirm: raw.confirm ?? null,
+    note: typeof raw.note === 'string' ? raw.note : null,
+    ...(typeof raw.taskId === 'string' && raw.taskId ? { taskId: raw.taskId } : {}),
+    ...(typeof raw.candidateId === 'string' && raw.candidateId ? { candidateId: raw.candidateId } : {}),
+    alreadyBefore: true,
+  });
+  if (result.alreadyBefore) {
+    return {
+      ok: true, replayed: false, state: 'already-before', undone: false, alreadyBefore: true,
+      opId: result.opId, targetOpId: result.targetOpId, undoOf: result.undoOf ?? targetOpId,
+      skipped: result.skipped ?? [], warnings: result.warnings ?? [],
+      currentHash: result.currentHash ?? null, currentRev: result.currentRev ?? null,
+      baseHash: result.baseHash ?? null, baseRev: result.baseRev ?? null,
+      filmHash: result.filmHash ?? null, filmRev: result.filmRev ?? null, rev: result.rev ?? null,
+    };
+  }
+  return successPayload(result.receipt, {
+    rebased: false, cas: 'hash', warnings: result.warnings ?? [],
+    ...(result.replayed ? {} : {
+      changed: result.changed, destructive: result.destructive, decision: result.decision, skipped: result.skipped ?? [],
+    }),
+  });
+}
+
 /* ── operation handlers ──────────────────────────────────────────────────── */
 
 /**
@@ -1379,9 +1792,33 @@ async function handleOperationGet({ root, params }) {
 async function handleOperationUndo({ root, params, body, host }) {
   const raw = requireBody(body);
   const targetOpId = params.opId;
-  const decision = await requireDelegated(host, 'trial-undo', { opId: targetOpId });
+  const newOpId = raw.newOpId ?? raw.undoOpId ?? raw.opId;
+  if (typeof newOpId !== 'string' || !newOpId) {
+    throw new AutoEditError('invalid-request', 'newOpId is required for an undo', { where: 'newOpId', exitCode: 2 });
+  }
+  const baseHash = raw.baseHash;
+  if (typeof baseHash !== 'string' || !baseHash) {
+    throw new AutoEditError('invalid-request', 'baseHash (the current filmHash) is required for an undo', { where: 'baseHash', exitCode: 2 });
+  }
+  const runUndoOperation = () => undoOperation(root, {
+    targetOpId,
+    newOpId,
+    io: { authorize: host.hostAuthorize, env: process.env },
+    action: 'operation.undo',
+    command: 'operation undo',
+    requestedBaseHash: baseHash,
+    confirm: raw.confirm ?? null,
+    note: typeof raw.note === 'string' ? raw.note : null,
+    alreadyBefore: true,
+  });
+  /* A retry with the same newOpId returns the original receipt (or opid-reused) before any target-state
+     precheck: later edits must never turn an idempotent retry into a different error. */
+  const log = await readEditLog(root);
+  if (log.events.some((e) => e?.opId === newOpId && ['commit', 'undo'].includes(e.kind ?? 'commit'))) {
+    const replayed = await runUndoOperation();
+    return { ...replayed.receipt, undoOf: targetOpId, skipped: replayed.skipped ?? [] };
+  }
   const operationStatus = await serviceFn('commit', 'operationStatus');
-  const undoFilm = await serviceFn('commit', 'undoFilm');
   const operationDir = await serviceFn('commit', 'operationDir');
   const planUndo = await serviceFn('edits', 'planUndo');
 
@@ -1450,37 +1887,15 @@ async function handleOperationUndo({ root, params, body, host }) {
     });
   }
 
-  const newOpId = raw.newOpId ?? raw.undoOpId ?? raw.opId;
-  if (typeof newOpId !== 'string' || !newOpId) {
-    throw new AutoEditError('invalid-request', 'newOpId is required for an undo', { where: 'newOpId', exitCode: 2 });
-  }
-  const baseHash = raw.baseHash;
-  if (typeof baseHash !== 'string' || !baseHash) {
-    throw new AutoEditError('invalid-request', 'baseHash (the current filmHash) is required for an undo', { where: 'baseHash', exitCode: 2 });
-  }
-  if (!Array.isArray(plan.ops) || !plan.ops.length) {
+  const result = await runUndoOperation();
+  if (result.alreadyBefore) {
     return {
       state: 'already-before', undone: false, opId: newOpId, targetOpId,
-      skipped: plan.skipped ?? [], currentHash: status.currentHash ?? null, currentRev: status.currentRev ?? null,
+      skipped: result.skipped ?? plan.skipped ?? [], currentHash: result.currentHash ?? status.currentHash ?? null,
+      currentRev: result.currentRev ?? status.currentRev ?? null,
     };
   }
-  const grant = commitGrant(host, decision);
-  const receipt = await undoFilm(root, {
-    opId: newOpId,
-    undoOf: targetOpId,
-    baseHash,
-    ops: plan.ops,
-    taskId: intent.taskId ?? null,
-    candidateId: null,
-    actor: actorOf(decision),
-    policyRev: grant.policyRev,
-    ...(intent.authorizationRef ? { authorizationRef: intent.authorizationRef } : {}),
-    authorize: async () => grant,
-    requireHost: true,
-    decision: commitDecision(host, decision),
-    ...(typeof raw.note === 'string' ? { note: raw.note } : {}),
-  });
-  return { ...receipt, undoOf: targetOpId, skipped: plan.skipped ?? [] };
+  return { ...result.receipt, undoOf: targetOpId, skipped: result.skipped ?? [] };
 }
 
 /* ── index handler ───────────────────────────────────────────────────────── */
@@ -1510,6 +1925,9 @@ function handleIndex() {
 /** @type {Record<string, (input: any) => any>} */
 const HANDLERS = {
   index: handleIndex,
+  delegation: handleDelegation,
+  'edit-apply': handleEditApply,
+  'edit-undo': handleEditUndo,
   'context-project': handleContextProject,
   'context-material': handleContextMaterial,
   'tasks-create': handleTasksCreate,
@@ -1580,8 +1998,9 @@ export async function autoEditRequest(request) {
   try {
     const host = await hostContext(request.root, { caller: request.caller, projectId: request.projectId ?? undefined });
     // Writes need an authenticated Studio connection. In the HTTP server `authorize` already rejects unknown keys;
-    // this keeps direct adapter calls fail-closed instead of creating unattributed drafts.
-    if (!host.caller && method !== 'GET' && method !== 'HEAD') {
+    // this keeps direct adapter calls fail-closed instead of creating unattributed drafts. The delegation route
+    // handles its own person-only check so an unknown caller gets the same 403 `forbidden` as an agent.
+    if (match.name !== 'delegation' && !host.caller && method !== 'GET' && method !== 'HEAD') {
       throw new AutoEditError('unauthenticated', 'an authenticated Studio connection is required for write routes', {
         where: 'authorization', exitCode: 4,
       });

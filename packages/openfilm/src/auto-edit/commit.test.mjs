@@ -10,7 +10,7 @@ import { filmHashOf, filmRevOf, dependencySummary, readJsonFile } from './core.m
 import {
   commitFilm, commitOps, commit, undoFilm, undo, undoReceipt, reconcile, reconcileOperation, reconcileAll,
   completePendingCommit, abortPendingCommit, detectUntrackedChange, operationStatus, readReceipt, readOpsLedger,
-  computeRequestHash, operationDir, opDirName, validateOpId, withFilmLock,
+  computeRequestHash, operationDir, opDirName, validateOpId, withFilmLock, durabilityInfo,
   OP_EVENT_SCHEMA, OP_INTENT_SCHEMA, OP_RECEIPT_SCHEMA, FAILPOINT_EXIT_CODE,
 } from './commit.mjs';
 
@@ -97,9 +97,22 @@ test('commitFilm writes film, fsynced intent/snapshots, one authoritative ledger
   assert.equal(receipt.afterHash, receipt.filmHash);
   assert.notEqual(receipt.filmHash, p.hash);
   assert.equal(receipt.filmRev, filmRevOf(receipt.filmHash));
-  assert.equal(receipt.durability, 'best-effort');
-  assert.equal(receipt.managed, false);
-  assert.ok(receipt.warnings.some((w) => w.code === 'durability-best-effort'));
+  /* directory fsync succeeds on some filesystems (Linux) and not others (Windows): assert the receipt agrees
+     with the probed capability of this project rather than hard-coding one platform's outcome. */
+  const capability = await durabilityInfo(p.root);
+  assert.ok(receipt.durability === 'synced' || receipt.durability === 'best-effort');
+  assert.equal(receipt.durability, capability.durability);
+  assert.equal(receipt.managed, capability.managed);
+  assert.equal(receipt.managed, receipt.durability === 'synced');
+  const durabilityWarnings = receipt.warnings.filter((w) => w.code === 'durability-best-effort');
+  if (receipt.durability === 'synced') {
+    assert.equal(durabilityWarnings.length, 0);
+    assert.deepEqual(capability.warnings, []);
+  } else {
+    assert.equal(durabilityWarnings.length, 1);
+    assert.match(durabilityWarnings[0].message, /best-effort/);
+    assert.equal(capability.warnings[0].code, 'durability-best-effort');
+  }
   assert.equal(receipt.replayed, false);
   assert.deepEqual(receipt.inverse, [{ op: 'set', clip: 'a', field: 'volume', value: 1 }]);
   assert.equal(receipt.undoable, true);
@@ -124,6 +137,7 @@ test('commitFilm writes film, fsynced intent/snapshots, one authoritative ledger
   assert.equal(ev.afterHash, receipt.filmHash);
   assert.equal(ev.filmHash, receipt.filmHash);
   assert.equal(ev.filmRev, receipt.filmRev);
+  assert.equal(ev.durability, receipt.durability);
   assert.equal(ev.requestHash, computeRequestHash({ taskId: 'task-1', candidateId: 'cand-1', ops: VOL_DOWN }));
   assert.equal(typeof ev.opsHash, 'string');
   assert.deepEqual(ev.ops, VOL_DOWN);

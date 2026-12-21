@@ -475,3 +475,54 @@ test('sample returns structure for stills and gaps for missing clips without cra
   await assert.rejects(() => sample(dir, {}), (e) => e.code === 'invalid-args' && e.exitCode === 2);
   await assert.rejects(() => sample(dir, { times: [1], stream: 'both' }), (e) => e.code === 'invalid-args' && e.exitCode === 2);
 });
+
+test('neighborCues rejects negative and non-integer values without clamping', async (t) => {
+  const film = filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+    { clips: [{ id: 'a', src: 'assets/a.mp4', at: 0, time: [0, 2] }] },
+    { clips: [], captions: { src: 'captions/film.vtt' } },
+  ] });
+  const dir = await project(t, { 'film.html': film, 'assets/a.mp4': 'a', 'captions/film.vtt': VTT });
+  for (const bad of [-1, -0.5, 1.5, Number.NaN, '1']) {
+    await assert.rejects(() => sources(dir, { timelineRange: [0, 1], neighborCues: bad }), (e) => e.code === 'invalid-args' && e.exitCode === 2 && e.where === 'neighborCues');
+    await assert.rejects(() => readWindow(dir, { timelineRange: [0, 1], neighborCues: bad }), (e) => e.code === 'invalid-args' && e.exitCode === 2 && e.where === 'neighborCues');
+  }
+  const ok = await sources(dir, { timelineRange: [0, 1], neighborCues: 2 });
+  assert.equal(ok.captions[0].neighborCues, 2);
+});
+
+test('sample audio reports range actualTime as null and labels the segment precision honestly', async (t) => {
+  const film = filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [
+    { id: 'a', src: 'assets/take.mp4', at: 1, time: [0, 4] },
+  ] }] });
+  const dir = await project(t, { 'film.html': film, 'assets/take.mp4': 'take' });
+
+  /* Seed the cache entries directly so the assertions do not depend on ffmpeg being installed. */
+  const pointFirst = await sample(dir, { stream: 'audio', times: [2] });
+  const pointName = 'a2000-2250-a.m4a';
+  await mkdir(join(dir, pointFirst.cache.dir), { recursive: true });
+  await writeFile(join(dir, pointFirst.cache.dir, pointName), 'audio');
+  const point = await sample(dir, { stream: 'audio', times: [2] });
+  assert.equal(point.precision, 'source-audio-segment');
+  const pointItem = point.items.find((i) => i.clipId === 'a');
+  assert.equal(pointItem.requestedTime, 2);
+  assert.equal(pointItem.actualTime, 2, 'point audio sample estimates the requested position, never the segment end');
+  assert.deepEqual(pointItem.actualRange, [1, 1.25]);
+  assert.equal(pointItem.precision, 'source-audio-segment');
+  assert.equal(pointItem.output.cached, true);
+  assert.match(pointItem.estimate, /estimated/);
+  assert.equal(point.items.find((i) => i.kind === 'mix').actualTime, null);
+
+  const rangeFirst = await sample(dir, { stream: 'audio', range: [2, 2.5] });
+  const rangeName = 'a2000-2500-a.m4a';
+  await mkdir(join(dir, rangeFirst.cache.dir), { recursive: true });
+  await writeFile(join(dir, rangeFirst.cache.dir, rangeName), 'audio');
+  const range = await sample(dir, { stream: 'audio', range: [2, 2.5] });
+  assert.equal(range.precision, 'source-audio-segment');
+  const rangeItem = range.items.find((i) => i.clipId === 'a');
+  assert.equal(rangeItem.requestedTime, null);
+  assert.deepEqual(rangeItem.requestedRange, [2, 2.5]);
+  assert.deepEqual(rangeItem.actualRange, [1, 1.5]);
+  assert.equal(rangeItem.actualTime, null, 'a range result has no single exact actualTime without decoded timestamps');
+  assert.equal(rangeItem.precision, 'source-audio-segment');
+  assert.match(rangeItem.estimate, /actualRange/);
+});

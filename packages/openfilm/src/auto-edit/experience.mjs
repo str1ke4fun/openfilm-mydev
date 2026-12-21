@@ -16,7 +16,7 @@
  */
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm, stat, unlink } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { studioHomeDir } from '../locations.mjs';
 import {
   AutoEditError, hashCanonical, isoNow, sha256Hex, writeJsonAtomic, writeAtomic,
@@ -178,6 +178,63 @@ function manifestRevocationVersion(manifest) {
   return manifest?.revocationLedgerRev ?? manifest?.revocationVersion ?? manifest?.revocationsVersion ?? 0;
 }
 
+const RESERVED_WIN = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+
+/**
+ * Lexical safety check for a manifest-derived relative path: rejects empty/NUL, absolute, drive and UNC paths, `..`
+ * traversal, Windows ADS (`:`), reserved device names and paths that do not name a file (`"."` only).
+ * @param {unknown} rel @returns {string | null}
+ */
+function manifestRelPathError(rel) {
+  if (typeof rel !== 'string' || !rel || rel.includes('\0')) return 'a manifest path must be a non-empty relative path';
+  const slashed = rel.replace(/\\/g, '/');
+  if (slashed.startsWith('/') || isAbsolute(rel) || /^[A-Za-z]:/.test(rel) || /^[\\/]{2}/.test(rel)) return 'absolute, drive and UNC paths are not allowed';
+  let any = false;
+  for (const seg of slashed.split('/')) {
+    if (!seg || seg === '.') continue;
+    any = true;
+    if (seg === '..') return '".." is not allowed in a manifest path';
+    if (seg.includes(':')) return 'Windows ADS streams are not allowed';
+    if (RESERVED_WIN.test(seg.replace(/[. ]+$/, ''))) return 'reserved device names are not allowed';
+  }
+  return any ? null : 'a manifest path must name a file inside the package';
+}
+
+/** Validation error codes for unsafe manifest-derived paths in `contents` (cards, cases, sources). */
+function manifestPathErrors(manifest) {
+  const errors = [];
+  if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return errors;
+  for (const key of ['cards', 'cases']) {
+    const entry = contentEntry(manifest, key);
+    if (entry && manifestRelPathError(entry.path)) errors.push(`path-denied:${key}`);
+  }
+  const sources = manifest.contents?.sources;
+  if (sources && typeof sources === 'object' && sources.path != null && manifestRelPathError(String(sources.path))) errors.push('path-denied:sources');
+  return errors;
+}
+
+/**
+ * Resolve a manifest-derived relative path under a package directory. Combines lexical checks with
+ * `safeProjectPath` (realpath containment) so traversal, absolute/drive/UNC paths, ADS, reserved names and symlink
+ * escapes outside the package directory are rejected with a typed `path-denied` AutoEditError. Missing paths throw
+ * `path-missing` when `allowMissing` is false.
+ * @param {string} dir @param {unknown} rel @param {{ allowMissing?: boolean, where?: string }} [options]
+ */
+async function resolveManifestPath(dir, rel, { allowMissing = true, where = 'path' } = {}) {
+  const reason = manifestRelPathError(rel);
+  const label = typeof rel === 'string' ? rel : String(rel);
+  if (reason) throw new AutoEditError('path-denied', `path-denied: manifest ${where}: ${reason}`, { where: label, exitCode: 2 });
+  const slashed = /** @type {string} */ (rel).replace(/\\/g, '/');
+  try {
+    return await safeProjectPath(dir, slashed, { allowMissing });
+  } catch (e) {
+    if (e instanceof AutoEditError && e.code === 'path-denied') {
+      throw new AutoEditError('path-denied', `path-denied: manifest ${where}: ${e.message}`, { where: label, exitCode: 2 });
+    }
+    throw e;
+  }
+}
+
 /**
  * Validate a package's manifest, cards, cases and sources. Pure; returns errors rather than throwing.
  * @param {{ manifest: any, cards: any[], cases: any[], sources?: any[], fileDigests?: Record<string, string> }} input
@@ -200,9 +257,21 @@ export function validatePackageData({ manifest, cards = [], cases = [], sources 
   for (const key of ['cards', 'cases']) {
     const entry = contentEntry(manifest, key);
     if (!entry) { fail(`missing-content-digest:${key}`); continue; }
+    if (manifestRelPathError(entry.path)) fail(`path-denied:${key}`);
     if (!entry.sha256) fail(`invalid-content-digest:${key}`);
     const actual = fileDigests[entry.path] ?? fileDigests[key];
     if (actual && normalizeDigest(actual) !== entry.sha256) fail(`digest-mismatch:${key}`);
+  }
+  const sourcesContents = manifest.contents?.sources;
+  if (sourcesContents && typeof sourcesContents === 'object' && sourcesContents.path != null && manifestRelPathError(String(sourcesContents.path))) {
+    fail('path-denied:sources');
+  }
+  if (fileDigests && typeof fileDigests === 'object') {
+    let badDigestPath = false;
+    for (const key of Object.keys(fileDigests)) {
+      if (manifestRelPathError(key)) badDigestPath = true;
+    }
+    if (badDigestPath) fail('path-denied:fileDigests');
   }
   if (!Array.isArray(cards)) { fail('cards-not-array'); cards = []; }
   if (!Array.isArray(cases)) { fail('cases-not-array'); cases = []; }
@@ -307,8 +376,14 @@ async function readPackageFromDir(dir) {
   const loadJsonl = async (/** @type {'cards'|'cases'} */ key) => {
     const entry = contentEntry(manifest, key);
     const rel = entry?.path ?? `${key}.jsonl`;
+    let abs;
+    try { abs = await resolveManifestPath(dir, rel, { allowMissing: false, where: `contents.${key}` }); }
+    catch (e) {
+      if (e instanceof AutoEditError && e.code === 'path-missing') throw new Error(`content-missing:${key}`);
+      throw e;
+    }
     let data;
-    try { data = await readFile(join(dir, rel)); }
+    try { data = await readFile(abs); }
     catch (e) {
       if (/** @type {NodeJS.ErrnoException} */ (e).code === 'ENOENT') throw new Error(`content-missing:${key}`);
       throw new Error(`content-unreadable:${key}`);
@@ -331,16 +406,25 @@ async function readPackageFromDir(dir) {
   let sourcesText = null;
   const sourcesEntry = manifest.contents?.sources;
   const sourcesRel = typeof sourcesEntry === 'string' ? 'sources.jsonl' : (sourcesEntry?.path ?? 'sources.jsonl');
-  try {
-    const data = await readFile(join(dir, String(sourcesRel).replace(/\\/g, '/')));
-    sourcesText = data.toString('utf8');
-    if (sourcesEntry && typeof sourcesEntry === 'object' && sourcesEntry.sha256) {
-      const want = normalizeDigest(sourcesEntry.sha256);
-      if (want && sha256Bytes(data) !== want) throw new Error('digest-mismatch:sources');
+  let sourcesAbs = null;
+  try { sourcesAbs = await resolveManifestPath(dir, sourcesRel, { allowMissing: false, where: 'contents.sources' }); }
+  catch (e) {
+    if (!(e instanceof AutoEditError && e.code === 'path-missing')) throw e;
+  }
+  if (sourcesAbs) {
+    let data = null;
+    try { data = await readFile(sourcesAbs); }
+    catch (e) {
+      if (/** @type {NodeJS.ErrnoException} */ (e).code !== 'ENOENT') throw new Error('content-unreadable:sources');
     }
-    for (const s of parseJsonl(sourcesText, 'sources')) sources.push(s);
-  } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code !== 'ENOENT') throw e;
+    if (data) {
+      sourcesText = data.toString('utf8');
+      if (sourcesEntry && typeof sourcesEntry === 'object' && sourcesEntry.sha256) {
+        const want = normalizeDigest(sourcesEntry.sha256);
+        if (want && sha256Bytes(data) !== want) throw new Error('digest-mismatch:sources');
+      }
+      for (const s of parseJsonl(sourcesText, 'sources')) sources.push(s);
+    }
   }
   const checked = validatePackageData({ manifest, cards, cases, sources, fileDigests });
   if (!checked.ok) throw new Error(checked.errors.join('; '));
@@ -641,6 +725,7 @@ export async function installPackage({ home, root, dir, manifest: manifestInput,
     let loaded;
     try { loaded = await readPackageFromDir(abs); }
     catch (e) {
+      if (e instanceof AutoEditError && e.code === 'path-denied') throw e;
       throw new AutoEditError('package-invalid', e instanceof Error ? e.message : String(e), { where: abs, exitCode: 2 });
     }
     pkgData = {
@@ -660,6 +745,8 @@ export async function installPackage({ home, root, dir, manifest: manifestInput,
     if (manifest.version == null) manifest.version = 1;
     if (!manifest.scope) manifest.scope = 'public';
     if (manifest.revocationLedgerRev == null) manifest.revocationLedgerRev = manifestRevocationVersion(manifest);
+    const pathErrors = manifestPathErrors(manifest);
+    if (pathErrors.length) throw new AutoEditError('package-invalid', `invalid package: ${pathErrors.join('; ')}`, { exitCode: 2, data: { errors: pathErrors } });
     /* If the caller supplied content digests inline, they must match the supplied cards/cases. */
     if (manifest.contents && typeof manifest.contents === 'object' && !Array.isArray(manifest.contents)) {
       for (const key of ['cards', 'cases']) {
@@ -837,8 +924,8 @@ async function sanitizePackageDir(dir, { sourceId, ledgerRev, now }) {
   const casesEntry = contentEntry(manifest, 'cases');
   const cardsRel = cardsEntry?.path ?? 'cards.jsonl';
   const casesRel = casesEntry?.path ?? 'cases.jsonl';
-  const cardsPath = join(dir, cardsRel);
-  const casesPath = join(dir, casesRel);
+  const cardsPath = await resolveManifestPath(dir, cardsRel, { allowMissing: true, where: 'contents.cards' });
+  const casesPath = await resolveManifestPath(dir, casesRel, { allowMissing: true, where: 'contents.cases' });
   let cardsText = null;
   let casesText = null;
   try { cardsText = await readFile(cardsPath, 'utf8'); } catch { /* missing: leave to validation */ }
@@ -896,8 +983,9 @@ async function sanitizePackageDir(dir, { sourceId, ledgerRev, now }) {
   let sourcesText = null;
   const sourcesEntry = manifest.contents?.sources;
   const sourcesRel = typeof sourcesEntry === 'string' ? 'sources.jsonl' : (sourcesEntry?.path ?? 'sources.jsonl');
+  const sourcesPath = await resolveManifestPath(dir, sourcesRel, { allowMissing: true, where: 'contents.sources' });
   try {
-    sourcesText = await readFile(join(dir, String(sourcesRel).replace(/\\/g, '/')), 'utf8');
+    sourcesText = await readFile(sourcesPath, 'utf8');
     const filtered = rewriteJsonl(sourcesText, (s) => s && s.sourceId === sourceId);
     if (filtered.dropped) { sourcesText = filtered.text; sourcesChanged = true; }
   } catch { /* no sources file */ }
@@ -923,7 +1011,7 @@ async function sanitizePackageDir(dir, { sourceId, ledgerRev, now }) {
     nextManifest.contents.cards = { ...(typeof cardsEntry === 'object' && cardsEntry ? cardsEntry : {}), path: cardsRel, sha256: sha256Bytes(Buffer.from(cardsOut, 'utf8')), count: cardsOut ? cardsOut.split(/\r?\n/).filter((l) => l.trim()).length : 0 };
   }
   if (sourcesChanged && sourcesText != null) {
-    await writeAtomic(join(dir, String(sourcesRel).replace(/\\/g, '/')), sourcesText);
+    await writeAtomic(sourcesPath, sourcesText);
     nextManifest.contents.sources = { ...(typeof sourcesEntry === 'object' && sourcesEntry ? sourcesEntry : {}), path: sourcesRel, sha256: sha256Bytes(Buffer.from(sourcesText, 'utf8')) };
   }
   if (manifestSourcesAfter) nextManifest.sources = manifestSourcesAfter;
@@ -956,7 +1044,10 @@ async function findRemainingReferences(home, sourceId) {
       const entry = contentEntry(manifest, key);
       const rel = entry?.path ?? `${key}.jsonl`;
       let text;
-      try { text = await readFile(join(c.dir, rel), 'utf8'); } catch { continue; }
+      try {
+        const abs = await resolveManifestPath(c.dir, rel, { allowMissing: false, where: `contents.${key}` });
+        text = await readFile(abs, 'utf8');
+      } catch { continue; }
       for (const line of text.split(/\r?\n/)) {
         if (!line.trim()) continue;
         try {
@@ -970,7 +1061,10 @@ async function findRemainingReferences(home, sourceId) {
     const sourcesEntry = manifest?.contents?.sources;
     const sourcesRel = typeof sourcesEntry === 'string' ? 'sources.jsonl' : (sourcesEntry?.path ?? 'sources.jsonl');
     let sourceText = null;
-    try { sourceText = await readFile(join(c.dir, String(sourcesRel).replace(/\\/g, '/')), 'utf8'); } catch { /* none */ }
+    try {
+      const abs = await resolveManifestPath(c.dir, sourcesRel, { allowMissing: false, where: 'contents.sources' });
+      sourceText = await readFile(abs, 'utf8');
+    } catch { /* none or denied */ }
     if (sourceText && sourceText.split(/\r?\n/).some((l) => l.includes(sourceId))) remaining.push(`${c.dir}/${sourcesRel}`);
   }
   return uniq(remaining);

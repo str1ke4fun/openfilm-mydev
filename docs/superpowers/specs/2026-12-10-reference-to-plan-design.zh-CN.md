@@ -2,7 +2,7 @@
 id: SPEC-026
 type: spec
 status: 待审
-implementation: 未实现
+implementation: 已实现（未合并）
 date: 2026-12-10
 related: [R-528, R-525, SPEC-007, SPEC-010, SPEC-016, SPEC-017, SPEC-019, SPEC-022, SPEC-023, SPEC-024, SPEC-025, SPEC-027, SPEC-028, RES-016, RES-019, RES-020]
 ---

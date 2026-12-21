@@ -9,7 +9,7 @@ import { readOpsLedger } from '../../src/auto-edit/commit.mjs';
 
 export { opsHashOf };
 
-/** Read the ledger: `{events, corrupted, raw}` (corrupt ledger -> `reconcile-required`). */
+/** Read the ledger: `{events, corrupted, raw}` (corrupt ledger -> `reconcile-required`). @param {string} root */
 export async function readEditLog(root) {
   const ledger = await readOpsLedger(root);
   if (ledger.corrupted) {
@@ -20,13 +20,13 @@ export async function readEditLog(root) {
   return { events: ledger.events ?? [], raw: ledger.raw ?? '' };
 }
 
-/** Find an authoritative commit/undo event by opId. */
+/** Find an authoritative commit/undo event by opId. @param {string} root @param {string} opId */
 export async function findEditEvent(root, opId) {
   const { events } = await readEditLog(root);
   return events.find((event) => event?.opId === opId && ['commit', 'undo'].includes(event.kind ?? 'commit')) ?? null;
 }
 
-/** Compact ledger line for human `edit log` output. */
+/** Compact ledger line for human `edit log` output. @param {any} event */
 export function formatEvent(event) {
   const at = event.at ?? '';
   const kind = event.kind ?? 'commit';
@@ -37,13 +37,13 @@ export function formatEvent(event) {
   return `${at} ${kind} ${event.opId}${undo} by ${actor}${rev}${destructive}`;
 }
 
-/** Human `edit log` output (oldest first). */
+/** Human `edit log` output (oldest first). @param {any} events */
 export function formatLog(events) {
   const lines = (Array.isArray(events) ? events : []).map(formatEvent);
   return lines.length ? lines.join('\n') : 'no operations recorded';
 }
 
-/** The json view of a ledger event for `edit log --json`. */
+/** The json view of a ledger event for `edit log --json`. @param {any} event */
 export function eventView(event) {
   return {
     opId: event.opId,

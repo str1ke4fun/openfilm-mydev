@@ -19,15 +19,16 @@ import {
 import {
   applyInverse, confirmToken, opsHashOf, planUndo, undoMatchesBefore,
 } from '../../src/auto-edit/edits.mjs';
-import { classifyChanges, formatDiff, mentionedClipIds, preserveHitsFor, readPreserve } from './diff.mjs';
-import { actorFromEnv, assertUnlockedTracks, checkLockedTracks, confirmToken as gateConfirmToken, opsHashOf as gateOpsHashOf, prepareAuthorization } from './gate.mjs';
+import { runGuard } from '../../src/auto-edit/guard.mjs';
+import { classifyChanges, formatDiff, mentionedClipIds } from './diff.mjs';
+import { actorFromEnv, confirmToken as gateConfirmToken, opsHashOf as gateOpsHashOf, prepareAuthorization, resolveHost } from './gate.mjs';
 import { readEditLog } from './log.mjs';
 
 export { formatDiff, confirmToken, opsHashOf };
 
 export const EDIT_CLI_SCHEMA = 'openfilm.edit/1';
 
-/** Read and validate film.html: `{text, value, hash, rev}`; unreadable -> `film-invalid` (exit 1). */
+/** Read and validate film.html: `{text, value, hash, rev}`; unreadable -> `film-invalid` (exit 1). @param {string} root */
 export async function readFilmState(root) {
   const current = await readProjectFilm(root);
   if (!current.value || !current.text.trim()) {
@@ -39,6 +40,7 @@ export async function readFilmState(root) {
   return { text: current.text, value: current.value, hash, rev: filmRevOf(hash) };
 }
 
+/** @param {string} currentHash @param {string} currentRev @param {Record<string, any>} [extra] */
 function baseStaleError(currentHash, currentRev, extra = {}) {
   return new AutoEditError('base-stale', `${FILM_FILE} changed since the request baseline`, {
     exitCode: 3, where: 'baseHash', expected: extra.expected ?? null, actual: currentHash, retryable: true,
@@ -46,7 +48,7 @@ function baseStaleError(currentHash, currentRev, extra = {}) {
   });
 }
 
-/** Map an `EditError` from `applyOps` to the CLI's typed error (SPEC-024 §4). */
+/** Map an `EditError` from `applyOps` to the CLI's typed error (SPEC-024 §4). @param {any} error @param {any} [beforeValue] @param {any[]} [ops] */
 export function mapEditError(error, beforeValue = null, ops = []) {
   if (!(error instanceof EditError)) return error;
   const message = error.message;
@@ -68,12 +70,13 @@ export function mapEditError(error, beforeValue = null, ops = []) {
   return new AutoEditError('op-invalid', message, { exitCode: 1, where: 'ops', data: { code: 'op-invalid', editKind: 'invalid' } });
 }
 
+/** @param {any} value @param {string} id */
 function hasClip(value, id) {
   for (const track of value?.tracks ?? []) for (const clip of track?.clips ?? []) if (clip?.id === id) return true;
   return false;
 }
 
-/** Apply ops in memory and verify the result serializes and reads back. */
+/** Apply ops in memory and verify the result serializes and reads back. @param {any} beforeValue @param {any[]} ops */
 export function applyOpsChecked(beforeValue, ops) {
   /** @type {any} */
   let value;
@@ -88,7 +91,9 @@ export function applyOpsChecked(beforeValue, ops) {
   return value;
 }
 
+/** @param {any} a @param {any} b */
 const sameNumber = (a, b) => typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) <= 1e-6;
+/** @type {(a: any, b: any) => boolean} */
 const sameValue = (a, b) => {
   if (a === b) return true;
   if (typeof a === 'number' && typeof b === 'number') return sameNumber(a, b);
@@ -100,11 +105,79 @@ const sameValue = (a, b) => {
   return false;
 };
 
+/** Split a dot/bracket probe path: `tracks.0.clips[1].at` -> `['tracks','0','clips','1','at']`. @param {string} path */
+function expectPathTokens(path) {
+  const tokens = [];
+  const re = /[^.[\]]+|\[(?:"([^"]*)"|'([^']*)'|([^\]]+))\]/g;
+  let match;
+  while ((match = re.exec(path))) {
+    const raw = match[0];
+    if (raw.startsWith('[')) tokens.push(match[1] ?? match[2] ?? match[3]);
+    else tokens.push(raw);
+  }
+  return tokens;
+}
+
+/**
+ * Flatten one clip's guard into `{ path, expected }` leaf checks. Flat `{src, at, time, track}` keys stay leaf
+ * fields; nested objects (`{clip:{at}}`, `{tracks:{0:{clips:{1:{at}}}}}`) become dotted paths; arrays are compared
+ * whole. A `{path|selector|field, expected}` selector form is accepted too. @param {any} guard
+ */
+function expectLeaves(guard) {
+  /** @type {{ path: string, expected: any, bare: boolean }[]} */
+  const leaves = [];
+  const selector = typeof guard.path === 'string' ? guard.path
+    : typeof guard.selector === 'string' ? guard.selector
+      : typeof guard.field === 'string' && 'expected' in guard ? guard.field : null;
+  if (selector) {
+    leaves.push({ path: selector, expected: 'expected' in guard ? guard.expected : guard.value, bare: false });
+    return leaves;
+  }
+  const walk = (/** @type {any} */ node, /** @type {string} */ prefix) => {
+    for (const [key, value] of Object.entries(node)) {
+      const path = prefix ? `${prefix}.${key}` : key;
+      if (value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length) {
+        walk(value, path);
+      } else {
+        leaves.push({ path, expected: value, bare: !prefix && ['src', 'at', 'time', 'track'].includes(key) });
+      }
+    }
+  };
+  walk(guard, '');
+  return leaves;
+}
+
+/** Resolve a probe path against the film root or the found clip; legacy flat fields read the clip. */
+function resolveExpectActual(/** @type {any} */ value, /** @type {{clip:any, trackIndex:number, track?:any}} */ found, /** @type {string[]} */ tokens) {
+  const first = tokens[0];
+  let node;
+  let rest;
+  if (first === 'clip' && tokens.length === 2 && tokens[1] === 'track') return found.trackIndex;
+  else if (first === 'clip') { node = found.clip; rest = tokens.slice(1); }
+  else if (first === 'tracks') { node = value; rest = tokens; }
+  else if (first === 'film' || first === 'root' || first === 'value') { node = value; rest = tokens.slice(1); }
+  else if (first === 'clips') { node = found.track?.clips; rest = tokens.slice(1); }
+  else if (first === 'track' && tokens.length === 1) return found.trackIndex;
+  else if (first === 'trackIndex' && tokens.length === 1) return found.trackIndex;
+  else { node = found.clip; rest = tokens; }
+  for (const token of rest) {
+    if (node == null) return undefined;
+    node = node[/^\d+$/.test(token) ? Number(token) : token];
+  }
+  return node;
+}
+
 /**
  * `--rebase` guards: every clip named by the ops must exist in the current film and satisfy the supplied `expect`
- * guard `{src, at, time, track}` (track is the 0-based track index as in `look --json`). Mismatch -> `guard-failed`
- * (exit 3) listing each clip and field.
+ * guard. Legacy flat fields `{src, at, time, track}` (track is the 0-based track index as in `look --json`) are
+ * checked against the named clip. Nested probes are also accepted and resolved consistently:
+ *   - dotted or bracket paths to film fields: `'tracks.0.clips.1.at'`, `'tracks[0].clips[1].at'`
+ *   - clip-relative paths: `'clip.at'`, `'src'`, `'track'`
+ *   - nested objects: `{ clip: { at: 1, time: [2, 3] }, tracks: { 0: { clips: { 1: { at: 1 } } } } }`
+ *   - selector form: `{ path: 'tracks.0.clips.1.at', expected: 1 }`
+ * Mismatch -> `guard-failed` (exit 3) listing each clip and field/path.
  */
+/** @param {any} value @param {any[]} ops @param {any} [expect] */
 export function assertExpectGuards(value, ops, expect = {}) {
   const guards = expect && typeof expect === 'object' ? expect : {};
   /** @type {any[]} */
@@ -113,22 +186,33 @@ export function assertExpectGuards(value, ops, expect = {}) {
     let found = null;
     for (let t = 0; t < (value?.tracks ?? []).length && !found; t += 1) {
       const box = value.tracks[t];
-      for (const clip of box?.clips ?? []) if (clip?.id === id) { found = { clip, trackIndex: t }; break; }
+      for (const clip of box?.clips ?? []) if (clip?.id === id) { found = { clip, trackIndex: t, track: box }; break; }
     }
     if (!found) { failed.push({ clipId: id, field: 'clip', expected: 'present', actual: null }); continue; }
     const guard = guards[id];
     if (!guard || typeof guard !== 'object') { failed.push({ clipId: id, field: 'expect', expected: 'guard', actual: null, reason: 'no-guard' }); continue; }
-    if ('src' in guard && guard.src !== found.clip.src) failed.push({ clipId: id, field: 'src', expected: guard.src, actual: found.clip.src ?? null });
-    if ('at' in guard) {
-      const actual = Number(found.clip.at) || 0;
-      if (!sameNumber(guard.at, actual)) failed.push({ clipId: id, field: 'at', expected: guard.at, actual });
-    }
-    if ('time' in guard) {
-      const actual = Array.isArray(found.clip.time) ? found.clip.time : null;
-      if (!sameValue(guard.time, actual)) failed.push({ clipId: id, field: 'time', expected: guard.time, actual });
-    }
-    if ('track' in guard) {
-      if (guard.track !== found.trackIndex) failed.push({ clipId: id, field: 'track', expected: guard.track, actual: found.trackIndex });
+    for (const leaf of expectLeaves(guard)) {
+      const tokens = expectPathTokens(leaf.path);
+      const literalKey = leaf.bare && tokens.length === 1 ? tokens[0] : null;
+      if (literalKey === 'src') {
+        if (leaf.expected !== found.clip.src) failed.push({ clipId: id, field: 'src', expected: leaf.expected, actual: found.clip.src ?? null });
+        continue;
+      }
+      if (literalKey === 'track') {
+        if (leaf.expected !== found.trackIndex) failed.push({ clipId: id, field: 'track', expected: leaf.expected, actual: found.trackIndex });
+        continue;
+      }
+      let actual = resolveExpectActual(value, found, tokens);
+      const last = tokens[tokens.length - 1];
+      if (last === 'at' && (actual == null || Number.isNaN(Number(actual)))) actual = 0;
+      if (actual === undefined) actual = null;
+      const ok = literalKey === 'at'
+        ? (typeof actual === 'number' && sameNumber(leaf.expected, actual))
+        : sameValue(leaf.expected, actual);
+      if (!ok) {
+        const field = leaf.path;
+        failed.push({ clipId: id, field, expected: leaf.expected, actual: actual ?? null });
+      }
     }
   }
   if (failed.length) {
@@ -141,23 +225,26 @@ export function assertExpectGuards(value, ops, expect = {}) {
 }
 
 /** Derive `changed` from a stored receipt diff (replays). */
+/** @param {any} diff */
 export function changedFromReceiptDiff(diff) {
   /** @type {any[]} */
   const out = [];
   const classes = diff?.classes ?? {};
   for (const entry of classes.removed ?? []) out.push({ id: entry.clipId, kind: 'removed' });
   const sets = {
-    replaced: new Set((classes.replaced ?? []).map((e) => e.clipId)),
-    muted: new Set((classes.muted ?? []).map((e) => e.clipId)),
-    shortened: new Set((classes.shortened ?? []).map((e) => e.clipId)),
-    moved: new Set((classes.moved ?? []).map((e) => e.clipId)),
-    retimed: new Set((classes.retimed ?? []).map((e) => e.clipId)),
+    replaced: new Set((classes.replaced ?? []).map((/** @type {any} */ e) => e.clipId)),
+    muted: new Set((classes.muted ?? []).map((/** @type {any} */ e) => e.clipId)),
+    shortened: new Set((classes.shortened ?? []).map((/** @type {any} */ e) => e.clipId)),
+    moved: new Set((classes.moved ?? []).map((/** @type {any} */ e) => e.clipId)),
+    retimed: new Set((classes.retimed ?? []).map((/** @type {any} */ e) => e.clipId)),
   };
   for (const entry of diff?.changed ?? []) {
     if (!entry?.clipId) continue;
     const id = entry.clipId;
     const kind = sets.replaced.has(id) ? 'replaced' : sets.shortened.has(id) ? 'shortened' : sets.muted.has(id) ? 'muted' : sets.moved.has(id) ? 'moved' : 'retimed';
+    /** @type {Record<string, any>} */
     const before = {};
+    /** @type {Record<string, any>} */
     const after = {};
     for (const [k, v] of Object.entries(entry)) {
       if (k === 'clipId' || !Array.isArray(v) || v.length !== 2) continue;
@@ -173,14 +260,14 @@ export function changedFromReceiptDiff(diff) {
 /**
  * The SPEC-024 §5.3 success payload from a receipt.
  * @param {any} receipt
- * @param {{ rebased?: boolean, cas?: string, warnings?: string[], changed?: any[], destructive?: any[], decision?: any, requestedBaseHash?: string|null, skipped?: any[] }} [extra]
+ * @param {{ rebased?: boolean, cas?: string, warnings?: string[], changed?: any[], destructive?: any[], decision?: any, requestedBaseHash?: string|null, skipped?: any[], undoOf?: string|null, [key: string]: any }} [extra]
  */
 export function successPayload(receipt, extra = {}) {
   const baseHash = receipt.baseHash ?? receipt.beforeHash ?? null;
   const filmHash = receipt.filmHash ?? receipt.afterHash ?? null;
   const baseRev = baseHash ? filmRevOf(baseHash) : null;
   const filmRev = receipt.filmRev ?? (filmHash ? filmRevOf(filmHash) : null);
-  const receiptWarnings = Array.isArray(receipt.warnings) ? receipt.warnings.map((w) => (typeof w === 'string' ? w : w?.code ?? String(w))) : [];
+  const receiptWarnings = Array.isArray(receipt.warnings) ? receipt.warnings.map((/** @type {any} */ w) => (typeof w === 'string' ? w : w?.code ?? String(w))) : [];
   const warnings = [...new Set([...(extra.warnings ?? []), ...receiptWarnings])];
   const payload = {
     ok: true,
@@ -195,7 +282,8 @@ export function successPayload(receipt, extra = {}) {
     rebased: Boolean(extra.rebased),
     replayed: Boolean(receipt.replayed),
     cas: extra.cas ?? 'hash',
-    managed: true,
+    managed: receipt.managed === true,
+    durability: receipt.durability ?? null,
     changed: extra.changed ?? changedFromReceiptDiff(receipt.diff),
     destructive: extra.destructive ?? receipt.destructive ?? [],
     ...(extra.decision !== undefined ? { decision: extra.decision } : receipt.decision ? { decision: receipt.decision } : {}),
@@ -208,15 +296,17 @@ export function successPayload(receipt, extra = {}) {
   return payload;
 }
 
-/** Map commitFilm errors to the CLI's codes (busy, film-invalid, clip-gone/op-invalid, enriched base-stale). */
+/** Map commitFilm errors to the CLI's codes (busy, film-invalid, clip-gone/op-invalid, enriched base-stale). @param {any} error @param {string} root */
 export async function mapCommitError(error, root) {
   if (!(error instanceof AutoEditError)) return error;
-  if (error.code === 'film-locked' || error.data?.code === 'busy') {
-    return new AutoEditError('busy', error.message, { exitCode: 3, retryable: true, where: 'film.lock', data: { ...(error.data ?? {}), code: 'busy' } });
+  /** @type {any} */
+  const data = error.data ?? {};
+  if (error.code === 'film-locked' || data.code === 'busy') {
+    return new AutoEditError('busy', error.message, { exitCode: 3, retryable: true, where: 'film.lock', data: { ...data, code: 'busy' } });
   }
   if (error.code === 'base-stale') {
-    let filmHash = error.data?.filmHash ?? null;
-    let filmRev = error.data?.filmRev ?? null;
+    let filmHash = data.filmHash ?? null;
+    let filmRev = data.filmRev ?? null;
     try {
       const current = await readProjectFilm(root);
       if (current.text) {
@@ -227,17 +317,17 @@ export async function mapCommitError(error, root) {
     } catch { /* keep what the error carried */ }
     return new AutoEditError('base-stale', error.message, {
       exitCode: 3, where: 'baseHash', retryable: true, ...(error.expected !== undefined ? { expected: error.expected } : {}), ...(error.actual !== undefined ? { actual: error.actual } : {}),
-      data: { ...(error.data ?? {}), code: 'base-stale', filmHash, filmRev, ...(filmRev ? { rev: filmRev } : {}) },
+      data: { ...data, code: 'base-stale', filmHash, filmRev, ...(filmRev ? { rev: filmRev } : {}) },
     });
   }
   if (error.code === 'invalid-base') {
-    return new AutoEditError('film-invalid', error.message, { exitCode: 1, where: FILM_FILE, data: { ...(error.data ?? {}), code: 'film-invalid' } });
+    return new AutoEditError('film-invalid', error.message, { exitCode: 1, where: FILM_FILE, data: { ...data, code: 'film-invalid' } });
   }
   if (error.code === 'invalid-ops') {
-    if (error.data?.editKind === 'conflict') {
-      return new AutoEditError('clip-gone', error.message, { exitCode: 3, where: 'ops', retryable: true, data: { code: 'clip-gone', ...(error.data ?? {}) } });
+    if (data.editKind === 'conflict') {
+      return new AutoEditError('clip-gone', error.message, { exitCode: 3, where: 'ops', retryable: true, data: { ...data, code: 'clip-gone' } });
     }
-    return new AutoEditError('op-invalid', error.message, { exitCode: 1, where: 'ops', data: { ...(error.data ?? {}), code: 'op-invalid' } });
+    return new AutoEditError('op-invalid', error.message, { exitCode: 1, where: 'ops', data: { ...data, code: 'op-invalid' } });
   }
   return error;
 }
@@ -249,7 +339,7 @@ export async function mapCommitError(error, root) {
  *   io?: any, command?: string, action?: string, opId: string, ops: any[],
  *   requestedBaseHash?: string | null, requestedBaseRev?: string | null, rebase?: boolean, expect?: any,
  *   dryRun?: boolean, confirm?: string | null, note?: string | null, taskId?: string | null, candidateId?: string | null,
- *   loaded?: { text: string, value: any, hash: string, rev: string }, now?: number,
+ *   loaded?: { text: string, value: any, hash: string, rev: string }, now?: number, baseRequired?: boolean,
  * }} opts
  */
 export async function runOpsWrite(root, opts) {
@@ -300,16 +390,16 @@ export async function runOpsWrite(root, opts) {
     }
   }
 
-  /* dry run: pure preview on the current file; no host, no write */
+  /* dry run: pure preview on the current file; no host, no write (corrupt plan still fails closed) */
   if (dryRun) {
     const before = loaded.value;
     const after = applyOpsChecked(before, ops);
     const cls = classifyChanges(before, after, ops);
-    const preserveInfo = await readPreserve(root, { env });
-    const preserveHits = preserveHitsFor(before, after, cls.classes, preserveInfo.preserve);
+    const guard = await runGuard({ root, before, after, ops, classes: cls.classes, env, throwOnHit: false });
     const opsHash = opsHashOf(ops);
     const token = cls.destructive.length ? confirmToken(currentHash, ops) : null;
-    const warnings = [...(preserveInfo.warnings ?? [])];
+    const warnings = [...(guard.preserve.warnings ?? [])];
+    const locked = { ok: guard.lockedViolations.length === 0, violations: guard.lockedViolations };
     return {
       ok: true,
       version: 1,
@@ -323,7 +413,10 @@ export async function runOpsWrite(root, opts) {
       opsHash,
       diff: cls.diff,
       changed: cls.changed,
-      preserveHits,
+      preserveHits: guard.preserveHits,
+      locked,
+      lockedTracks: locked,
+      lockedViolations: guard.lockedViolations,
       destructive: cls.destructive,
       confirm: token ? { required: true, token, baseHash: currentHash, opsHash, reasons: cls.destructive } : null,
       warnings,
@@ -380,24 +473,15 @@ export async function runOpsWrite(root, opts) {
   const after = applyOpsChecked(before, ops);
   const cls = classifyChanges(before, after, ops);
 
-  /* preserve gate (approved plan only; refused in both modes) */
-  const preserveInfo = await readPreserve(root, { env });
-  const preserveHits = preserveHitsFor(before, after, cls.classes, preserveInfo.preserve);
-  if (preserveHits.length) {
-    throw new AutoEditError('preserve-hit', `the edit touches preserved content: ${preserveHits.map((h) => `${h.clipId} (${h.reason})`).join(', ')}`, {
-      exitCode: 4, where: 'preserve', retryable: false, data: { code: 'preserve-hit', preserveHits, hits: preserveHits },
-    });
-  }
-
-  /* locked-track gate */
-  assertUnlockedTracks({ before, ops });
+  /* unified domain guard: fail-closed preserve plan, semantic preserve hits, locked tracks (before auth) */
+  const guard = await runGuard({ root, before, after, ops, classes: cls.classes, env, throwOnHit: true });
 
   /* host authorization, autonomy mode, confirm / budget */
   const auth = await prepareAuthorization({
     root, io, action, command, opId: opts.opId, baseHash: currentHash, ops,
     destructive: cls.destructive, suppliedConfirm: opts.confirm ?? null, revOnly: cas === 'rev-only', taskId, candidateId,
   });
-  const warnings = [...(preserveInfo.warnings ?? []), ...(auth.warnings ?? [])];
+  const warnings = [...(guard.preserve.warnings ?? []), ...(auth.warnings ?? [])];
 
   const requestHash = computeRequestHash({ taskId, candidateId, ops, kind: 'commit' });
   /** @type {any} */
@@ -430,7 +514,7 @@ export async function runOpsWrite(root, opts) {
   });
 }
 
-/** Read an op before/after pair written by commitFilm for undo planning. */
+/** Read an op before/after pair written by commitFilm for undo planning. @param {string} root @param {string} opId */
 async function readOpEvidence(root, opId) {
   const dir = operationDir(root, opId);
   let beforeText, afterText;
@@ -452,23 +536,38 @@ async function readOpEvidence(root, opId) {
 }
 
 /**
- * `edit undo <opId>`: typed per-field inverse via `planUndo`/`applyInverse`, committed through `commitFilm` as a new
- * undo operation (`undo:<opId>` by default). Later unrelated edits are preserved; conflicting fields -> `undo-blocked`
- * (exit 4). The whole-film hash is never required to equal the pre-commit hash.
+ * Shared undo core used by `runUndo` (CLI), `undoCommitted` (trials) and Studio operation undo.
+ *
+ * Fixed order: validate + read ledger/film -> idempotent replay (`newOpId`) before any gate -> optional strict
+ * `baseHash` -> read before/after evidence -> plan typed inverse -> restore + verify affected projection (even when
+ * some fields were skipped) -> unified guard (preserve + locked tracks) -> one host authorization decision
+ * (`prepareAuthorization`, including confirm/budget) -> `commitFilm` (`kind: 'undo'`).
+ *
  * @param {string} root
- * @param {{ io?: any, command?: string, targetOpId: string, newOpId?: string | null, requestedBaseHash?: string | null, confirm?: string | null, note?: string | null, now?: number }} opts
+ * @param {{
+ *   targetOpId: string, newOpId?: string | null, io?: any, env?: Record<string, string | undefined>, actor?: any,
+ *   action?: string, command?: string, confirm?: string | null, suppliedConfirm?: string | null,
+ *   baseHash?: string | null, requestedBaseHash?: string | null, note?: string | null, now?: number,
+ *   taskId?: string | null, candidateId?: string | null, policyRev?: string | null, authorizationRef?: string | null,
+ *   decision?: any, authorize?: Function, requireHost?: boolean, alreadyBefore?: boolean, returnAlreadyBefore?: boolean,
+ * }} opts
  */
-export async function runUndo(root, opts) {
-  const io = opts.io ?? {};
-  const env = io.env ?? process.env;
-  const command = opts.command ?? 'edit undo';
+export async function undoOperation(root, opts = /** @type {any} */ ({})) {
   const targetOpId = opts.targetOpId;
   if (typeof targetOpId !== 'string' || !targetOpId) {
     throw new AutoEditError('usage', 'undo needs an opId', { exitCode: 2, where: 'opId', data: { code: 'usage' } });
   }
+  const providedIo = opts.io && typeof opts.io === 'object' ? opts.io : {};
+  /* Direct `authorize` functions are accepted as the host hook when `io` carries none (old Studio closures). */
+  const io = !resolveHost(providedIo) && typeof opts.authorize === 'function'
+    ? { ...providedIo, authorize: opts.authorize }
+    : providedIo;
+  const env = opts.env ?? io.env ?? process.env;
   const now = opts.now ?? (typeof io.now === 'number' ? io.now : undefined);
+  const command = opts.command ?? 'edit undo';
+  const action = opts.action ?? 'edit.undo';
   const log = await readEditLog(root);
-  const target = log.events.find((e) => e?.opId === targetOpId && ['commit', 'undo'].includes(e.kind ?? 'commit'));
+  const target = [...log.events].reverse().find((e) => e?.opId === targetOpId && ['commit', 'undo'].includes(e.kind ?? 'commit'));
   if (!target) {
     throw new AutoEditError('op-not-found', `no committed operation ${targetOpId}`, {
       exitCode: 2, where: 'opId', actual: targetOpId, data: { code: 'op-not-found', opId: targetOpId },
@@ -477,27 +576,35 @@ export async function runUndo(root, opts) {
   const loaded = await readFilmState(root);
   const newOpId = opts.newOpId ?? `undo:${targetOpId}`;
 
-  /* replay of an undo that already ran */
+  /* idempotent replay: an existing undo event for this target with the same request wins over every gate/host */
   const prior = log.events.find((e) => e?.opId === newOpId && ['commit', 'undo'].includes(e.kind ?? 'commit'));
   if (prior) {
     if (prior.kind === 'undo' && prior.undoOf === targetOpId && Array.isArray(prior.ops) && prior.ops.length) {
       const requestHash = computeRequestHash({ taskId: prior.taskId ?? null, candidateId: prior.candidateId ?? null, ops: prior.ops, kind: 'undo', undoOf: targetOpId });
-      try {
-        const receipt = await commitFilm(root, {
-          opId: newOpId, kind: 'undo', undoOf: targetOpId, baseHash: loaded.hash,
-          taskId: prior.taskId ?? null, candidateId: prior.candidateId ?? null, ops: prior.ops, requestHash,
-          actor: actorFromEnv(env, io), note: opts.note ?? null, ...(now !== undefined ? { now } : {}),
-        });
-        return successPayload(receipt, { rebased: false, cas: 'hash', warnings: [], undoOf: targetOpId });
-      } catch (e) { throw await mapCommitError(e, root); }
+      if (prior.requestHash === requestHash) {
+        try {
+          const receipt = await commitFilm(root, {
+            opId: newOpId, kind: 'undo', undoOf: targetOpId, baseHash: loaded.hash,
+            taskId: prior.taskId ?? null, candidateId: prior.candidateId ?? null, ops: prior.ops, requestHash,
+            actor: actorFromEnv(env, io), note: opts.note ?? null, ...(now !== undefined ? { now } : {}),
+          });
+          return {
+            ok: true, replayed: true, receipt, undoOf: targetOpId, opId: newOpId, state: 'undone', alreadyBefore: false,
+            warnings: [], skipped: [], changed: changedFromReceiptDiff(receipt.diff),
+            destructive: receipt.destructive ?? [], decision: receipt.decision ?? null,
+          };
+        } catch (e) { throw await mapCommitError(e, root); }
+      }
     }
     throw new AutoEditError('opid-reused', `opId ${newOpId} was already used for a different request`, {
       exitCode: 2, where: 'opId', actual: newOpId, data: { code: 'opid-reused', opId: newOpId },
     });
   }
 
-  if (opts.requestedBaseHash != null && opts.requestedBaseHash !== '') {
-    const baseHash = requireHash(opts.requestedBaseHash, 'baseHash');
+  /* strict base hash check, when the caller supplied one */
+  const rawBase = opts.requestedBaseHash ?? opts.baseHash ?? null;
+  if (rawBase != null && rawBase !== '') {
+    const baseHash = requireHash(rawBase, 'baseHash');
     if (baseHash !== loaded.hash) throw baseStaleError(loaded.hash, loaded.rev, { expected: baseHash });
   }
 
@@ -515,8 +622,16 @@ export async function runUndo(root, opts) {
     });
   }
   if (!plan.ops?.length) {
+    if (opts.alreadyBefore ?? opts.returnAlreadyBefore) {
+      return {
+        ok: true, alreadyBefore: true, undone: false, state: 'already-before', replayed: false, receipt: null,
+        opId: newOpId, targetOpId, undoOf: targetOpId, skipped: plan.skipped ?? [], warnings: [],
+        currentHash: loaded.hash, currentRev: loaded.rev, baseHash: loaded.hash, baseRev: loaded.rev,
+        filmHash: loaded.hash, filmRev: loaded.rev, rev: loaded.rev,
+      };
+    }
     throw new AutoEditError('no-change', `operation ${targetOpId} is already undone or its fields match their pre-commit values`, {
-      exitCode: 1, where: 'undo', actual: targetOpId, data: { code: 'no-change', opId: targetOpId, skipped: plan.skipped ?? [] },
+      exitCode: 1, where: 'undo', actual: targetOpId, data: { code: 'no-change', opId: targetOpId, skipped: plan.skipped ?? [], undoable: false },
     });
   }
   const applied = applyInverse(loaded.value, plan);
@@ -525,17 +640,34 @@ export async function runUndo(root, opts) {
       exitCode: 4, where: 'undo', retryable: false, data: { code: 'undo-blocked', opId: targetOpId, blocked: applied.blocked, irreversible: true },
     });
   }
-  if (!(plan.skipped ?? []).length && !undoMatchesBefore(beforeValue, afterValue, applied.value)) {
+  /* Verify the affected projection even when some fields were skipped: skipped fields are already-before, the applied
+   * fields must still restore their pre-commit values. Never skip the whole check because one field was skipped. */
+  if (!undoMatchesBefore(beforeValue, afterValue, applied.value)) {
     throw new AutoEditError('undo-blocked', `undo of ${targetOpId} would not restore the pre-commit values`, {
-      exitCode: 4, where: 'undo', retryable: false, data: { code: 'undo-blocked', opId: targetOpId, blocked: [{ code: 'undo-blocked', reason: 'verification-failed', field: 'affected' }], irreversible: true },
+      exitCode: 4, where: 'undo', retryable: false,
+      data: {
+        code: 'undo-blocked', opId: targetOpId, irreversible: true,
+        blocked: [
+          { code: 'undo-blocked', reason: 'verification-failed', field: 'affected' },
+          { code: 'undo-blocked', reason: 'projection-mismatch', field: 'affected' },
+        ],
+      },
     });
   }
   const cls = classifyChanges(loaded.value, applied.value, plan.ops);
-  const taskId = target.taskId ?? null;
-  const candidateId = target.candidateId ?? null;
+  /* unified domain guard: undo cannot disable/unhide/replace preserved material or touch locked tracks */
+  const guard = await runGuard({ root, before: loaded.value, after: applied.value, ops: plan.ops, classes: cls.classes, env, throwOnHit: true });
+  const taskId = opts.taskId !== undefined ? opts.taskId : (target.taskId ?? null);
+  const candidateId = opts.candidateId !== undefined ? opts.candidateId : (target.candidateId ?? null);
+  const authIo = {
+    ...io, env,
+    ...(opts.actor && typeof opts.actor === 'object' ? { actor: opts.actor } : {}),
+    ...(opts.now !== undefined ? { now: opts.now } : {}),
+  };
+  /* one external host decision for this undo (confirm / budget / delegation all inside prepareAuthorization) */
   const auth = await prepareAuthorization({
-    root, io, action: 'edit.undo', command, opId: newOpId, baseHash: loaded.hash, ops: plan.ops,
-    destructive: cls.destructive, suppliedConfirm: opts.confirm ?? null, taskId, candidateId,
+    root, io: authIo, action, command, opId: newOpId, baseHash: loaded.hash, ops: plan.ops,
+    destructive: cls.destructive, suppliedConfirm: opts.confirm ?? opts.suppliedConfirm ?? null, taskId, candidateId,
   });
   const requestHash = computeRequestHash({ taskId, candidateId, ops: plan.ops, kind: 'undo', undoOf: targetOpId });
   /** @type {any} */
@@ -550,21 +682,51 @@ export async function runUndo(root, opts) {
       candidateId,
       requestHash,
       ops: plan.ops,
+      inverse: targetOps,
       destructive: cls.destructive,
       affectedRanges: cls.affectedRanges,
-      decision: auth.decision,
+      decision: opts.decision !== undefined ? opts.decision : auth.decision,
       note: opts.note ?? null,
-      actor: auth.actor,
-      policyRev: auth.policyRev ?? undefined,
-      authorizationRef: auth.authorizationRef ?? undefined,
+      actor: opts.actor !== undefined ? opts.actor : auth.actor,
+      policyRev: opts.policyRev !== undefined ? opts.policyRev : (auth.policyRev ?? undefined),
+      authorizationRef: opts.authorizationRef !== undefined ? opts.authorizationRef : (auth.authorizationRef ?? undefined),
       authorize: auth.authorize,
       requireHost: true,
       ...(now !== undefined ? { now } : {}),
     });
   } catch (e) { throw await mapCommitError(e, root); }
-  return successPayload(receipt, {
-    rebased: false, cas: 'hash', warnings: auth.warnings ?? [], changed: cls.changed,
-    destructive: cls.destructive, decision: auth.decision, undoOf: targetOpId, skipped: plan.skipped ?? [],
+  return {
+    ok: true, replayed: Boolean(receipt.replayed), receipt, undoOf: targetOpId, opId: newOpId, state: 'undone',
+    alreadyBefore: false, skipped: plan.skipped ?? [], warnings: [...(guard.preserve.warnings ?? []), ...(auth.warnings ?? [])],
+    changed: cls.changed, destructive: cls.destructive, decision: auth.decision, actor: auth.actor,
+    policyRev: auth.policyRev, authorizationRef: auth.authorizationRef, guard, plan, cls,
+  };
+}
+
+/**
+ * `edit undo <opId>`: typed per-field inverse via `planUndo`/`applyInverse`, committed through `commitFilm` as a new
+ * undo operation (`undo:<opId>` by default). Later unrelated edits are preserved; conflicting fields -> `undo-blocked`
+ * (exit 4). The whole-film hash is never required to equal the pre-commit hash.
+ * @param {string} root
+ * @param {{ io?: any, env?: any, command?: string, action?: string, targetOpId: string, newOpId?: string | null, requestedBaseHash?: string | null, confirm?: string | null, note?: string | null, now?: number }} opts
+ */
+export async function runUndo(root, opts) {
+  const io = opts.io ?? {};
+  const env = io.env ?? process.env;
+  const targetOpId = opts.targetOpId;
+  if (typeof targetOpId !== 'string' || !targetOpId) {
+    throw new AutoEditError('usage', 'undo needs an opId', { exitCode: 2, where: 'opId', data: { code: 'usage' } });
+  }
+  const now = opts.now ?? (typeof io.now === 'number' ? io.now : undefined);
+  const result = await undoOperation(root, {
+    targetOpId, newOpId: opts.newOpId ?? `undo:${targetOpId}`, io, env,
+    requestedBaseHash: opts.requestedBaseHash ?? null, confirm: opts.confirm ?? null, note: opts.note ?? null,
+    now, action: opts.action ?? 'edit.undo', command: opts.command ?? 'edit undo',
+  });
+  if (result.alreadyBefore) return result;
+  return successPayload(result.receipt, {
+    rebased: false, cas: 'hash', warnings: result.warnings ?? [], undoOf: targetOpId,
+    ...(result.replayed ? {} : { changed: result.changed, destructive: result.destructive, decision: result.decision, skipped: result.skipped ?? [] }),
   });
 }
 

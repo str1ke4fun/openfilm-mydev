@@ -10,7 +10,7 @@
  *   - operational log records are whitelisted and contain no prompt text, transcript, image path or model body;
  *     model-payload diagnostics are opt-in and pruned after 7 days.
  */
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
   CONTEXT_MAX_IMAGES,
@@ -51,18 +51,52 @@ function validImage(image, { imageTypes, maxImageChars }) {
   return { data: image.data, mimeType: image.mimeType };
 }
 
-/** Resolve a project-relative file and refuse anything outside the project root or not an allowed image. */
-export function resolveContextAttachment(ref, cwd) {
-  if (!isSafeAttachmentRef(ref) || typeof cwd !== 'string' || !cwd) return null;
-  const root = resolve(cwd);
-  const absolute = resolve(root, ref);
-  const rel = relative(root, absolute);
-  if (!rel || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null;
-  return absolute;
+/** Whether `abs` is strictly below `root` (lexical containment; both paths are already resolved). */
+function strictlyInside(root, abs) {
+  const rel = relative(root, abs);
+  return Boolean(rel) && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
 /**
- * Read one context attachment as an image block. Missing, unsafe, oversized or non-image refs are skipped.
+ * Resolve a project-relative attachment to an existing regular file safely inside the project root.
+ *
+ * Mirrors `safeProjectPath(root, ref, { allowMissing: false })` synchronously: rejects empty/NUL, absolute, drive,
+ * UNC, `..`, Windows ADS (`:`), reserved device names, symlink/junction components, missing paths, directories and
+ * anything whose canonical path leaves the real project root. Symlinks are rejected even when they stay inside the
+ * project so attachment reads never follow links. Returns null instead of throwing for every unsafe or missing case.
+ * @param {string} ref @param {string} cwd
+ * @returns {string | null}
+ */
+export function resolveContextAttachment(ref, cwd) {
+  try {
+    if (!isSafeAttachmentRef(ref) || typeof cwd !== 'string' || !cwd) return null;
+    const root = realpathSync(resolve(cwd));
+    const rel = ref.replace(/\\/g, '/');
+    if (!strictlyInside(root, resolve(root, rel))) return null;
+    const segments = rel.split('/').filter((part) => part && part !== '.');
+    if (!segments.length) return null;
+    let probe = root;
+    for (let i = 0; i < segments.length; i += 1) {
+      probe = join(probe, segments[i]);
+      const info = lstatSync(probe);
+      if (info.isSymbolicLink()) return null;
+      if (i < segments.length - 1) {
+        if (!info.isDirectory()) return null;
+      } else if (!info.isFile()) {
+        return null;
+      }
+    }
+    const canonical = realpathSync(probe);
+    if (!strictlyInside(root, canonical)) return null;
+    return canonical;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Read one context attachment as an image block. Missing, unsafe, symlinked, oversized or non-image refs are skipped.
+ * The realpath is re-checked against the real project root before reading the canonical file.
  * @param {string} ref @param {{ cwd?: string, imageTypes?: Set<string> | readonly string[], maxImageChars?: number }} options
  * @returns {ImageBlock | null}
  */
@@ -77,11 +111,16 @@ export function loadContextAttachmentImage(ref, {
     if (!absolute) return null;
     const mimeType = EXTENSION_TYPES[extname(absolute).toLowerCase()];
     if (!mimeType || !allowed.has(mimeType)) return null;
-    const info = statSync(absolute);
+    const root = realpathSync(resolve(cwd));
+    const canonical = realpathSync(absolute);
+    if (!strictlyInside(root, canonical)) return null;
+    const linkInfo = lstatSync(absolute);
+    if (linkInfo.isSymbolicLink() || !linkInfo.isFile() || linkInfo.size <= 0) return null;
+    const info = statSync(canonical);
     if (!info.isFile() || info.size <= 0) return null;
     const maxBytes = Math.min(ATTACHMENT_MAX_BYTES, Math.floor((maxImageChars * 3) / 4));
     if (info.size > maxBytes) return null;
-    const data = readFileSync(absolute).toString('base64');
+    const data = readFileSync(canonical).toString('base64');
     if (!data || data.length > maxImageChars) return null;
     return { data, mimeType };
   } catch {

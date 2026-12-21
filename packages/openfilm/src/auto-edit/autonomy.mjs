@@ -287,8 +287,18 @@ export async function effectiveDecision(decided = null, {
   }
 
   let mode = baseMode;
-  if (hostAuthorized && AUTONOMY_MODES.includes(auth?.mode)) mode = auth.mode;
+  // The host verdict controls the effective mode for the connection. A denial may name the downgraded mode
+  // (for example copilot for an agent without a valid delegation), so stale autopilot claims cannot pass.
+  if (AUTONOMY_MODES.includes(auth?.mode)) mode = auth.mode;
   if (envMode === 'copilot') mode = 'copilot';
+
+  // `managed` is a host capability, not an assumption: a host verdict that reports durability/managed wins; a
+  // verdict without it keeps the legacy `!unmanaged` fallback for existing callers and unit tests.
+  /** @type {boolean} */
+  let managed;
+  if (auth && typeof auth.managed === 'boolean') managed = auth.managed;
+  else if (auth && (auth.durability === 'synced' || auth.durability === 'best-effort')) managed = auth.durability === 'synced';
+  else managed = !unmanaged;
 
   /** @type {boolean} */
   let counts = false;
@@ -321,10 +331,13 @@ export async function effectiveDecision(decided = null, {
     counts,
     reason,
     hostAuthorized,
-    managed: !unmanaged,
+    managed,
     marker: unmanaged ? 'unmanaged' : null,
     policyRev: hostAuthorized ? auth?.policyRev ?? null : null,
-    budget: hostAuthorized && auth?.budget !== undefined ? auth.budget : autonomy?.budget ?? null,
+    // A host verdict may report an explicitly untrusted budget on denial; otherwise fall back to the settings budget.
+    budget: auth && auth.budget !== undefined ? auth.budget : autonomy?.budget ?? null,
+    authorizationRef: hostAuthorized && typeof auth?.authorizationRef === 'string' ? auth.authorizationRef : null,
+    delegation: hostAuthorized && isRecord(auth?.delegation) ? auth.delegation : null,
     settingsHash,
   };
 }

@@ -18,9 +18,10 @@ import {
   AutoEditError, asAutoEditError, errorEnvelope, envelope, filmHashOf, filmRevOf, findProjectRoot, requireHash,
 } from './core.mjs';
 import { generateOpId } from './trials.mjs';
+import { createHostClient } from './host-client.mjs';
 import { EDIT_CLI_SCHEMA, runOpsWrite, runUndo, readFilmState, applyOpsChecked, opsHashOf, confirmToken } from '../../plugins/edit/apply.mjs';
 import { classifyChanges, formatDiff, preserveHitsFor, readPreserve } from '../../plugins/edit/diff.mjs';
-import { checkLockedTracks, hostUnavailable, resolveHost } from '../../plugins/edit/gate.mjs';
+import { checkLockedTracks, resolveHost } from '../../plugins/edit/gate.mjs';
 import {
   translateMove, translateRipple, translateTrim, translateSplit, translateRemove, translateSpeed,
   translateVolume, translateTrack, translateStash, translateUnstash, translateDetach,
@@ -175,6 +176,20 @@ function hintsFor(err) {
   if (err.code === 'preserve-hit') return ['change the edit or update the approved plan preserve list'];
   if (err.code === 'busy' || err.code === 'film-locked') return ['another write holds the film lock; retry shortly'];
   if (err.code === 'undo-blocked') return ['resolve the conflicting fields listed in blocked[] before undoing'];
+  if (err.code === 'host-unavailable') {
+    const actions = Array.isArray(err.data?.nextActions) ? err.data.nextActions.map(String) : [];
+    return [
+      'start OpenFilm Studio and open this project, then retry with the same --op-id',
+      ...(actions.length ? [`next: ${actions.join(', ')}`] : []),
+    ];
+  }
+  if (err.code === 'host-auth-failed') return ['check this CLI identity in Studio or set OPENFILM_AGENT, then rerun auto-edit doctor'];
+  if (err.code === 'host-project-mismatch' || err.code === 'project-not-found') return ['open this local project in Studio and retry'];
+  if (err.code === 'authorization-required') return ['request approval in Studio or run this as the person connection; check delegation'];
+  if (err.code === 'host-error') return ['Studio failed the request; rerun auto-edit doctor and retry with the same --op-id'];
+  if (err.code === 'host-request-required') return ['send the complete write request through Studio'];
+  if (err.code === 'over-budget') return ['wait for the autopilot budget to reset or lower the change scope'];
+  if (err.code === 'plan-invalid') return ['re-read the approved plan and fix its preserve list before retrying'];
   return [];
 }
 
@@ -244,6 +259,37 @@ function mapAddError(error) {
     });
   }
   return new AutoEditError('add-invalid', message, { exitCode: 1, where: 'files', data: { code: 'add-invalid' } });
+}
+
+/** Flatten a host-client success envelope into the CLI data object while keeping the host metadata. */
+function unwrapHostResult(result) {
+  if (!result || typeof result !== 'object') return result;
+  const inner = result.data && typeof result.data === 'object' && !Array.isArray(result.data) ? result.data : null;
+  if (!inner) return result;
+  return {
+    ...result,
+    ...inner,
+    ...(inner.warnings === undefined && Array.isArray(result.warnings) ? { warnings: result.warnings } : {}),
+    data: inner,
+  };
+}
+
+/** Complete business request body for `auto-edit/edit/apply`. */
+function applyRequestBody({
+  action, opId, ops, baseHash = null, baseRev = null, rebase = false, expect: expectGuards = {},
+  confirm = null, note = null, taskId = null, candidateId = null,
+}) {
+  /** @type {Record<string, any>} */
+  const body = { action, opId, ops, dryRun: false };
+  if (baseHash !== null && baseHash !== undefined && baseHash !== '') body.baseHash = baseHash;
+  if (baseRev !== null && baseRev !== undefined && baseRev !== '') body.baseRev = baseRev;
+  if (rebase) body.rebase = true;
+  if (expectGuards && typeof expectGuards === 'object' && Object.keys(expectGuards).length) body.expect = expectGuards;
+  if (confirm !== null && confirm !== undefined) body.confirm = confirm;
+  if (note !== null && note !== undefined) body.note = note;
+  if (taskId !== null && taskId !== undefined) body.taskId = taskId;
+  if (candidateId !== null && candidateId !== undefined) body.candidateId = candidateId;
+  return body;
 }
 
 const LOOK_OPTIONS = {
@@ -328,6 +374,8 @@ async function runLook(rest, io, json) {
  * @param {{
  *   cwd?: string, out?: ((line: string) => void) | NodeJS.WritableStream, err?: ((line: string) => void) | NodeJS.WritableStream,
  *   env?: Record<string, string | undefined>, authorize?: (req: any) => any, host?: any, actor?: { kind: string, id: string },
+ *   hostClient?: any, home?: string, fetchImpl?: Function, requestTimeoutMs?: number, discoveryTimeoutMs?: number,
+ *   retries?: number, pidAlive?: (pid: number) => boolean,
  *   stdin?: string | NodeJS.ReadableStream, look?: (args: string[], opts: any) => Promise<any>, now?: number | (() => number),
  *   facts?: (file: string) => Promise<{ duration: number } | null>,
  * }} [io]
@@ -357,6 +405,29 @@ export async function editCli(argv = [], io = {}) {
     }
 
     const root = findProjectRoot(cwd);
+    /** Controlled writes go through Studio when no legacy injected host is present. */
+    let clientPromise = null;
+    const usesHostClient = () => Boolean(io?.hostClient) || !resolveHost(io);
+    const hostClient = async () => {
+      if (io?.hostClient) {
+        const client = typeof io.hostClient === 'function' ? await io.hostClient() : io.hostClient;
+        if (!client || typeof client.request !== 'function') throw usage('hostClient must provide request(route, body)', 'hostClient');
+        return client;
+      }
+      if (!clientPromise) {
+        clientPromise = createHostClient({
+          projectRoot: root, cwd,
+          ...(io?.env !== undefined ? { env: io.env } : {}),
+          ...(typeof io?.home === 'string' ? { home: io.home } : {}),
+          ...(typeof io?.fetchImpl === 'function' ? { fetchImpl: io.fetchImpl } : {}),
+          ...(typeof io?.requestTimeoutMs === 'number' ? { timeoutMs: io.requestTimeoutMs } : {}),
+          ...(typeof io?.discoveryTimeoutMs === 'number' ? { discoveryTimeoutMs: io.discoveryTimeoutMs } : {}),
+          ...(Number.isInteger(io?.retries) ? { retries: io.retries } : {}),
+          ...(typeof io?.pidAlive === 'function' ? { pidAlive: io.pidAlive } : {}),
+        });
+      }
+      return clientPromise;
+    };
     /** @type {any} */
     let data;
     /** @type {string} */
@@ -376,12 +447,22 @@ export async function editCli(argv = [], io = {}) {
       const note = opts.note ?? input.note ?? null;
       const taskId = opts['task-id'] ?? input.taskId ?? null;
       const candidateId = opts['candidate-id'] ?? input.candidateId ?? null;
-      data = await runOpsWrite(root, {
-        io, command, action: 'edit.apply', opId, ops: input.ops,
-        requestedBaseHash: baseHash, requestedBaseRev: baseRev, rebase: opts.rebase === true,
-        expect: input.expect ?? {}, dryRun: opts['dry-run'] === true, confirm: opts.confirm ?? null,
-        note, taskId, candidateId, now,
-      });
+      const dryRun = opts['dry-run'] === true;
+      if (!dryRun && usesHostClient()) {
+        const client = await hostClient();
+        const result = await client.request('auto-edit/edit/apply', applyRequestBody({
+          action: 'edit.apply', opId, ops: input.ops, baseHash, baseRev, rebase: opts.rebase === true,
+          expect: input.expect ?? {}, confirm: opts.confirm ?? null, note, taskId, candidateId,
+        }));
+        data = unwrapHostResult(result);
+      } else {
+        data = await runOpsWrite(root, {
+          io, command, action: 'edit.apply', opId, ops: input.ops,
+          requestedBaseHash: baseHash, requestedBaseRev: baseRev, rebase: opts.rebase === true,
+          expect: input.expect ?? {}, dryRun, confirm: opts.confirm ?? null,
+          note, taskId, candidateId, now,
+        });
+      }
       human = data.dryRun ? humanDryRun(data) : humanWrite(data);
     } else if (sub === 'diff' || sub === 'gate') {
       const opts = parseArgs(rest, {
@@ -425,6 +506,18 @@ export async function editCli(argv = [], io = {}) {
         }
         const opsHash = opsHashOf(input.ops);
         const token = cls.destructive.length ? confirmToken(loaded.hash, input.ops) : null;
+        /** Read-only host report: never prompts, never writes, never leaks the key. */
+        let hostInfo = { available: Boolean(resolveHost(io)) };
+        if (usesHostClient()) {
+          try {
+            const client = await hostClient();
+            hostInfo = typeof client.report === 'function'
+              ? await client.report()
+              : { available: Boolean(client.host) };
+          } catch (e) {
+            hostInfo = { available: false, error: { code: 'host-unavailable', message: e instanceof Error ? e.message : String(e) } };
+          }
+        }
         data = {
           ok: true, version: 1, base, opsHash, filmHash: loaded.hash, filmRev: loaded.rev, rev: loaded.rev,
           diff: cls.diff, changed: cls.changed,
@@ -433,7 +526,7 @@ export async function editCli(argv = [], io = {}) {
           locked: { ok: violations.length === 0, violations },
           destructive: cls.destructive,
           confirm: token ? { required: true, token, baseHash: loaded.hash, opsHash, reasons: cls.destructive } : null,
-          host: { available: Boolean(resolveHost(io)) },
+          host: hostInfo,
           warnings: [...(preserveInfo.warnings ?? [])],
         };
         const lines = [];
@@ -451,10 +544,21 @@ export async function editCli(argv = [], io = {}) {
         values: ['base-hash', 'op-id', 'confirm', 'note'], flags: ['json'], allowPositionals: true,
       });
       if (opts._.length !== 1) throw usage('undo needs exactly one <opId> argument', 'opId', opts._);
-      data = await runUndo(root, {
-        io, command, targetOpId: opts._[0], newOpId: opts['op-id'] ?? null,
-        requestedBaseHash: opts['base-hash'] ?? null, confirm: opts.confirm ?? null, note: opts.note ?? null, now,
-      });
+      if (usesHostClient()) {
+        const client = await hostClient();
+        /** @type {Record<string, any>} */
+        const body = { action: 'edit.undo', undoOf: opts._[0] };
+        if (opts['op-id'] !== undefined) body.newOpId = opts['op-id'];
+        if (opts['base-hash'] !== undefined) body.baseHash = opts['base-hash'];
+        if (opts.confirm !== undefined) body.confirm = opts.confirm;
+        if (opts.note !== undefined) body.note = opts.note;
+        data = unwrapHostResult(await client.request('auto-edit/edit/undo', body));
+      } else {
+        data = await runUndo(root, {
+          io, command, targetOpId: opts._[0], newOpId: opts['op-id'] ?? null,
+          requestedBaseHash: opts['base-hash'] ?? null, confirm: opts.confirm ?? null, note: opts.note ?? null, now,
+        });
+      }
       human = humanWrite(data);
     } else if (sub === 'log') {
       const opts = parseArgs(rest, { flags: ['json'], allowPositionals: true });
@@ -479,8 +583,6 @@ export async function editCli(argv = [], io = {}) {
       const opts2 = commonWrite(opts);
       if (!opts._.length) throw usage('Name the files to add.', 'files');
       const files = opts._.map(String);
-      /* controlled add goes through the shared transaction: offline -> host-unavailable before any probe */
-      if (!opts2.dryRun && !resolveHost(io)) throw hostUnavailable();
       /** @type {any} */
       let plan;
       try { plan = await planAdd(root, files, { cwd, facts: io?.facts }); }
@@ -488,12 +590,21 @@ export async function editCli(argv = [], io = {}) {
       const hash = filmHashOf(plan.current.text);
       const loaded = { text: plan.current.text, value: plan.beforeValue, hash, rev: filmRevOf(hash) };
       const opId = opts2.opId ?? generateOpId(now ?? Date.now());
-      data = await runOpsWrite(root, {
-        io, command, action: 'edit.add', opId, ops: plan.ops,
-        requestedBaseHash: opts2.requestedBaseHash, requestedBaseRev: null, rebase: false, expect: {},
-        dryRun: opts2.dryRun, confirm: opts2.confirm, note: opts2.note, taskId: opts2.taskId, candidateId: opts2.candidateId,
-        loaded, baseRequired: false, now,
-      });
+      if (!opts2.dryRun && usesHostClient()) {
+        const client = await hostClient();
+        const result = await client.request('auto-edit/edit/apply', applyRequestBody({
+          action: 'edit.add', opId, ops: plan.ops, baseHash: opts2.requestedBaseHash ?? hash,
+          confirm: opts2.confirm, note: opts2.note, taskId: opts2.taskId, candidateId: opts2.candidateId,
+        }));
+        data = unwrapHostResult(result);
+      } else {
+        data = await runOpsWrite(root, {
+          io, command, action: 'edit.add', opId, ops: plan.ops,
+          requestedBaseHash: opts2.requestedBaseHash, requestedBaseRev: null, rebase: false, expect: {},
+          dryRun: opts2.dryRun, confirm: opts2.confirm, note: opts2.note, taskId: opts2.taskId, candidateId: opts2.candidateId,
+          loaded, baseRequired: false, now,
+        });
+      }
       const lines = addedLines(plan.added);
       data = { ...data, added: plan.added, lines };
       human = opts2.dryRun ? [humanDryRun(data), ...lines].join('\n') : lines.join('\n');
@@ -505,12 +616,21 @@ export async function editCli(argv = [], io = {}) {
         const loaded = await readFilmState(root);
         const ops = translate(loaded.value);
         const opId = opts2.opId ?? generateOpId(now ?? Date.now());
-        data = await runOpsWrite(root, {
-          io, command, action: `edit.${sub}`, opId, ops,
-          requestedBaseHash: opts2.requestedBaseHash, requestedBaseRev: null, rebase: false, expect: {},
-          dryRun, confirm: opts2.confirm, note: opts2.note, taskId: opts2.taskId, candidateId: opts2.candidateId,
-          loaded, baseRequired: false, now,
-        });
+        if (!dryRun && usesHostClient()) {
+          const client = await hostClient();
+          const result = await client.request('auto-edit/edit/apply', applyRequestBody({
+            action: `edit.${sub}`, opId, ops, baseHash: opts2.requestedBaseHash ?? loaded.hash,
+            confirm: opts2.confirm, note: opts2.note, taskId: opts2.taskId, candidateId: opts2.candidateId,
+          }));
+          data = unwrapHostResult(result);
+        } else {
+          data = await runOpsWrite(root, {
+            io, command, action: `edit.${sub}`, opId, ops,
+            requestedBaseHash: opts2.requestedBaseHash, requestedBaseRev: null, rebase: false, expect: {},
+            dryRun, confirm: opts2.confirm, note: opts2.note, taskId: opts2.taskId, candidateId: opts2.candidateId,
+            loaded, baseRequired: false, now,
+          });
+        }
         data = { ...data, translated: ops };
         human = dryRun ? humanDryRun(data) : (how.human ? how.human(data) : humanWrite(data));
       };

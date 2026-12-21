@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -18,10 +18,12 @@ import {
   emptyContextStore,
   formatOperationalLog,
   planContextRequest,
+  loadContextAttachmentImage,
   prepareContextDelivery,
   pruneModelPayloadLogs,
   pruneOperationalLogs,
   readContextResponse,
+  resolveContextAttachment,
   shouldPersistModelPayload,
   utf8Bytes,
   writeDiagnosticModelPayload,
@@ -342,6 +344,110 @@ test('T05 context images respect the channel room left after existing images', a
     assert.equal(built.existingImageCount, 19);
   } finally {
     rmSync(project, { recursive: true, force: true });
+  }
+});
+
+test('T05 attachment resolution accepts only safe regular files inside the project', () => {
+  const base = mkdtempSync(join(tmpdir(), 'of-context-safe-'));
+  const project = join(base, 'project');
+  const outside = join(base, 'outside');
+  const image = Buffer.from([1, 2, 3, 4]);
+  try {
+    mkdirSync(join(project, 'shots', 'nested'), { recursive: true });
+    mkdirSync(outside, { recursive: true });
+    writeFileSync(join(project, 'shots', 'nested', 'ok.png'), image);
+    writeFileSync(join(project, 'notes.txt'), 'not an image');
+    writeFileSync(join(outside, 'secret.png'), image);
+
+    const resolved = resolveContextAttachment('shots/nested/ok.png', project);
+    assert.ok(resolved);
+    assert.equal(resolveContextAttachment('shots\\nested\\ok.png', project), resolved);
+    assert.equal(loadContextAttachmentImage('shots/nested/ok.png', { cwd: project })?.data, image.toString('base64'));
+
+    const unsafeRefs = [
+      '../outside/secret.png',
+      'shots/../../outside/secret.png',
+      join(outside, 'secret.png'),
+      '/etc/passwd',
+      'C:\\Windows\\win.ini',
+      'C:secret.png',
+      '\\\\server\\share\\secret.png',
+      '//server/share/secret.png',
+      'shots/nested/ok.png:stream',
+      'shots/nested/ok.png::$DATA',
+      'CON',
+      'NUL.png',
+      'shots',
+      'shots/nested',
+      'missing.png',
+      '.',
+      '',
+    ];
+    for (const ref of unsafeRefs) {
+      assert.equal(resolveContextAttachment(ref, project), null, `resolve ${JSON.stringify(ref)}`);
+      assert.equal(loadContextAttachmentImage(ref, { cwd: project }), null, `load ${JSON.stringify(ref)}`);
+    }
+    assert.equal(loadContextAttachmentImage('notes.txt', { cwd: project }), null, 'non-image extension stays rejected');
+    assert.equal(loadContextAttachmentImage('shots/nested/ok.png', { cwd: '' }), null, 'missing cwd stays rejected');
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('T05 context attachments reject symlinks and junctions that leave the project', (t) => {
+  const base = mkdtempSync(join(tmpdir(), 'of-context-link-'));
+  const project = join(base, 'project');
+  const outside = join(base, 'outside');
+  const linkErrors = new Set(['EPERM', 'EACCES', 'EINVAL', 'ENOSYS']);
+  try {
+    mkdirSync(project, { recursive: true });
+    mkdirSync(outside, { recursive: true });
+    writeFileSync(join(outside, 'secret.png'), Buffer.from([9, 8, 7, 6]));
+    writeFileSync(join(project, 'inside.png'), Buffer.from([1]));
+
+    let fileLink = false;
+    try {
+      symlinkSync(join(outside, 'secret.png'), join(project, 'escape.png'));
+      fileLink = true;
+    } catch (e) {
+      if (!linkErrors.has(e.code)) throw e;
+    }
+    if (fileLink) {
+      assert.equal(resolveContextAttachment('escape.png', project), null, 'symlinked file outside is denied');
+      assert.equal(loadContextAttachmentImage('escape.png', { cwd: project }), null, 'symlinked image bytes are never exposed');
+    }
+
+    let dirLink = false;
+    try {
+      symlinkSync(outside, join(project, 'escape-dir'), process.platform === 'win32' ? 'junction' : 'dir');
+      dirLink = true;
+    } catch (e) {
+      if (!linkErrors.has(e.code)) throw e;
+    }
+    if (dirLink) {
+      assert.equal(resolveContextAttachment('escape-dir/secret.png', project), null, 'junction outside is denied');
+      assert.equal(loadContextAttachmentImage('escape-dir/secret.png', { cwd: project }), null, 'junction image bytes are never exposed');
+    }
+
+    if (!fileLink && !dirLink) {
+      t.skip('symlink or junction creation is not permitted on this account');
+      return;
+    }
+
+    /* Policy choice: attachments never follow links, even a link that stays inside the project. */
+    let insideLink = false;
+    try {
+      symlinkSync(join(project, 'inside.png'), join(project, 'alias.png'));
+      insideLink = true;
+    } catch (e) {
+      if (!linkErrors.has(e.code)) throw e;
+    }
+    if (insideLink) {
+      assert.equal(resolveContextAttachment('alias.png', project), null, 'inside symlinks are rejected consistently');
+      assert.equal(loadContextAttachmentImage('alias.png', { cwd: project }), null);
+    }
+  } finally {
+    rmSync(base, { recursive: true, force: true });
   }
 });
 

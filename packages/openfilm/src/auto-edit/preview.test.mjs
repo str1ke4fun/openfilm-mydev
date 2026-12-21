@@ -75,12 +75,17 @@ test('main target with all local dependencies resolves exact and mix is local-mi
     assert.deepEqual(cap.dimensions.deps.unresolved, []);
     assert.equal(cap.dimensions.page.static, true);
     assert.equal(cap.dimensions.mix.mixMode, 'local-mix');
+    assert.equal(cap.dimensions.mix.normalizedRequested, false);
+    assert.equal(cap.dimensions.mix.normalized, false);
+    assert.equal(cap.dimensions.mix.normalizedClaimed, false);
     assert.equal(cap.dimensions.mix.comparableToExport, false);
     assert.deepEqual(cap.reasons, []);
     const full = await previewCapability({ root, target: 'main', mixMode: 'full-mix', normalized: true });
     assert.equal(full.dimensions.mix.mixMode, 'full-mix');
-    assert.equal(full.dimensions.mix.normalized, true);
-    assert.equal(full.dimensions.mix.comparableToExport, true);
+    assert.equal(full.dimensions.mix.normalizedRequested, true);
+    assert.equal(full.dimensions.mix.normalized, false);
+    assert.equal(full.dimensions.mix.normalizedClaimed, false);
+    assert.equal(full.dimensions.mix.comparableToExport, false, 'structural capability never claims a normalized render');
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -203,6 +208,10 @@ test('previewKey is stable and changes with target, range or dependency hash', (
   assert.notEqual(previewKey(a), previewKey({ ...a, actualRange: [7.5, 8.5] }));
   assert.notEqual(previewKey(a), previewKey({ ...a, depsHash: 'd2|complete' }));
   assert.notEqual(previewKey(a), previewKey({ ...a, subtitleMode: 'burn' }));
+  assert.notEqual(previewKey(a), previewKey({ ...a, normalized: true }));
+  assert.equal(previewKey({ ...a, normalized: false }), previewKey(a));
+  assert.equal(previewKey({ ...a, subtitleMode: 'burn' }), previewKey({ ...a, subtitleMode: 'burned' }));
+  assert.equal(previewKey({ ...a, mixMode: 'bogus' }), previewKey({ ...a, mixMode: 'local-mix' }));
 });
 
 test('a cache lease keeps an entry from prune and LRU removes the oldest unreferenced', async () => {
@@ -335,5 +344,63 @@ test('preview accepts an injected renderer and the preview alias routes candidat
     const main = await preview(root, { target: 'main', timelineRange: '0:2', mode: 'sheet', render, now: 2001 });
     assert.equal(main.origin.kind, 'main');
     assert.equal(main.status, 'exact');
+    assert.equal(main.capability.dimensions.mix.normalized, false);
+    assert.equal(main.capability.dimensions.mix.comparableToExport, false);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('preview normalized changes the cache key, is passed to the renderer and is only claimed from normalized full-mix output', async () => {
+  const root = await project();
+  try {
+    const plain = await previewTarget(root, { target: 'main', mode: 'mix', mixMode: 'full-mix', normalized: false, now: 3000 });
+    const requested = await previewTarget(root, { target: 'main', mode: 'mix', mixMode: 'full-mix', normalized: true, now: 3001 });
+    assert.notEqual(plain.cacheKey, requested.cacheKey, 'normalized must enter the cache key');
+    assert.notEqual(plain.cacheDir, requested.cacheDir);
+    assert.equal(plain.capability.dimensions.mix.normalizedRequested, false);
+    assert.equal(plain.capability.dimensions.mix.normalized, false);
+    assert.equal(requested.status, 'partial');
+    assert.equal(requested.capability.overall, 'exact');
+    assert.equal(requested.capability.dimensions.mix.normalizedRequested, true);
+    assert.equal(requested.capability.dimensions.mix.normalized, false, 'no renderer means no normalized output');
+    assert.equal(requested.capability.dimensions.mix.normalizedClaimed, false);
+    assert.equal(requested.capability.dimensions.mix.comparableToExport, false);
+
+    const makeRender = (normalizedFlag) => async (ctx) => {
+      const file = join(ctx.root, '.film', 'cache', 'auto-edit', ctx.key, ctx.mode, `${ctx.mode}.bin`);
+      await mkdir(join(ctx.root, '.film', 'cache', 'auto-edit', ctx.key, ctx.mode), { recursive: true });
+      await writeFile(file, 'mix', 'utf8');
+      return {
+        files: [file], precision: normalizedFlag ? 'normalized' : 'local-mix',
+        ...(normalizedFlag === null ? {} : { normalized: normalizedFlag }),
+      };
+    };
+    let seen = null;
+    const ok = await previewTarget(root, {
+      target: 'main', mode: 'mix', mixMode: 'full-mix', normalized: true, now: 3002,
+      render: async (ctx) => { seen = ctx; return makeRender(true)(ctx); },
+    });
+    assert.equal(seen.normalized, true);
+    assert.equal(seen.mixMode, 'full-mix');
+    assert.equal(ok.status, 'exact');
+    assert.equal(ok.capability.dimensions.mix.normalized, true);
+    assert.equal(ok.capability.dimensions.mix.normalizedClaimed, true);
+    assert.equal(ok.capability.dimensions.mix.comparableToExport, true);
+
+    /* a renderer that reports unnormalized output cannot satisfy a normalized request */
+    const un = await previewTarget(root, {
+      target: 'main', mode: 'mix', mixMode: 'full-mix', normalized: true, now: 3003, render: makeRender(false),
+    });
+    assert.equal(un.status, 'exact');
+    assert.equal(un.capability.dimensions.mix.normalized, false);
+    assert.equal(un.capability.dimensions.mix.normalizedClaimed, false);
+    assert.equal(un.capability.dimensions.mix.comparableToExport, false);
+
+    /* a sheet-only preview is never a full-mix output */
+    const sheet = await previewTarget(root, {
+      target: 'main', mode: 'sheet', mixMode: 'full-mix', normalized: true, now: 3004, render: makeRender(null),
+    });
+    assert.equal(sheet.status, 'exact');
+    assert.equal(sheet.capability.dimensions.mix.normalized, false);
+    assert.equal(sheet.capability.dimensions.mix.comparableToExport, false);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

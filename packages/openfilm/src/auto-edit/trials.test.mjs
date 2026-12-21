@@ -42,11 +42,22 @@ const OPS_B = [
   ] },
 ];
 
-async function project() {
+const HOST = async (req) => ({ allowed: true, mode: req.mode, actor: req.actor, reasons: ['host-allowed'] });
+
+function planDoc(preserve, baseRev = filmHashOf(BASE_HTML)) {
+  return {
+    schema: 'openfilm.plan/0', revision: 1, status: 'approved',
+    createdAt: '2026-12-17T00:00:00.000Z', updatedAt: '2026-12-17T00:00:00.000Z',
+    goal: 'Keep the voice', baseRev, preserve,
+    decisions: [{ questionId: null, answer: 'approve', via: 'host', at: '2026-12-17T00:00:00.000Z', decidedBy: 'person' }],
+  };
+}
+
+async function project(value = sampleValue) {
   const root = await mkdtemp(join(tmpdir(), 'openfilm-trials-'));
   await mkdir(join(root, 'assets'), { recursive: true });
   await mkdir(join(root, 'captions'), { recursive: true });
-  await writeFile(join(root, 'film.html'), BASE_HTML);
+  await writeFile(join(root, 'film.html'), filmHtml(value, ''));
   await writeFile(join(root, 'assets', 'talk.mp4'), 'talk');
   await writeFile(join(root, 'assets', 'door.mp4'), 'door');
   await writeFile(join(root, 'captions', 'zh.vtt'), 'WEBVTT\n');
@@ -337,13 +348,32 @@ test('undoCommitted restores only the fields the commit changed and preserves la
     const humanValue = applyOps(structuredClone(cur), humanOps);
     const humanHtml = filmHtml(humanValue, await afterCommit);
     await writeFile(join(root, 'film.html'), humanHtml);
-    const undo = await undoCommitted(root, {
+    let hostCalls = 0;
+    const host = async (req) => { hostCalls += 1; return { allowed: true, mode: req.mode, actor: req.actor, reasons: ['host-allowed'] }; };
+    /* restoring the door's original start shortens it back: destructive, so copilot needs an explicit confirm */
+    let confirm = null;
+    await assert.rejects(() => undoCommitted(root, {
       undoOf: 'op_trial_1', opId: 'undo:op_trial_1', now: 200,
       actor: { kind: 'user', id: 'person' },
+      io: { authorize: host },
+    }), (e) => {
+      assert.equal(e.code, 'needs-confirm');
+      assert.equal(e.exitCode, 4);
+      confirm = e.data.confirm.token;
+      assert.ok(confirm);
+      return true;
     });
+    assert.equal(hostCalls, 1);
+    const undo = await undoCommitted(root, {
+      undoOf: 'op_trial_1', opId: 'undo:op_trial_1', now: 200,
+      actor: { kind: 'user', id: 'person' }, confirm,
+      io: { authorize: host },
+    });
+    assert.equal(hostCalls, 2);
     assert.equal(undo.kind, 'undo');
     assert.equal(undo.undoOf, 'op_trial_1');
     assert.equal(undo.opId, 'undo:op_trial_1');
+    assert.equal(undo.replayed, false);
     const finalValue = readFilmFile(await readFile(join(root, 'film.html'), 'utf8')).value;
     const flat = (value) => value.tracks.flatMap((t) => t.clips);
     const face = flat(finalValue).find((c) => c.id === 'face');
@@ -362,6 +392,18 @@ test('undoCommitted restores only the fields the commit changed and preserves la
     assert.equal(ledger.events.length, 2);
     assert.equal(ledger.events[1].kind, 'undo');
     assert.equal(ledger.events[1].undoOf, 'op_trial_1');
+    // replaying the same undo id is idempotent and does not consult the host again
+    let replayHostCalls = 0;
+    const replay = await undoCommitted(root, {
+      undoOf: 'op_trial_1', opId: 'undo:op_trial_1', now: 201,
+      io: { authorize: async () => { replayHostCalls += 1; return { allowed: true }; } },
+    });
+    assert.equal(replay.replayed, true);
+    assert.equal(replay.opId, 'undo:op_trial_1');
+    assert.equal(replay.undoOf, 'op_trial_1');
+    assert.equal(replayHostCalls, 0);
+    assert.equal(replay.state, 'undone');
+    assert.equal((await readOpsLedger(root)).events.length, 2);
     // undoing the same operation again now clashes on the current base hash (base-stale, exit 3)
     await assert.rejects(() => undoCommitted(root, { undoOf: 'op_trial_1', baseHash: receipt.baseHash }), (e) => e.code === 'base-stale' && e.exitCode === 3);
   } finally { await rm(root, { recursive: true, force: true }); }
@@ -377,7 +419,11 @@ test('undoCommitted blocks with exit 4 when a changed field was changed again, n
     const humanValue = applyOps(structuredClone(cur), [{ op: 'props', edits: [{ clip: 'face', prop: 'end', value: 9.5 }] }]);
     const humanHtml = filmHtml(humanValue, committedText);
     await writeFile(join(root, 'film.html'), humanHtml);
-    await assert.rejects(() => undoCommitted(root, { undoOf: 'op_trial_1', opId: 'undo:op_trial_1' }), (e) => {
+    let hostCalls = 0;
+    await assert.rejects(() => undoCommitted(root, {
+      undoOf: 'op_trial_1', opId: 'undo:op_trial_1',
+      io: { authorize: async () => { hostCalls += 1; return { allowed: true }; } },
+    }), (e) => {
       assert.equal(e.code, 'undo-blocked');
       assert.equal(e.exitCode, 4);
       assert.equal(e.data.code, 'undo-blocked');
@@ -385,9 +431,150 @@ test('undoCommitted blocks with exit 4 when a changed field was changed again, n
       assert.ok(e.data.blocked.some((b) => b.clipId === 'face' && ['time', 'sourceEnd'].includes(b.field)));
       return true;
     });
+    assert.equal(hostCalls, 0);
     // the film was not touched
     assert.equal(await readFile(join(root, 'film.html'), 'utf8'), humanHtml);
     // unknown operation is a usage error (exit 2)
     await assert.rejects(() => undoCommitted(root, { undoOf: 'op_nope' }), (e) => e.code === 'op-not-found' && e.exitCode === 2);
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+const DOOR_MOVE = [{ op: 'props', edits: [{ clip: 'door', prop: 'at', value: 8.4 }] }];
+
+test('commitCandidate guard blocks preserve violations before any write', async () => {
+  const { root, taskId, trial } = await setup();
+  try {
+    await writeFile(join(root, '.film', 'plan.json'), JSON.stringify(planDoc([{ clipId: 'face', sourceRange: [2, 10.73] }], trial.baseHash), null, 2));
+    const cases = [
+      ['c_disable', 'disabled', (v) => { v.tracks[0].clips.find((c) => c.id === 'face').disabled = true; }],
+      ['c_style', 'unknown', (v) => { v.tracks[0].clips.find((c) => c.id === 'face').style = 'opacity: 0'; }],
+      ['c_class', 'unknown', (v) => { v.tracks[0].clips.find((c) => c.id === 'face').class = 'hidden'; }],
+      ['c_muted', 'muted', (v) => { v.tracks[0].muted = true; }],
+      ['c_hidden', 'hidden', (v) => { v.tracks[0].hidden = true; }],
+    ];
+    for (const [candidateId, reason, mutate] of cases) {
+      await proposeCandidate(root, { trialId: trial.trialId, candidateId, ops: DOOR_MOVE, now: 10 });
+      const dir = candidateDir(root, taskId, trial.trialId, candidateId);
+      const original = await readFile(join(dir, 'film.html'), 'utf8');
+      const value = structuredClone(readFilmFile(original).value);
+      mutate(value);
+      await writeFile(join(dir, 'film.html'), filmHtml(value, original));
+      await assert.rejects(() => commitCandidate(root, { candidateId, opId: `op_${candidateId}`, baseHash: trial.baseHash }), (e) => {
+        assert.equal(e.code, 'preserve-hit');
+        assert.equal(e.exitCode, 4);
+        assert.equal(e.where, 'preserve');
+        assert.equal(e.retryable, false);
+        assert.equal(e.data.code, 'preserve-hit');
+        assert.equal(e.data.preserveHits[0].clipId, 'face');
+        assert.equal(e.data.preserveHits[0].reason, reason);
+        assert.equal(e.data.hits.length, 1);
+        return true;
+      });
+      assert.equal(await readFile(join(root, 'film.html'), 'utf8'), BASE_HTML, `film untouched for ${candidateId}`);
+      assert.equal((await readOpsLedger(root)).events.length, 0, `ledger untouched for ${candidateId}`);
+    }
+    /* a valid candidate that only touches the door still commits with the approved preserve plan */
+    await proposeCandidate(root, { trialId: trial.trialId, candidateId: 'c_ok', ops: DOOR_MOVE, now: 11 });
+    const ok = await commitCandidate(root, { candidateId: 'c_ok', opId: 'op_ok', baseHash: trial.baseHash, now: 100 });
+    assert.equal(ok.replayed, false);
+    assert.equal(ok.candidateId, 'c_ok');
+    assert.equal((await readOpsLedger(root)).events.length, 1);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('commitCandidate guard blocks locked-track changes before any write', async () => {
+  const lockedValue = structuredClone(sampleValue);
+  lockedValue.tracks[0].locked = true;
+  const lockedHtml = filmHtml(lockedValue, '');
+  const root = await project(lockedValue);
+  try {
+    const taskId = await makeTask(root);
+    const trial = await createTrial(root, { taskId, baseHash: filmHashOf(lockedHtml), now: Date.UTC(2026, 11, 17, 8, 0, 0) });
+    const cases = [
+      ['c_unlock', [{ op: 'props', edits: [{ clip: 'face', prop: 'locked', value: false }] }]],
+      ['c_mute', [{ op: 'track', track: 0, field: 'muted', value: true }]],
+      ['c_hide', [{ op: 'track', track: 0, field: 'hidden', value: true }]],
+      ['c_reorder', [{ op: 'reorder', from: 0, to: 1 }]],
+    ];
+    for (const [candidateId, ops] of cases) {
+      await proposeCandidate(root, { trialId: trial.trialId, candidateId, ops, now: 10 });
+      await assert.rejects(() => commitCandidate(root, { candidateId, opId: `op_${candidateId}`, baseHash: trial.baseHash }), (e) => {
+        assert.equal(e.code, 'locked-track');
+        assert.equal(e.exitCode, 1);
+        assert.equal(e.where, 'tracks');
+        assert.equal(e.data.track, 1);
+        assert.equal(e.data.trackIndex, 0);
+        assert.ok(Array.isArray(e.data.violations) && e.data.violations.some((v) => v.trackIndex === 0));
+        return true;
+      });
+      assert.equal(await readFile(join(root, 'film.html'), 'utf8'), lockedHtml, `film untouched for ${candidateId}`);
+      assert.equal((await readOpsLedger(root)).events.length, 0, `ledger untouched for ${candidateId}`);
+    }
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('commitCandidate fails closed on corrupt plan and unreadable snapshots, and replay wins over guard', async () => {
+  {
+    const { root, taskId, trial } = await setup();
+    try {
+      /* corrupt candidate snapshot: fresh commit fails closed with candidate-invalid (exit 4) */
+      await proposeCandidate(root, { trialId: trial.trialId, candidateId: 'c_badfilm', ops: DOOR_MOVE, now: 10 });
+      const badDir = candidateDir(root, taskId, trial.trialId, 'c_badfilm');
+      await writeFile(join(badDir, 'film.html'), 'not a film');
+      await assert.rejects(() => commitCandidate(root, { candidateId: 'c_badfilm', opId: 'op_badfilm', baseHash: trial.baseHash }), (e) => {
+        assert.equal(e.code, 'candidate-invalid');
+        assert.equal(e.exitCode, 4);
+        assert.equal(e.data.candidateId, 'c_badfilm');
+        assert.ok(e.data.reason);
+        return true;
+      });
+      assert.equal(await readFile(join(root, 'film.html'), 'utf8'), BASE_HTML);
+      assert.equal((await readOpsLedger(root)).events.length, 0);
+
+      /* corrupt plan on a fresh commit fails closed with plan-invalid (exit 1) */
+      await proposeCandidate(root, { trialId: trial.trialId, candidateId: 'c_plan', ops: DOOR_MOVE, now: 11 });
+      await writeFile(join(root, '.film', 'plan.json'), '{not-json');
+      await assert.rejects(() => commitCandidate(root, { candidateId: 'c_plan', opId: 'op_plan', baseHash: trial.baseHash }), (e) => {
+        assert.equal(e.code, 'plan-invalid');
+        assert.equal(e.exitCode, 1);
+        assert.equal(e.where, 'plan');
+        return true;
+      });
+      assert.equal(await readFile(join(root, 'film.html'), 'utf8'), BASE_HTML);
+      assert.equal((await readOpsLedger(root)).events.length, 0);
+
+      /* a normal commit succeeds once the plan is gone, and its retry replays even with a corrupt plan */
+      await rm(join(root, '.film', 'plan.json'));
+      const first = await commitCandidate(root, { candidateId: 'c_plan', opId: 'op_plan', baseHash: trial.baseHash, now: 100 });
+      assert.equal(first.replayed, false);
+      await writeFile(join(root, '.film', 'plan.json'), '{not-json');
+      let hostCalls = 0;
+      const replay = await commitCandidate(root, {
+        candidateId: 'c_plan', opId: 'op_plan', baseHash: trial.baseHash, now: 101,
+        authorize: async () => { hostCalls += 1; return { allowed: true }; },
+      });
+      assert.equal(replay.replayed, true);
+      assert.equal(replay.opId, first.opId);
+      assert.equal(replay.afterHash, first.afterHash);
+      assert.equal(hostCalls, 0);
+      assert.equal((await readOpsLedger(root)).events.length, 1);
+    } finally { await rm(root, { recursive: true, force: true }); }
+  }
+  {
+    /* missing trial base snapshot fails closed with reconcile-required (exit 1) */
+    const { root, taskId, trial } = await setup();
+    try {
+      await proposeCandidate(root, { trialId: trial.trialId, candidateId: 'c_base', ops: DOOR_MOVE, now: 10 });
+      await rm(join(trialDir(root, taskId, trial.trialId), 'base.html'));
+      await assert.rejects(() => commitCandidate(root, { candidateId: 'c_base', opId: 'op_base', baseHash: trial.baseHash }), (e) => {
+        assert.equal(e.code, 'reconcile-required');
+        assert.equal(e.exitCode, 1);
+        assert.equal(e.data.candidateId, 'c_base');
+        assert.equal(e.data.reason, 'base-missing');
+        return true;
+      });
+      assert.equal(await readFile(join(root, 'film.html'), 'utf8'), BASE_HTML);
+      assert.equal((await readOpsLedger(root)).events.length, 0);
+    } finally { await rm(root, { recursive: true, force: true }); }
+  }
 });

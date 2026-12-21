@@ -266,16 +266,25 @@ function audioRows(clip, timelineRange, sourceRange) {
   };
 }
 
+/** Validate the requested number of neighboring cues; negative and non-integer counts are errors, never clamped. */
+function neighborCount(/** @type {unknown} */ value) {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+    throw new AutoEditError('invalid-args', 'neighborCues must be a non-negative integer', { where: 'neighborCues', expected: 'integer >= 0', actual: value, exitCode: 2 });
+  }
+  return value;
+}
+
 /** Filter caption cues by an interval and keep `neighborCues` on each side by original index. */
 function sliceCues(vtt, range, neighborCues) {
+  const keep = neighborCount(neighborCues);
   const cues = vtt.cues ?? [];
   /** @type {number[]} */
   const hits = [];
   cues.forEach((cue, i) => {
     if (cue.start < range[1] - 1e-9 && cue.end > range[0] + 1e-9) hits.push(i);
   });
-  const lo = hits.length ? Math.max(0, hits[0] - neighborCues) : 0;
-  const hi = hits.length ? Math.min(cues.length - 1, hits[hits.length - 1] + neighborCues) : -1;
+  const lo = hits.length ? Math.max(0, hits[0] - keep) : 0;
+  const hi = hits.length ? Math.min(cues.length - 1, hits[hits.length - 1] + keep) : -1;
   const out = [];
   for (let i = lo; hi >= 0 && i <= hi; i += 1) {
     const cue = cues[i];
@@ -823,6 +832,7 @@ function readCaptionTrack(root, cap, trackIndex, range, neighborCues = 0) {
  * @param {{ target?: any, timelineRange: any, taskId?: string | null, neighborCues?: number }} opts
  */
 export async function sources(root, { target = 'main', timelineRange, taskId = null, neighborCues = 0 } = /** @type {any} */ ({})) {
+  const n = neighborCount(neighborCues);
   const query = parseRange(timelineRange, 'timelineRange');
   const model = buildModel(root, target, taskId);
   const rootDir = model.root;
@@ -871,7 +881,7 @@ export async function sources(root, { target = 'main', timelineRange, taskId = n
   const gaps = [];
   model.tracks.forEach((track, ti) => {
     if (!track?.captions) return;
-    const read = readCaptionTrack(rootDir, track.captions, ti, query, neighborCues);
+    const read = readCaptionTrack(rootDir, track.captions, ti, query, n);
     if (read.missing) gaps.push({ code: 'subtitles-missing', track: ti, file: read.missing, message: `caption track ${ti} file is missing: ${read.missing}` });
     if (read.error) gaps.push({ code: 'subtitles-unreadable', track: ti, file: read.error, message: 'caption track file does not parse as WebVTT' });
     captions.push(read.row);
@@ -885,10 +895,10 @@ export async function sources(root, { target = 'main', timelineRange, taskId = n
       let range = [0, Number.POSITIVE_INFINITY];
       const slice = clean.find((s) => s.path === mediaPath && s.sourceRange);
       if (slice?.sourceRange) range = slice.sourceRange;
-      const cues = sliceCues(read.vtt, range, neighborCues);
+      const cues = sliceCues(read.vtt, range, n);
       captions.push({
         track: null, file: item.path, timeline: 'source', kind: 'subtitles', language: item.language ?? null, label: null,
-        media: mediaPath, cueCount: read.vtt.cues.length, neighborCues, cues,
+        media: mediaPath, cueCount: read.vtt.cues.length, neighborCues: n, cues,
       });
     }
   }
@@ -935,10 +945,7 @@ function parseFields(fields) {
 export async function readWindow(root, { target = 'main', timelineRange = null, taskId = null, fields = null, neighborCues = 0, sourceRef = null, sourceRange = null } = {}) {
   const wanted = parseFields(fields);
   const want = (name) => !wanted || wanted.has(name);
-  const n = Number.isInteger(Number(neighborCues)) && Number(neighborCues) >= 0 ? Number(neighborCues) : 0;
-  if (!Number.isInteger(Number(neighborCues))) {
-    throw new AutoEditError('invalid-args', 'neighborCues must be a non-negative integer', { where: 'neighborCues', actual: neighborCues, exitCode: 2 });
-  }
+  const n = neighborCount(neighborCues);
   const hasTimeline = timelineRange != null;
   const hasSource = sourceRef != null || sourceRange != null;
   if (hasTimeline && hasSource) throw new AutoEditError('invalid-args', 'pass either timelineRange or sourceRef+sourceRange, not both', { where: 'range', exitCode: 2 });
@@ -1287,13 +1294,16 @@ export async function sample(root, { target = 'main', taskId = null, times = nul
         cached = finishOutput(tmp, final);
         if (cached) wrote = true;
       }
+      /* No audio packet timestamp is decoded: a range has no single actualTime, and a point request keeps the
+       * clip-span estimate at the requested position rather than claiming the segment's end time. */
       items.push({
         ...base,
         requestedTime: isRange ? null : roundSec(requested[0]),
-        actualTime: cached ? roundSec(hi) : null,
+        actualTime: cached && !isRange ? roundSec(lo) : null,
         requestedRange: isRange ? [roundSec(window[0]), roundSec(window[1])] : null,
         actualRange: cached ? [roundSec(sLo), roundSec(sHi)] : null,
         precision: cached ? 'source-audio-segment' : 'unavailable',
+        ...(cached ? { estimate: isRange ? 'range result: actualTime is null, see actualRange' : 'estimated from the clip timeline span; audio packet timestamps are not decoded' } : {}),
         output: cached ? { kind: 'audio', path: outRel(name), cached: preAudio } : null,
         pts: null, timeBase: null,
         ...(hasFfmpeg ? {} : { output: null }),

@@ -845,6 +845,125 @@ function sizeOf(req) {
 }
 
 /**
+ * Picture clips are only provably visible when neither a class nor arbitrary CSS can hide them. A film does not
+ * execute style sheets here, so any class or non-custom style declaration leaves visibility unknown.
+ * @param {any} raw
+ * @param {unknown} kind
+ */
+function clipCssVisibility(raw, kind) {
+  if (!['video', 'still', 'page'].includes(String(kind))) return 'visible';
+  if (!isRecord(raw)) return 'unknown';
+  if (typeof raw.class === 'string' && raw.class.trim()) return 'unknown';
+  const style = typeof raw.style === 'string' ? raw.style.trim() : '';
+  if (style) {
+    for (const part of style.split(';')) {
+      const text = part.trim();
+      if (!text) continue;
+      const colon = text.indexOf(':');
+      if (colon <= 0) return 'unknown';
+      const prop = text.slice(0, colon).trim().toLowerCase();
+      if (!prop.startsWith('--')) return 'unknown';
+    }
+  }
+  return 'visible';
+}
+
+/** @param {unknown} value @returns {{ range: [number, number] } | { point: number } | { invalid: true } | null} */
+function parseFilmWindowValue(value) {
+  if (value == null) return null;
+  const num = (/** @type {unknown} */ v) => (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '') ? Number(v) : NaN);
+  if (Array.isArray(value) && value.length === 2) {
+    const a = num(value[0]);
+    const b = num(value[1]);
+    if (Number.isFinite(a) && Number.isFinite(b) && a >= 0 && b > a) return { range: [a, b] };
+    return { invalid: true };
+  }
+  if (typeof value === 'number' || typeof value === 'string') {
+    if (typeof value === 'string') {
+      const text = value.trim();
+      const m = /^([+-]?(?:\d+\.?\d*|\.\d+))\s*:\s*([+-]?(?:\d+\.?\d*|\.\d+))$/.exec(text);
+      if (m) {
+        const a = Number(m[1]);
+        const b = Number(m[2]);
+        return a >= 0 && b > a ? { range: [a, b] } : { invalid: true };
+      }
+    }
+    const n = Number(value);
+    return Number.isFinite(n) && n >= 0 ? { point: n } : { invalid: true };
+  }
+  if (isRecord(value)) {
+    for (const key of ['timeline', 'timelineRange', 'filmRange', 'filmTimeRange', 'filmWindow', 'timelineWindow', 'timeWindow', 'range', 'window']) {
+      if (value[key] !== undefined) {
+        const nested = parseFilmWindowValue(value[key]);
+        if (nested) return nested;
+      }
+    }
+    const a = num(value.from ?? value.start ?? value.t0);
+    const b = num(value.to ?? value.end ?? value.t1);
+    if (Number.isFinite(a) && Number.isFinite(b)) return a >= 0 && b > a ? { range: [a, b] } : { invalid: true };
+    const length = num(value.duration ?? value.length ?? value.span);
+    if (Number.isFinite(a) && a >= 0 && Number.isFinite(length) && length > 0) return { range: [a, a + length] };
+    const point = num(value.at ?? value.time ?? value.point ?? value.startAt ?? value.filmAt);
+    if (Number.isFinite(point) && point >= 0) return { point };
+  }
+  return { invalid: true };
+}
+
+/** Optional film position / time window of a required range requirement. @param {any} req */
+function filmWindowOf(req) {
+  for (const src of [req, isRecord(req.expected) ? req.expected : null]) {
+    if (!isRecord(src)) continue;
+    for (const key of ['timelineRange', 'filmRange', 'filmTimeRange', 'timelineWindow', 'filmWindow', 'filmTime', 'timeWindow', 'timeline', 'window', 'targetRange', 'targetWindow', 'targetTime', 'filmPosition', 'positionInFilm', 'requiredPosition', 'position', 'filmAt', 'at', 'filmStart', 'timelineStart', 'startAt']) {
+      if (src[key] !== undefined) return { key, ...parseFilmWindowValue(src[key]) };
+    }
+  }
+  return null;
+}
+
+/** Optional minimum required duration for a required range requirement. @param {any} req */
+function minDurationOf(req) {
+  for (const src of [req, isRecord(req.expected) ? req.expected : null]) {
+    if (!isRecord(src)) continue;
+    for (const key of ['minDuration', 'minDurationSec', 'minSeconds', 'minimumDuration', 'minimumSec', 'atLeast', 'durationMin', 'minSec', 'requiredDuration', 'durationSeconds', 'minLength', 'lengthMin']) {
+      if (src[key] !== undefined) {
+        let value = src[key];
+        if (isRecord(value)) value = value.min ?? value.atLeast ?? value.gte ?? value.seconds ?? value.value;
+        const n = Number(value);
+        return Number.isFinite(n) && n >= 0 ? { min: n } : { invalid: true };
+      }
+    }
+    for (const key of ['duration', 'seconds']) {
+      if (src[key] === undefined) continue;
+      let raw = src[key];
+      if (Array.isArray(raw) && raw.length === 2) raw = raw[0];
+      else if (isRecord(raw)) raw = raw.min ?? raw.atLeast ?? raw.gte ?? raw.from;
+      const n = Number(raw);
+      return Number.isFinite(n) && n >= 0 ? { min: n } : { invalid: true };
+    }
+  }
+  return null;
+}
+
+/** Optional explicit ordering constraints of a required range requirement. @param {any} req */
+function orderConstraintsOf(req) {
+  /** @type {{ relation: 'before'|'after'|'sequence', value: any }[]} */
+  const out = [];
+  for (const src of [req, isRecord(req.expected) ? req.expected : null]) {
+    if (!isRecord(src)) continue;
+    for (const key of ['before', 'beforeSource', 'beforeRef', 'orderBefore', 'precedes', 'preceding', 'followedBy', 'mustPrecede', 'mustComeBefore']) if (src[key] != null) out.push({ relation: 'before', value: src[key] });
+    for (const key of ['after', 'afterSource', 'afterRef', 'orderAfter', 'follows', 'following', 'precededBy', 'mustFollow', 'mustComeAfter']) if (src[key] != null) out.push({ relation: 'after', value: src[key] });
+    if (Array.isArray(src.order)) out.push({ relation: 'sequence', value: src.order });
+    else if (Array.isArray(src.sequence)) out.push({ relation: 'sequence', value: src.sequence });
+    else if (isRecord(src.order)) {
+      if (src.order.before != null) out.push({ relation: 'before', value: src.order.before });
+      if (src.order.after != null) out.push({ relation: 'after', value: src.order.after });
+      if (Array.isArray(src.order.sequence)) out.push({ relation: 'sequence', value: src.order.sequence });
+    }
+  }
+  return out;
+}
+
+/**
  * Evaluate the task's explicit requirements against a target (SPEC-031 §7.3, §9.2 E2/T20). Verification is
  * conservative: when identity, provenance, a query or a measurement is incomplete the state is `unverified`
  * (never `pass`). Duration and resolution are measured from an actual registered artifact file with ffprobe
@@ -870,6 +989,18 @@ export async function verifyRequirements(root, options = /** @type {any} */ ({})
   const artifacts = await readArtifacts(project, taskId);
   /** @type {Map<string, any>} */
   const probeCache = new Map();
+  /* raw clip declarations (class, style, box) for the visibility checks below */
+  const parsedTargetFilm = readFilmFile(view.filmText);
+  /** @type {Map<string, any>} */
+  const rawClipById = new Map();
+  for (const [ti, track] of (parsedTargetFilm.value?.tracks ?? parsedTargetFilm.doc?.tracks ?? []).entries()) {
+    if (!track || !Array.isArray(track.clips)) continue;
+    track.clips.forEach((raw, ci) => {
+      if (!isRecord(raw)) return;
+      const id = typeof raw.id === 'string' && raw.id ? raw.id : `t${ti}c${ci}`;
+      rawClipById.set(id, raw);
+    });
+  }
 
   /** @param {any[]} rows */
   const summarizeRows = (rows) => rows.map((row) => ({
@@ -1023,28 +1154,382 @@ export async function verifyRequirements(root, options = /** @type {any} */ ({})
     };
     if (!u.sha256) return { state: 'unverified', reason: 'source-hash-unknown', evidence: ev };
     if (!u.complete) return { state: 'unverified', reason: 'query-incomplete', evidence: ev };
-    if (excluded) {
-      if (u.intersections.length) {
-        return { state: 'fail', reason: 'forbidden-content', expected: 'zero intersection', actual: { intersections: summarizeRows(u.intersections), coveredSec: u.coveredSec }, evidence: ev };
-      }
-      return { state: 'pass', evidence: ev };
-    }
+
     const snap = await readSnapshot(project, { taskId, target: targetSpec });
     /** @type {Map<string, any>} */
-    const clipById = new Map(snap.film.clips.map((c) => [c.id, c]));
-    const visibleRows = u.intersections.filter((row) => {
-      const clip = clipById.get(row.clipId);
-      return Boolean(clip) && ['video', 'still', 'page'].includes(String(clip.kind)) && clip.visibility !== 'hidden' && !clip.disabled;
-    });
-    /** @type {[number, number][]} */
-    const visibleRanges = visibleRows.map((row) => /** @type {[number, number]} */ ([row.source[0], row.source[1]]));
-    const uncovered = uncoveredRanges(visibleRanges, u.query);
-    const ev2 = { ...ev, visible: summarizeRows(visibleRows), visibleCoveredSec: roundSec(coveredSeconds(visibleRanges, u.query)) };
-    if (!uncovered.length) return { state: 'pass', evidence: ev2 };
-    if (u.intersections.length) {
-      return { state: 'fail', reason: 'not-visible', expected: u.query, actual: { visibleRanges, uncovered }, evidence: ev2 };
+    const clipById = new Map();
+    for (const track of snap.tracks ?? []) {
+      for (const c of track.clips ?? []) clipById.set(c.id, { ...c, trackHidden: track.hidden === true, trackMuted: track.muted === true });
     }
-    return { state: 'fail', reason: 'range-not-covered', expected: u.query, actual: { uncovered: u.uncovered ?? uncovered }, evidence: ev2 };
+    for (const c of snap.film?.clips ?? []) {
+      if (!clipById.has(c.id)) clipById.set(c.id, { ...c, trackHidden: c.visibility === 'hidden', trackMuted: false });
+    }
+
+    /** Assess whether one mapped row is provably seen or heard in the film. */
+    const assessRow = (/** @type {any} */ row) => {
+      const clip = clipById.get(row.clipId);
+      if (!clip) {
+        return { clipId: row.clipId, kind: null, isPicture: false, disabled: false, trackHidden: false, trackMuted: false, muted: false, css: 'unknown', visual: 'unknown', audio: 'unknown' };
+      }
+      const kind = String(clip.kind ?? '');
+      const isPicture = ['video', 'still', 'page'].includes(kind);
+      const isVideo = kind === 'video';
+      const isSound = kind === 'sound';
+      const disabled = clip.disabled === true;
+      const trackHidden = clip.trackHidden === true || clip.visibility === 'hidden';
+      const trackMuted = clip.trackMuted === true;
+      const muted = clip.muted === true || trackMuted || Number(clip.volume ?? 1) <= 0;
+      const css = isPicture ? clipCssVisibility(rawClipById.get(row.clipId), kind) : 'visible';
+      let visual = 'n/a';
+      if (isPicture) visual = disabled || trackHidden ? 'hidden' : css === 'unknown' ? 'unknown' : 'visible';
+      let audio = 'n/a';
+      if (isVideo || isSound) audio = disabled || trackHidden ? 'silent' : muted ? 'muted' : 'audible';
+      return { clipId: row.clipId, kind, isPicture, isVideo, isSound, disabled, trackHidden, trackMuted, muted, css, visual, audio };
+    };
+
+    /** @param {ReturnType<typeof assessRow>} a */
+    const appearsVisually = (a) => a.isPicture && a.visual === 'visible';
+    /** @param {ReturnType<typeof assessRow>} a */
+    const appearsAudibly = (a) => (a.isVideo || a.isSound) && a.audio === 'audible';
+    /** @param {ReturnType<typeof assessRow>} a */
+    const mayBeVisible = (a) => a.isPicture && a.visual === 'unknown';
+    /** @param {ReturnType<typeof assessRow>} a @returns {'confirmed'|'blocked'|'unknown'} */
+    const requiredStateOf = (a) => {
+      if (a.disabled || a.trackHidden) return 'blocked';
+      if (a.isSound) return a.audio === 'audible' ? 'confirmed' : 'blocked';
+      if (!a.isPicture) return 'unknown';
+      if (a.isVideo) {
+        if (a.audio === 'muted' || a.audio === 'silent') return 'blocked';
+        if (a.visual === 'unknown') return 'unknown';
+        if (a.visual === 'hidden') return 'blocked';
+        return a.audio === 'audible' ? 'confirmed' : 'unknown';
+      }
+      if (a.visual === 'hidden') return 'blocked';
+      return a.visual === 'unknown' ? 'unknown' : 'confirmed';
+    };
+
+    if (excluded) {
+      /** @type {any[]} */
+      const violating = [];
+      /** @type {any[]} */
+      const unknown = [];
+      /** @type {any[]} */
+      const ignored = [];
+      for (const row of u.intersections) {
+        const a = assessRow(row);
+        /* CSS/class hiding is not executed here: keep the whole appearance unknown rather than deciding either way */
+        if (mayBeVisible(a)) unknown.push({ row, a });
+        else if (appearsVisually(a) || appearsAudibly(a)) violating.push({ row, a });
+        else ignored.push({ row, a });
+      }
+      if (violating.length) {
+        const rows = violating.map((v) => v.row);
+        return {
+          state: 'fail', reason: 'forbidden-content', expected: 'zero intersection',
+          actual: {
+            intersections: summarizeRows(rows),
+            coveredSec: roundSec(coveredSeconds(rows.map((r) => /** @type {[number, number]} */ ([r.source[0], r.source[1]])), u.query)),
+            ...(unknown.length ? { unknown: summarizeRows(unknown.map((v) => v.row)) } : {}),
+          },
+          evidence: {
+            ...ev,
+            offending: summarizeRows(rows),
+            appearances: violating.map((v) => ({ clipId: v.a.clipId, kind: v.a.kind, visual: v.a.visual, audio: v.a.audio, css: v.a.css })),
+            ...(unknown.length ? { unknown: summarizeRows(unknown.map((v) => v.row)) } : {}),
+          },
+        };
+      }
+      if (unknown.length) {
+        return {
+          state: 'unverified', reason: 'visibility-unknown',
+          message: 'mapped clips may be visible through CSS or classes that are not executed here',
+          expected: 'zero intersection',
+          actual: { unknown: summarizeRows(unknown.map((v) => v.row)), ignored: summarizeRows(ignored.map((v) => v.row)) },
+          evidence: { ...ev, unknown: summarizeRows(unknown.map((v) => v.row)), ignored: summarizeRows(ignored.map((v) => v.row)) },
+        };
+      }
+      return { state: 'pass', evidence: { ...ev, ...(ignored.length ? { ignored: summarizeRows(ignored.map((v) => v.row)) } : {}) } };
+    }
+
+    /** @type {any[]} */
+    const confirmedRows = [];
+    /** @type {any[]} */
+    const unknownRows = [];
+    /** @type {any[]} */
+    const blockedRows = [];
+    for (const row of u.intersections) {
+      const a = assessRow(row);
+      const state = requiredStateOf(a);
+      if (state === 'confirmed') confirmedRows.push(row);
+      else if (state === 'unknown') unknownRows.push(row);
+      else blockedRows.push(row);
+    }
+    /** @type {[number, number][]} */
+    const confirmedRanges = confirmedRows.map((row) => /** @type {[number, number]} */ ([row.source[0], row.source[1]]));
+    const uncovered = uncoveredRanges(confirmedRanges, u.query);
+    const pictureRows = confirmedRows.filter((row) => ['video', 'still', 'page'].includes(String(clipById.get(row.clipId)?.kind ?? '')));
+    const audibleRows = confirmedRows.filter((row) => ['video', 'sound'].includes(String(clipById.get(row.clipId)?.kind ?? '')));
+    /** @type {[number, number][]} */
+    const visibleRanges = pictureRows.map((row) => /** @type {[number, number]} */ ([row.source[0], row.source[1]]));
+    /** @type {[number, number][]} */
+    const audibleRanges = audibleRows.map((row) => /** @type {[number, number]} */ ([row.source[0], row.source[1]]));
+    const ev2 = {
+      ...ev,
+      visible: summarizeRows(pictureRows),
+      visibleRanges,
+      visibleCoveredSec: roundSec(coveredSeconds(visibleRanges, u.query)),
+      audible: summarizeRows(audibleRows),
+      audibleRanges,
+      audibleCoveredSec: roundSec(coveredSeconds(audibleRanges, u.query)),
+      confirmedCoveredSec: roundSec(coveredSeconds(confirmedRanges, u.query)),
+      ...(unknownRows.length ? { unknown: summarizeRows(unknownRows) } : {}),
+      ...(blockedRows.length ? { blocked: summarizeRows(blockedRows) } : {}),
+    };
+    if (uncovered.length) {
+      if (unknownRows.length) {
+        return {
+          state: 'unverified', reason: 'visibility-unknown',
+          message: 'part of the required range is only on clips whose visibility CSS or classes leave unknown',
+          expected: u.query,
+          actual: { coveredRanges: confirmedRanges, uncovered, unknown: summarizeRows(unknownRows) },
+          evidence: ev2,
+        };
+      }
+      if (blockedRows.length) {
+        const details = blockedRows.map(assessRow);
+        const onlyMuted = details.every((d) => (d.isVideo || d.isSound) && d.audio === 'muted' && d.visual !== 'hidden') && details.some((d) => d.isVideo || d.isSound);
+        return {
+          state: 'fail', reason: onlyMuted ? 'muted' : 'not-visible',
+          message: onlyMuted ? 'the required range is mapped only to muted audio' : 'the required range is mapped only to disabled, hidden or inaudible clips',
+          expected: u.query,
+          actual: { visibleRanges, audibleRanges, uncovered, blocked: summarizeRows(blockedRows) },
+          evidence: ev2,
+        };
+      }
+      if (!u.intersections.length) {
+        const srcPath = u.sourcePath ? normRel(String(u.sourcePath)) : null;
+        const disabled = srcPath ? (snap.film?.clips ?? []).filter((c) => {
+          if (!c.disabled) return false;
+          const cpath = normRel(String(c.path ?? c.src ?? '').split(/[?#]/, 1)[0]);
+          if (cpath !== srcPath) return false;
+          if (u.query[0] >= 1e8) return true;
+          return Array.isArray(c.sourceRange) && c.sourceRange[0] < u.query[1] && c.sourceRange[1] > u.query[0];
+        }) : [];
+        if (disabled.length) {
+          return {
+            state: 'fail', reason: 'not-visible', message: 'the required source range is only on disabled clips',
+            expected: u.query, actual: { uncovered },
+            evidence: { ...ev2, disabled: disabled.map((c) => ({ id: c.id, track: c.track, sourceRange: c.sourceRange, timeline: c.timeline })) },
+          };
+        }
+      }
+      if (u.intersections.length) {
+        return { state: 'fail', reason: 'not-visible', expected: u.query, actual: { visibleRanges, uncovered }, evidence: ev2 };
+      }
+      return { state: 'fail', reason: 'range-not-covered', expected: u.query, actual: { uncovered: u.uncovered ?? uncovered }, evidence: ev2 };
+    }
+
+    /* The source range is covered; now check the film-side constraints that the requirement actually states. */
+    const EPS = 1e-6;
+    const timelineSpans = confirmedRows.map((row) => /** @type {[number, number]} */ ([row.timeline[0], row.timeline[1]]));
+    const spanStart = (spans) => Math.min(...spans.map((s) => s[0]));
+    const spanEnd = (spans) => Math.max(...spans.map((s) => s[1]));
+
+    const minDur = minDurationOf(req);
+    if (minDur) {
+      if (minDur.invalid) return { state: 'unverified', reason: 'duration-invalid', message: 'minimum duration must be a non-negative number', evidence: ev2 };
+      const timelineSec = roundSec(coveredSeconds(timelineSpans));
+      const sourceSec = roundSec(coveredSeconds(confirmedRanges, u.query));
+      ev2.timelineCoveredSec = timelineSec;
+      ev2.sourceCoveredSec = sourceSec;
+      if (timelineSec + EPS < minDur.min) {
+        return {
+          state: 'fail', reason: 'duration-too-short', expected: { minDuration: minDur.min },
+          actual: { timelineSec, sourceSec, timelineRanges: timelineSpans }, evidence: ev2,
+        };
+      }
+    }
+
+    const win = filmWindowOf(req);
+    if (win) {
+      if (win.invalid) return { state: 'unverified', reason: 'position-invalid', message: 'film position must be a time window or start time in seconds', evidence: ev2 };
+      if ('range' in win) {
+        const [w0, w1] = win.range;
+        const inside = timelineSpans.every((s) => s[0] >= w0 - EPS && s[1] <= w1 + EPS);
+        if (!inside) {
+          return {
+            state: 'fail', reason: 'position-mismatch', expected: { filmRange: win.range },
+            actual: { timelineRanges: timelineSpans }, evidence: ev2,
+          };
+        }
+        ev2.filmWindow = { range: win.range };
+      } else {
+        const start = spanStart(timelineSpans);
+        if (Math.abs(start - win.point) > EPS) {
+          return {
+            state: 'fail', reason: 'position-mismatch', expected: { filmAt: win.point },
+            actual: { timelineRanges: timelineSpans, start }, evidence: ev2,
+          };
+        }
+        ev2.filmWindow = { at: win.point };
+      }
+    }
+
+    /* Implied order: once clips are sorted by their film time, their source ranges must not run backwards. */
+    const impliedOrder = !(req.ordered === false || (isRecord(req.order) && req.order.implied === false));
+    if (impliedOrder && confirmedRows.length > 1) {
+      const ordered = [...confirmedRows].sort((a, b) => (a.timeline[0] - b.timeline[0]) || (a.timeline[1] - b.timeline[1]) || (a.track - b.track) || String(a.clipId).localeCompare(String(b.clipId)));
+      for (let i = 1; i < ordered.length; i++) {
+        const prev = ordered[i - 1];
+        const next = ordered[i];
+        if (next.timeline[0] > prev.timeline[0] + EPS && next.source[0] + EPS < prev.source[0]) {
+          return {
+            state: 'fail', reason: 'order-mismatch', expected: 'source ranges progress forward in film order',
+            actual: { rows: ordered.map((r) => ({ clipId: r.clipId, source: r.source, timeline: r.timeline })) }, evidence: ev2,
+          };
+        }
+      }
+    }
+
+    /** Resolve an explicit order reference to film timeline spans. */
+    const resolveOrderRef = async (/** @type {any} */ raw) => {
+      const toPoint = (/** @type {any} */ v) => {
+        if (typeof v === 'number' && Number.isFinite(v) && v >= 0) return v;
+        if (typeof v === 'string' && /^\s*[+-]?(?:\d+\.?\d*|\.\d+)\s*$/.test(v)) {
+          const n = Number(v);
+          if (Number.isFinite(n) && n >= 0) return n;
+        }
+        return null;
+      };
+      const pair = (/** @type {any} */ a, /** @type {any} */ b) => {
+        const x = Number(a);
+        const y = Number(b);
+        return Number.isFinite(x) && Number.isFinite(y) && x >= 0 && y > x ? /** @type {[number, number][]} */ ([[x, y]]) : null;
+      };
+      const bySource = async (/** @type {string} */ ref, /** @type {[number, number]} */ range) => {
+        const byClip = () => {
+          const clip = clipById.get(ref);
+          if (!clip) return null;
+          if (clip.disabled || clip.trackHidden) return { complete: false, spans: [] };
+          return Array.isArray(clip.timeline) && clip.timeline.length === 2
+            ? { complete: true, spans: /** @type {[number, number][]} */ ([[clip.timeline[0], clip.timeline[1]]]) }
+            : null;
+        };
+        try {
+          const res = await uses(project, { sourceRef: ref, sourceRange: range, target: targetSpec, taskId, match: 'lineage' });
+          if (!res.sha256 || !res.complete) return byClip() ?? { complete: false, spans: [] };
+          const spans = res.intersections.map((r) => /** @type {[number, number]} */ ([r.timeline[0], r.timeline[1]]));
+          if (spans.length) return { complete: true, spans };
+          return byClip() ?? { complete: true, spans: [] };
+        } catch {
+          return byClip() ?? { complete: false, spans: [] };
+        }
+      };
+      const byRequirement = async (/** @type {string} */ ref) => {
+        if (ref === req.id) return { complete: true, spans: timelineSpans };
+        const other = (task.requirements ?? []).find((r) => isRecord(r) && r !== req && r.id === ref);
+        if (!other) return null;
+        const otherSource = other.source ?? other.path ?? other.asset ?? other.clip;
+        if (typeof otherSource !== 'string' || !otherSource) return null;
+        let otherRange = /** @type {[number, number]} */ ([0, 1e9]);
+        if (other.range != null) {
+          try { otherRange = parseRange(other.range, 'order.range'); } catch { return null; }
+        }
+        return bySource(otherSource, otherRange);
+      };
+      if (raw == null) return { complete: false, spans: [] };
+      const point = toPoint(raw);
+      if (point != null) return { complete: true, spans: [[point, point]] };
+      if (typeof raw === 'string') {
+        const text = raw.trim();
+        if (!text) return { complete: false, spans: [] };
+        const m = /^([+-]?(?:\d+\.?\d*|\.\d+))\s*:\s*([+-]?(?:\d+\.?\d*|\.\d+))$/.exec(text);
+        if (m) {
+          const spans = pair(m[1], m[2]);
+          return { complete: Boolean(spans), spans: spans ?? [] };
+        }
+        const res = await bySource(text, [0, 1e9]);
+        if (res.complete && res.spans.length) return res;
+        return (await byRequirement(text)) ?? res;
+      }
+      if (Array.isArray(raw)) {
+        if (raw.length === 2) {
+          const spans = pair(raw[0], raw[1]);
+          if (spans) return { complete: true, spans };
+        }
+        return { complete: false, spans: [] };
+      }
+      if (isRecord(raw)) {
+        const ref = raw.source ?? raw.path ?? raw.asset ?? raw.clip;
+        if (typeof ref === 'string' && ref) {
+          let range = /** @type {[number, number]} */ ([0, 1e9]);
+          if (raw.range != null || raw.sourceRange != null) {
+            try { range = parseRange(raw.range ?? raw.sourceRange, 'order.range'); } catch { return { complete: false, spans: [] }; }
+          }
+          return bySource(ref, range);
+        }
+        const rawPair = raw.timelineRange ?? raw.filmRange ?? raw.timeline ?? (Array.isArray(raw.range) ? raw.range : null);
+        if (Array.isArray(rawPair) && rawPair.length === 2) {
+          const spans = pair(rawPair[0], rawPair[1]);
+          if (spans) return { complete: true, spans };
+        }
+        const p = toPoint(raw.at ?? raw.time ?? raw.filmAt ?? raw.point);
+        if (p != null) return { complete: true, spans: [[p, p]] };
+      }
+      return { complete: false, spans: [] };
+    };
+
+    const constraints = orderConstraintsOf(req);
+    if (constraints.length) {
+      const curStart = spanStart(timelineSpans);
+      const curEnd = spanEnd(timelineSpans);
+      for (const constraint of constraints) {
+        if (constraint.relation === 'before' || constraint.relation === 'after') {
+          const ref = await resolveOrderRef(constraint.value);
+          if (!ref.complete || !ref.spans.length) {
+            return { state: 'unverified', reason: 'order-reference-missing', message: `order reference ${JSON.stringify(constraint.value)} could not be resolved in the film`, evidence: ev2 };
+          }
+          const refStart = spanStart(ref.spans);
+          const refEnd = spanEnd(ref.spans);
+          const ok = constraint.relation === 'before' ? curEnd <= refStart + EPS : curStart >= refEnd - EPS;
+          if (!ok) {
+            return {
+              state: 'fail', reason: 'order-mismatch',
+              expected: constraint.relation === 'before' ? { before: constraint.value } : { after: constraint.value },
+              actual: { timelineRanges: timelineSpans, reference: ref.spans }, evidence: ev2,
+            };
+          }
+        } else if (constraint.relation === 'sequence') {
+          const items = Array.isArray(constraint.value) ? constraint.value : [];
+          if (items.length < 2) continue;
+          /** @type {{ label: any, spans: [number, number][] }[]} */
+          const seq = [];
+          for (const item of items) {
+            const self = item === source || item === req.id
+              || (isRecord(item) && (item.self === true || item.ref === 'self' || item.requirementId === req.id || (item.source === source && item.range == null && item.sourceRange == null)));
+            if (self) {
+              seq.push({ label: item, spans: timelineSpans });
+              continue;
+            }
+            const ref = await resolveOrderRef(item);
+            if (!ref.complete || !ref.spans.length) {
+              return { state: 'unverified', reason: 'order-reference-missing', message: `order item ${JSON.stringify(item)} could not be resolved in the film`, evidence: ev2 };
+            }
+            seq.push({ label: item, spans: ref.spans });
+          }
+          for (let i = 1; i < seq.length; i++) {
+            if (spanEnd(seq[i - 1].spans) > spanStart(seq[i].spans) + EPS) {
+              return {
+                state: 'fail', reason: 'order-mismatch', expected: { order: constraint.value },
+                actual: { sequence: seq.map((s) => ({ item: s.label, timelineRanges: s.spans })) }, evidence: ev2,
+              };
+            }
+          }
+        }
+      }
+    }
+
+    return { state: 'pass', evidence: ev2 };
   };
 
   const checkRole = async (/** @type {any} */ req) => {

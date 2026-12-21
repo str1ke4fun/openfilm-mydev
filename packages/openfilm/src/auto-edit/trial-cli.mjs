@@ -16,6 +16,7 @@ import {
   trialStatus, listTrialCandidates, discardCandidate, refreshCandidate, generateOpId, candidateDestructive,
 } from './trials.mjs';
 import { previewCandidate, previewTarget } from './preview.mjs';
+import { createHostClient } from './host-client.mjs';
 import { runUndo } from '../../plugins/edit/apply.mjs';
 import { prepareAuthorization, resolveHost, hostUnavailable } from '../../plugins/edit/gate.mjs';
 
@@ -105,7 +106,11 @@ async function readStdin(io) {
   return '';
 }
 
-/** Read an ops JSON file (`-` for stdin): an array or `{ops:[...]}`. @param {any} io @param {string} cwd */
+/**
+ * Read an ops JSON file (`-` for stdin). Accepts a bare ops array (kept for the R-536 migration) or an object
+ * with an `ops` array; anything else is a typed `invalid-arguments` error.
+ * @param {any} io @param {string} cwd @param {string} file
+ */
 async function readOpsFile(io, cwd, file) {
   if (typeof file !== 'string' || !file) throw argError('propose needs --ops <file|->', '--ops');
   /** @type {string} */
@@ -151,7 +156,34 @@ function hintsFor(err) {
   if (err.code === 'base-stale') return ['re-read film.html; create a new trial or refresh stale candidates'];
   if (err.code === 'busy' || err.code === 'film-locked') return ['another write holds the film lock; retry shortly'];
   if (err.code === 'undo-blocked') return ['resolve the conflicting fields listed in blocked[] before undoing'];
+  if (err.code === 'host-unavailable') {
+    const actions = Array.isArray(err.data?.nextActions) ? err.data.nextActions.map(String) : [];
+    return [
+      'start OpenFilm Studio and open this project, then retry with the same --op-id',
+      ...(actions.length ? [`next: ${actions.join(', ')}`] : []),
+    ];
+  }
+  if (err.code === 'host-auth-failed') return ['check this CLI identity in Studio or set OPENFILM_AGENT, then rerun auto-edit doctor'];
+  if (err.code === 'host-project-mismatch' || err.code === 'project-not-found') return ['open this local project in Studio and retry'];
+  if (err.code === 'authorization-required') return ['request approval in Studio or run this as the person connection; check delegation'];
+  if (err.code === 'host-error') return ['Studio failed the request; rerun auto-edit doctor and retry with the same --op-id'];
+  if (err.code === 'host-request-required') return ['send the complete business request through Studio'];
+  if (err.code === 'over-budget') return ['wait for the autopilot budget to reset or lower the change scope'];
+  if (err.code === 'plan-invalid') return ['re-read the approved plan and fix its preserve list before retrying'];
   return [];
+}
+
+/** Flatten a host-client success envelope into the CLI data object while keeping host metadata. */
+function unwrapHostResult(result) {
+  if (!result || typeof result !== 'object') return result;
+  const inner = result.data && typeof result.data === 'object' && !Array.isArray(result.data) ? result.data : null;
+  if (!inner) return result;
+  return {
+    ...result,
+    ...inner,
+    ...(inner.warnings === undefined && Array.isArray(result.warnings) ? { warnings: result.warnings } : {}),
+    data: inner,
+  };
 }
 
 function numberArg(/** @type {any} */ value, /** @type {string} */ what) {
@@ -167,6 +199,8 @@ function numberArg(/** @type {any} */ value, /** @type {string} */ what) {
  * @param {{
  *   cwd?: string, out?: ((line: string) => void) | NodeJS.WritableStream, err?: ((line: string) => void) | NodeJS.WritableStream,
  *   env?: Record<string, string | undefined>, authorize?: (req: any) => any, host?: any, actor?: { kind: string, id: string },
+ *   hostClient?: any, home?: string, fetchImpl?: Function, requestTimeoutMs?: number, discoveryTimeoutMs?: number,
+ *   retries?: number, pidAlive?: (pid: number) => boolean,
  *   stdin?: string | NodeJS.ReadableStream, render?: Function, now?: number | (() => number),
  * }} [io]
  * @returns {Promise<number>}
@@ -194,6 +228,29 @@ export async function trialCli(argv = [], io = {}) {
 
     const root = findProjectRoot(cwd);
     const now = typeof io?.now === 'function' ? io.now() : typeof io?.now === 'number' ? io.now : Date.now();
+    /** Controlled writes go through Studio when no legacy injected host is present. */
+    let clientPromise = null;
+    const usesHostClient = () => Boolean(io?.hostClient) || !resolveHost(io);
+    const hostClient = async () => {
+      if (io?.hostClient) {
+        const client = typeof io.hostClient === 'function' ? await io.hostClient() : io.hostClient;
+        if (!client || typeof client.request !== 'function') throw argError('hostClient must provide request(route, body)', 'hostClient');
+        return client;
+      }
+      if (!clientPromise) {
+        clientPromise = createHostClient({
+          projectRoot: root, cwd,
+          ...(io?.env !== undefined ? { env: io.env } : {}),
+          ...(typeof io?.home === 'string' ? { home: io.home } : {}),
+          ...(typeof io?.fetchImpl === 'function' ? { fetchImpl: io.fetchImpl } : {}),
+          ...(typeof io?.requestTimeoutMs === 'number' ? { timeoutMs: io.requestTimeoutMs } : {}),
+          ...(typeof io?.discoveryTimeoutMs === 'number' ? { discoveryTimeoutMs: io.discoveryTimeoutMs } : {}),
+          ...(Number.isInteger(io?.retries) ? { retries: io.retries } : {}),
+          ...(typeof io?.pidAlive === 'function' ? { pidAlive: io.pidAlive } : {}),
+        });
+      }
+      return clientPromise;
+    };
     /** @type {any} */
     let data;
     /** @type {string} */
@@ -336,22 +393,43 @@ export async function trialCli(argv = [], io = {}) {
         candidateId, taskId: c.taskId, trialId: c.trialId, opId, now,
         ...(requestedBase !== null ? { baseHash: requestedBase } : {}),
         ...(opts.note !== undefined ? { note: opts.note } : {}),
+        ...(io?.env !== undefined && io?.env !== null ? { env: io.env } : {}),
       };
-      if (c.state === 'proposed') {
-        /* controlled commit: host authorization, effective autonomy, destructive confirmation / budget */
-        if (!resolveHost(io)) throw hostUnavailable();
-        const destructive = candidateDestructive(c);
-        const auth = await prepareAuthorization({
-          root, io, action: 'trial.commit', command, opId, baseHash: requestedBase ?? c.baseHash, ops: c.ops ?? [],
-          destructive, suppliedConfirm: opts.confirm ?? null, taskId: c.taskId ?? null, candidateId, candidate: true,
-        });
-        Object.assign(callArgs, {
-          authorize: auth.authorize, decision: auth.decision, requireHost: true, actor: auth.actor,
-          ...(auth.policyRev != null ? { policyRev: auth.policyRev } : {}),
-          ...(auth.authorizationRef != null ? { authorizationRef: auth.authorizationRef } : {}),
-        });
+      /** @type {any} */
+      let result;
+      if (usesHostClient()) {
+        /* real writes go through Studio once: its authorizer decides, the film commits server-side */
+        const client = await hostClient();
+        /** @type {any} */
+        const body = { candidateId, baseHash: requestedBase ?? c.baseHash, opId };
+        if (opts.note !== undefined) body.note = opts.note;
+        try {
+          const raw = await client.request(`auto-edit/tasks/${encodeURIComponent(c.taskId)}/commit`, body);
+          result = unwrapHostResult(raw);
+        } catch (e) {
+          const err = asAutoEditError(e);
+          /* Offline replay of a locally committed candidate stays a read-only ledger receipt (or candidate-committed). */
+          if (!io?.hostClient && err.code === 'host-unavailable' && c.state === 'committed') {
+            result = await commitCandidate(root, callArgs);
+          } else throw e;
+        }
+      } else {
+        if (c.state === 'proposed') {
+          /* legacy injected-host path: host authorization, effective autonomy, destructive confirmation / budget */
+          if (!resolveHost(io)) throw hostUnavailable();
+          const destructive = candidateDestructive(c);
+          const auth = await prepareAuthorization({
+            root, io, action: 'trial.commit', command, opId, baseHash: requestedBase ?? c.baseHash, ops: c.ops ?? [],
+            destructive, suppliedConfirm: opts.confirm ?? null, taskId: c.taskId ?? null, candidateId, candidate: true,
+          });
+          Object.assign(callArgs, {
+            authorize: auth.authorize, decision: auth.decision, requireHost: true, actor: auth.actor,
+            ...(auth.policyRev != null ? { policyRev: auth.policyRev } : {}),
+            ...(auth.authorizationRef != null ? { authorizationRef: auth.authorizationRef } : {}),
+          });
+        }
+        result = await commitCandidate(root, callArgs);
       }
-      const result = await commitCandidate(root, callArgs);
       data = { ok: true, ...result, warnings: Array.isArray(result.warnings) ? result.warnings.map((/** @type {any} */ w) => (typeof w === 'string' ? w : w?.code ?? String(w))) : [] };
       human = `committed ${candidateId} as ${result.opId}  rev ${result.filmRev}${result.replayed ? '  replayed' : ''}`;
     } else if (sub === 'undo') {
@@ -359,10 +437,21 @@ export async function trialCli(argv = [], io = {}) {
         values: ['base-hash', 'op-id', 'confirm', 'note', 'task-id', 'candidate-id'], flags: ['json'], allowPositionals: true,
       });
       if (opts._.length !== 1) throw argError('undo needs exactly one <opId>', 'opId', opts._);
-      data = await runUndo(root, {
-        io, command, targetOpId: opts._[0], newOpId: opts['op-id'] ?? null,
-        requestedBaseHash: opts['base-hash'] ?? null, confirm: opts.confirm ?? null, note: opts.note ?? null, now,
-      });
+      if (usesHostClient()) {
+        const client = await hostClient();
+        /** @type {any} */
+        const body = { action: 'trial.undo', undoOf: opts._[0] };
+        if (opts['op-id'] !== undefined) body.newOpId = opts['op-id'];
+        if (opts['base-hash'] !== undefined) body.baseHash = opts['base-hash'];
+        if (opts.confirm !== undefined) body.confirm = opts.confirm;
+        if (opts.note !== undefined) body.note = opts.note;
+        data = unwrapHostResult(await client.request('auto-edit/edit/undo', body));
+      } else {
+        data = await runUndo(root, {
+          io, command, targetOpId: opts._[0], newOpId: opts['op-id'] ?? null,
+          requestedBaseHash: opts['base-hash'] ?? null, confirm: opts.confirm ?? null, note: opts.note ?? null, now,
+        });
+      }
       human = `undo ${data.undoOf ?? opts._[0]} as ${data.opId}  rev ${data.filmRev}${data.replayed ? '  replayed' : ''}`;
     } else {
       throw argError(`unknown trial subcommand "${sub}"; expected create, propose, preview, compare, commit, status, list, discard, refresh or undo`, 'subcommand', sub);

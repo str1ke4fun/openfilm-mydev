@@ -2,14 +2,14 @@
 id: SPEC-029
 type: spec
 status: 草案
-implementation: 未实现
+implementation: 已实现（未合并）
 date: 2026-12-16
 related: [R-531, R-503, R-519, SPEC-005, SPEC-019, SPEC-024, SPEC-025, SPEC-027, SPEC-028, RES-024, RES-025, RES-026]
 ---
 
 # 面向 Agent 的机械层观察与结果回读
 
-> R-531 指导性设计，供工程评审。新增契约尚未实现。现状以 `dev` 的 `6fdd5e1` 为准，文中 `src/`、`studio/`、`manual/` 均相对 `packages/openfilm/`。根工作树 `20e7b81` 用于交付文档。跨分支状态见 [RES-024 §2](../research/2026-12-16-auto-edit-readiness.zh-CN.md)。本文保留问题背景、反例和验收；`uses`、`sources`、`readWindow`、`sample` 的字段、参数、算法与错误语义以 [SPEC-031 §4](2026-12-16-autonomous-editing-detailed-design.zh-CN.md) 为唯一规范。
+> R-531 指导性设计，供工程评审。新增契约已在未合并分支 `feat/R-531-auto-edit` 实现。现状以 `dev` 的 `6fdd5e1` 为准，文中 `src/`、`studio/`、`manual/` 均相对 `packages/openfilm/`。根工作树 `20e7b81` 用于交付文档。跨分支状态见 [RES-024 §2](../research/2026-12-16-auto-edit-readiness.zh-CN.md)。本文保留问题背景、反例和验收；`uses`、`sources`、`readWindow`、`sample` 的字段、参数、算法与错误语义以 [SPEC-031 §4](2026-12-16-autonomous-editing-detailed-design.zh-CN.md) 为唯一规范。
 
 ## 0. 建议先做什么
 

@@ -14,6 +14,7 @@ import {
   collectCandidateIds, lastValidReviewFor, nextActionsFor, readTask, scanOperations,
 } from './tasks.mjs';
 import { cuePlain, readVtt } from '../captions.mjs';
+import { CARD_STATES } from '../cards-store.mjs';
 
 export const CONTEXT_SCHEMA = 'openfilm.context/1';
 export const CONTEXT_ENVELOPE_SCHEMA = CONTEXT_SCHEMA;
@@ -988,8 +989,9 @@ function buildInventory({ dir, snap }) {
   const cardEligible = assets.filter((a) => ['video', 'audio', 'image'].includes(a.kind));
   const analyzed = cardEligible.filter((a) => a.analyzed);
   const missing = cardEligible.filter((a) => !a.analyzed);
+  /* every known card state appears in canonical order; unknown states are still counted after them */
   /** @type {Record<string, number>} */
-  const byState = {};
+  const byState = Object.fromEntries(CARD_STATES.map((state) => [state, 0]));
   for (const a of assets) byState[a.cardState] = (byState[a.cardState] ?? 0) + 1;
   const usedNotAnalyzed = cardEligible
     .filter((a) => a.used && !a.analyzed)

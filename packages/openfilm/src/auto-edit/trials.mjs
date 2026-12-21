@@ -24,6 +24,8 @@ import {
 import { readFilm, readFilmFile, filmHtml } from '../film-doc.mjs';
 import { applyOps, EditError } from '../../studio/server/ops.mjs';
 import { diffFilm } from './edits.mjs';
+import { runGuard } from './guard.mjs';
+import { classifyChanges } from '../../plugins/edit/diff.mjs';
 import { candidateFiles } from './target.mjs';
 import { readTask } from './tasks.mjs';
 import { targetDependencyRefs } from './preview.mjs';
@@ -870,13 +872,66 @@ export async function commitCandidate(root, args = /** @type {any} */ ({})) {
     });
   }
   const commit = await import('./commit.mjs');
-  const deps = await storedDependencies(c.dir);
+
+  /* Replay wins over the guard and host: a candidate already committed as this opId, or an existing ledger event
+   * with this opId, is handed straight to commitFilm (which replays the original receipt or reports opid-reused). */
+  let replayLike = c.state === 'committed';
+  if (!replayLike) {
+    let ledger = null;
+    try { ledger = await commit.readOpsLedger(project); } catch { ledger = null; }
+    /* an unreadable/corrupt ledger is left to commitFilm so it fails closed with reconcile-required */
+    if (!ledger || ledger.corrupted) replayLike = true;
+    else if ((ledger.events ?? []).some((e) => e?.opId === opId && ['commit', 'undo'].includes(e.kind ?? 'commit'))) replayLike = true;
+  }
+
+  let baseValue = null;
+  let candValue = null;
+  if (!replayLike) {
+    /* Fail closed when the trial base or candidate snapshot is missing/unreadable: never skip the guard/diff. */
+    const baseText = await readTextSafe(join(c.trialDir, 'base.html'));
+    if (baseText == null) {
+      throw new AutoEditError('reconcile-required', `trial ${c.trialId ?? ''} has no base snapshot to guard candidate ${candidateId} against`, {
+        exitCode: 1, where: 'trialId', retryable: false,
+        data: { code: 'reconcile-required', candidateId, trialId: c.trialId ?? null, reason: 'base-missing' },
+      });
+    }
+    const baseParsed = readFilmFile(baseText);
+    baseValue = baseParsed && baseParsed.value ? baseParsed.value : null;
+    if (!baseValue) {
+      throw new AutoEditError('reconcile-required', `trial ${c.trialId ?? ''} base snapshot is not a readable film`, {
+        exitCode: 1, where: 'trialId', retryable: false,
+        data: { code: 'reconcile-required', candidateId, trialId: c.trialId ?? null, reason: 'base-unreadable', problems: baseParsed?.problems ?? [] },
+      });
+    }
+    const candText = await readTextSafe(join(c.dir, FILM_FILE));
+    if (candText == null) {
+      throw new AutoEditError('candidate-invalid', `candidate ${candidateId} has no film snapshot to commit`, {
+        exitCode: 4, where: 'candidateId', retryable: false,
+        data: { code: 'candidate-invalid', candidateId, reason: 'candidate-missing' },
+      });
+    }
+    const candParsed = readFilmFile(candText);
+    candValue = candParsed && candParsed.value ? candParsed.value : null;
+    if (!candValue) {
+      throw new AutoEditError('candidate-invalid', `candidate ${candidateId} film snapshot is not a readable film`, {
+        exitCode: 4, where: 'candidateId', retryable: false,
+        data: { code: 'candidate-invalid', candidateId, reason: 'candidate-unreadable', problems: candParsed?.problems ?? [] },
+      });
+    }
+    /* Unified domain guard: preserve plan hits (disabled/unknown CSS/track hide) and locked-track changes block
+     * before commitFilm or any write. Classes come from the candidate or are computed from the actual snapshots. */
+    const hasStoredClasses = c.classes && typeof c.classes === 'object'
+      && Object.values(c.classes).some((v) => Array.isArray(v) && v.length > 0);
+    const classes = hasStoredClasses ? c.classes : classifyChanges(baseValue, candValue, Array.isArray(c.ops) ? c.ops : []).classes;
+    const env = args.env ?? (args.io && typeof args.io === 'object' ? args.io.env : undefined) ?? process.env;
+    await runGuard({ root: project, before: baseValue, after: candValue, ops: Array.isArray(c.ops) ? c.ops : [], classes, env, throwOnHit: true });
+  }
+
+  const deps = replayLike ? { refs: null } : await storedDependencies(c.dir);
   const depsSpec = Array.isArray(deps.refs)
     ? { refs: deps.refs, depsHash: deps.depsHash ?? null, depsStatus: deps.depsStatus ?? 'unverified' }
     : null;
   const trip = (await readJsonFile(join(c.trialDir, 'trial.json'), null)) ?? {};
-  const baseValue = parseMaybe(await readTextSafe(join(c.trialDir, 'base.html')));
-  const candValue = parseMaybe(await readTextSafe(join(c.dir, FILM_FILE)));
   const request = {
     opId,
     requestHash: c.requestHash,
@@ -908,19 +963,16 @@ export async function commitCandidate(root, args = /** @type {any} */ ({})) {
 
 /* ── undo ────────────────────────────────────────────────────────────────── */
 
-function parseMaybe(/** @type {string | null} */ text) {
-  if (typeof text !== 'string') return null;
-  const parsed = readFilmFile(text);
-  return parsed && parsed.value ? parsed.value : null;
-}
-
 /**
- * Undo a committed operation with a typed per-field inverse planned against the current film (planUndo), then
- * recorded through commitFilm as `kind: 'undo'`, `undoOf` the original op. Later unrelated edits are preserved;
- * if a field the operation changed was changed again by someone else the undo is blocked (`undo-blocked`, exit 4).
- * Never requires the whole-film hash to equal the old snapshot and never restores whole snapshots.
+ * Undo a committed operation through the shared undo core (`plugins/edit/apply.mjs` `undoOperation`): typed per-field
+ * inverse planned against the current film (planUndo), projection verification, unified guard (preserve + locked
+ * tracks), one host authorization decision (confirm/budget/delegation) and commitFilm as `kind: 'undo'`, `undoOf`
+ * the original op. Later unrelated edits are preserved; if a field the operation changed was changed again by someone
+ * else the undo is blocked (`undo-blocked`, exit 4). Never requires the whole-film hash to equal the old snapshot and
+ * never restores whole snapshots. Idempotent on `newOpId`/`opId`: replaying the same undo returns the original
+ * receipt without a second host decision or ledger event.
  * @param {string} root
- * @param {{ undoOf?: string, opId?: string, newOpId?: string, targetOpId?: string, baseHash?: string, taskId?: string | null, candidateId?: string | null, actor?: any, policyRev?: string | null, authorizationRef?: string | null, note?: string, decision?: any, authorize?: Function, requireHost?: boolean, now?: number }} args
+ * @param {{ undoOf?: string, opId?: string, newOpId?: string, targetOpId?: string, baseHash?: string, taskId?: string | null, candidateId?: string | null, actor?: any, policyRev?: string | null, authorizationRef?: string | null, note?: string, decision?: any, authorize?: Function, requireHost?: boolean, io?: any, env?: Record<string, string | undefined>, action?: string, command?: string, confirm?: string | null, suppliedConfirm?: string | null, now?: number, alreadyBefore?: boolean, returnAlreadyBefore?: boolean }} args
  */
 export async function undoCommitted(root, args = /** @type {any} */ ({})) {
   const project = resolve(root);
@@ -928,95 +980,35 @@ export async function undoCommitted(root, args = /** @type {any} */ ({})) {
   if (typeof original !== 'string' || !original) {
     throw new AutoEditError('invalid-arguments', 'undo needs the opId of the operation to undo', { where: 'undoOf', exitCode: 2 });
   }
-  const newOpId = args.newOpId != null ? String(args.newOpId) : (args.undoOf != null && args.opId != null ? String(args.opId) : null);
+  const explicitNew = args.newOpId != null ? String(args.newOpId) : (args.undoOf != null && args.opId != null ? String(args.opId) : null);
   const now = typeof args.now === 'number' ? args.now : Date.now();
-  const commit = await import('./commit.mjs');
-  const ledger = await commit.readOpsLedger(project);
-  if (ledger.corrupted) {
-    throw new AutoEditError('reconcile-required', 'the ops ledger is corrupt; reconcile before undoing', { exitCode: 1, where: '.film/ops.jsonl', data: { reason: 'ledger-corrupt', corrupted: ledger.corrupted } });
-  }
-  const event = [...ledger.events].reverse().find((e) => e.opId === original && (e.kind === 'commit' || e.kind === 'undo'));
-  if (!event) {
-    throw new AutoEditError('op-not-found', `operation ${original} is not in the ledger`, { where: 'opId', expected: original, actual: null, exitCode: 2 });
-  }
-  const opDir = commit.operationDir(project, original);
-  const beforeValue = parseMaybe(await readTextSafe(join(opDir, 'before.html')));
-  const afterValue = parseMaybe(await readTextSafe(join(opDir, 'after.html')));
-  if (!beforeValue || !afterValue) {
-    throw new AutoEditError('undo-unavailable', `operation ${original} has no before/after snapshots to plan a typed undo`, {
-      exitCode: 1, where: 'opId', data: { opId: original }, retryable: false,
-    });
-  }
-  const currentText = (await readTextSafe(join(project, FILM_FILE))) ?? '';
-  const currentHash = filmHashOf(currentText);
-  const currentRev = filmRevOf(currentHash);
-  const currentValue = parseMaybe(currentText);
-  if (!currentValue) {
-    throw new AutoEditError('film-invalid', `${FILM_FILE} on disk is not a readable film`, { exitCode: 1, where: FILM_FILE });
-  }
-  if (args.baseHash != null) {
-    const supplied = requireHash(args.baseHash, 'baseHash');
-    if (supplied !== currentHash) {
-      throw new AutoEditError('base-stale', `${FILM_FILE} changed since the undo base hash`, {
-        exitCode: 3, where: 'baseHash', expected: supplied, actual: currentHash, retryable: true,
-        data: { filmHash: currentHash, filmRev: currentRev },
-      });
-    }
-  }
-  const { planUndo, applyInverse } = await import('./edits.mjs');
-  const targetOps = Array.isArray(event.ops) ? event.ops : [];
-  const plan = planUndo({ currentValue, targetOp: { ops: targetOps, beforeValue, afterValue }, currentRev });
-  if (plan.blocked && plan.blocked.length) {
-    throw new AutoEditError('undo-blocked', `operation ${original} cannot be undone: ${plan.blocked.map((b) => b.reason ?? b.field ?? 'conflict').join(', ')}`, {
-      exitCode: 4, where: 'opId', retryable: false,
-      data: { code: 'undo-blocked', opId: original, blocked: plan.blocked, irreversible: true },
-    });
-  }
-  if (!plan.ops || !plan.ops.length) {
-    throw new AutoEditError('no-change', `operation ${original} has nothing left to undo on the current film`, {
-      exitCode: 1, where: 'opId', data: { opId: original, skipped: plan.skipped ?? [], undoable: false },
-    });
-  }
-  const applied = applyInverse(currentValue, plan);
-  if (applied.blocked && applied.blocked.length) {
-    throw new AutoEditError('undo-blocked', `operation ${original} cannot be undone`, {
-      exitCode: 4, where: 'opId', retryable: false, data: { code: 'undo-blocked', opId: original, blocked: applied.blocked, irreversible: true },
-    });
-  }
-  if (!plan.skipped?.length) {
-    /* verify the affected projection returned to before and unrelated parts stayed as they are */
-    const beforeProjection = (await import('./edits.mjs')).projectAffected(beforeValue, afterValue, beforeValue);
-    const nowProjection = (await import('./edits.mjs')).projectAffected(beforeValue, afterValue, applied.value);
-    if (JSON.stringify(beforeProjection) !== JSON.stringify(nowProjection)) {
-      throw new AutoEditError('undo-blocked', `operation ${original} did not restore the fields it changed`, {
-        exitCode: 4, where: 'opId', retryable: false, data: { code: 'undo-blocked', opId: original, blocked: [{ code: 'undo-blocked', reason: 'projection-mismatch' }], irreversible: true },
-      });
-    }
-  }
-  const newDiff = diffFilm(currentValue, applied.value);
-  const undoOpId = newOpId ?? generateOpId(now);
-  const request = {
-    opId: undoOpId,
-    kind: 'undo',
-    undoOf: original,
-    baseHash: currentHash,
-    taskId: args.taskId !== undefined ? args.taskId : (event.taskId ?? null),
-    candidateId: args.candidateId !== undefined ? args.candidateId : (event.candidateId ?? null),
-    actor: actorOf(args.actor, { kind: 'agent', id: 'trial' }),
-    ...(args.policyRev !== undefined ? { policyRev: args.policyRev } : {}),
-    ...(args.authorizationRef !== undefined ? { authorizationRef: args.authorizationRef } : {}),
-    ops: plan.ops,
-    inverse: targetOps,
-    diff: newDiff,
-    affectedRanges: newDiff.affectedRanges ?? [],
-    ...(args.note !== undefined ? { note: args.note } : {}),
-    ...(args.decision !== undefined ? { decision: args.decision } : {}),
-    ...(typeof args.authorize === 'function' ? { authorize: args.authorize } : {}),
-    ...(args.requireHost ? { requireHost: true } : {}),
+  const newOpId = explicitNew ?? generateOpId(now);
+  const ioActor = args.io && typeof args.io === 'object' && args.io.actor !== undefined;
+  const actor = args.actor !== undefined ? args.actor : (ioActor ? undefined : { kind: 'agent', id: 'trial' });
+  const apply = await import('../../plugins/edit/apply.mjs');
+  const result = await apply.undoOperation(project, {
+    targetOpId: original,
+    newOpId,
+    io: args.io,
+    env: args.env,
+    actor,
+    action: args.action,
+    command: args.command,
+    confirm: args.confirm ?? args.suppliedConfirm ?? null,
+    baseHash: args.baseHash ?? null,
+    note: args.note ?? null,
     now,
-  };
-  const receipt = await commit.commitFilm(project, request);
-  return { ...receipt, undoOf: original, skipped: plan.skipped ?? [], state: 'undone' };
+    taskId: args.taskId,
+    candidateId: args.candidateId,
+    policyRev: args.policyRev,
+    authorizationRef: args.authorizationRef,
+    decision: args.decision,
+    authorize: args.authorize,
+    requireHost: args.requireHost,
+    alreadyBefore: args.alreadyBefore ?? args.returnAlreadyBefore ?? false,
+  });
+  if (result.alreadyBefore) return result;
+  return { ...result.receipt, undoOf: original, skipped: result.skipped ?? [], state: 'undone' };
 }
 
 /** SPEC-031 §2.1 convenience names. */

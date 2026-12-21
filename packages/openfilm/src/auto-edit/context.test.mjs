@@ -192,6 +192,8 @@ test('projectContext returns a bounded, read-only summary bound to a task', asyn
   assert.equal(inv.stills.count, 2);
   assert.equal(inv.usedNotAnalyzed.length, 0);
   assert.equal(inv.cards.analyzed, 2);
+  assert.deepEqual(Object.keys(inv.cards.byState), ['none', 'running', 'partial', 'done', 'stale', 'failed']);
+  assert.deepEqual(inv.cards.byState, { none: 2, running: 0, partial: 0, done: 2, stale: 0, failed: 0 });
 
   /* summary is bounded and carries the task words */
   assert.ok(result.bytes <= DEFAULT_BUDGET);

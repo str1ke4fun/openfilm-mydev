@@ -137,3 +137,141 @@ test('observe resolves the project from cwd and from a nested directory', async 
   assert.equal(viaCwd.code, 0);
   assert.equal(viaCwd.json.data.projectRoot, dir);
 });
+
+test('observe help documents every subcommand flag and is available before or after the command', async () => {
+  const top = await run(['--help']);
+  assert.equal(top.code, 0);
+  assert.equal(top.err, '');
+  for (const token of [
+    'snapshot', 'uses', 'sources', 'window', 'sample',
+    '--project', '--target', '--task', '--source', '--range', '--timeline',
+    '--neighbors', '--fields', '--times', '--stream', '--json', '--help',
+  ]) {
+    assert.ok(top.text.includes(token), `help mentions ${token}`);
+  }
+  assert.match(top.text, /window --timeline a:b/);
+  assert.match(top.text, /sources --timeline a:b/);
+  assert.match(top.text, /uses --source <ref> --range a:b/);
+  assert.match(top.text, /sample --times t,\.\.\. \| --range a:b \[--stream video\|audio\]/);
+
+  const after = await run(['snapshot', '-h']);
+  assert.equal(after.code, 0);
+  assert.equal(after.text, top.text);
+
+  const unknown = await run(['bogus', '--help']);
+  assert.equal(unknown.code, 2);
+  assert.equal(unknown.text, '');
+  assert.equal(unknown.json, null);
+  assert.match(unknown.err, /unknown observe command/);
+});
+
+test('observe usage errors name the addressed command and exit 2 in JSON and text modes', async (t) => {
+  const dir = await project(t, { 'film.html': filmHtml(DOOR) });
+  const jsonErr = await run(['snapshot', '--project', dir, '--bogus', '--json']);
+  assert.equal(jsonErr.code, 2);
+  assert.equal(jsonErr.err, '');
+  assert.equal(jsonErr.json.schema, 'openfilm.auto-edit/1');
+  assert.equal(jsonErr.json.command, 'observe snapshot');
+  assert.equal(jsonErr.json.ok, false);
+  assert.equal(jsonErr.json.status, 'failed');
+  assert.equal(jsonErr.json.data, null);
+  assert.equal(jsonErr.json.error.code, 'bad-args');
+  assert.equal(jsonErr.json.error.where, 'argv');
+  assert.deepEqual(jsonErr.json.warnings, []);
+  assert.deepEqual(jsonErr.json.nextActions, []);
+
+  const textErr = await run(['snapshot', '--project', dir, '--bogus']);
+  assert.equal(textErr.code, 2);
+  assert.equal(textErr.text, '');
+  assert.equal(textErr.json, null);
+  assert.match(textErr.err, /error \[bad-args\]/);
+
+  const noCommand = await run(['--json', '--bogus']);
+  assert.equal(noCommand.code, 2);
+  assert.equal(noCommand.json.command, 'observe');
+  assert.equal(noCommand.json.error.code, 'bad-args');
+
+  const noCommandText = await run(['--bogus']);
+  assert.equal(noCommandText.code, 2);
+  assert.equal(noCommandText.text, '');
+  assert.match(noCommandText.err, /error \[bad-args\]/);
+
+  const missingValue = await run(['sources', '--timeline', '--json']);
+  assert.equal(missingValue.code, 2);
+  assert.equal(missingValue.json.command, 'observe sources');
+  assert.equal(missingValue.json.error.code, 'bad-args');
+
+  const unknown = await run(['bogus', '--json']);
+  assert.equal(unknown.code, 2);
+  assert.equal(unknown.json.command, 'observe bogus');
+  assert.equal(unknown.json.error.code, 'bad-args');
+});
+
+test('observe rejects malformed numeric values and conflicting flags with usage exit 2', async (t) => {
+  const dir = await project(t, { 'film.html': filmHtml(DOOR), 'assets/take.mp4': 'x' });
+  for (const bad of ['', ' ', 'abc', '-1', '1.5', '1e2', '+1', '9007199254740993']) {
+    const res = await run(['window', '--project', dir, '--timeline', '0:1', `--neighbors=${bad}`, '--json']);
+    assert.equal(res.code, 2, `neighbors=${JSON.stringify(bad)} exits 2`);
+    assert.equal(res.err, '');
+    assert.equal(res.json.command, 'observe window');
+    assert.equal(res.json.error.code, 'bad-args');
+    assert.equal(res.json.error.where, 'neighbors');
+  }
+
+  const both = await run(['sample', '--project', dir, '--times', '1', '--range', '0:2', '--json']);
+  assert.equal(both.code, 2);
+  assert.equal(both.err, '');
+  assert.equal(both.json.command, 'observe sample');
+  assert.equal(both.json.error.code, 'invalid-args');
+
+  const badRange = await run(['sources', '--project', dir, '--timeline', '2:1', '--json']);
+  assert.equal(badRange.code, 2);
+  assert.equal(badRange.json.error.code, 'invalid-range');
+
+  const badMatch = await run(['uses', '--project', dir, '--source', 'assets/take.mp4', '--range', '0:1', '--match', 'weird', '--json']);
+  assert.equal(badMatch.code, 2);
+  assert.equal(badMatch.json.error.code, 'invalid-args');
+
+  const badFields = await run(['window', '--project', dir, '--timeline', '0:1', '--fields', 'nope', '--json']);
+  assert.equal(badFields.code, 2);
+  assert.equal(badFields.json.error.code, 'invalid-args');
+
+  const bothAxes = await run(['window', '--project', dir, '--source', 'assets/take.mp4', '--timeline', '0:1', '--range', '0:1', '--json']);
+  assert.equal(bothAxes.code, 2);
+  assert.equal(bothAxes.json.error.code, 'bad-args');
+
+  const bothTimelines = await run(['sources', '--project', dir, '--timeline', '0:1', '--range', '0:1', '--json']);
+  assert.equal(bothTimelines.code, 2);
+  assert.equal(bothTimelines.json.error.code, 'bad-args');
+});
+
+test('observe accepts documented flag forms, including source-axis window and sample --range', async (t) => {
+  const dir = await project(t, { 'film.html': filmHtml(DOOR), 'assets/take.mp4': 'x' });
+
+  const uses = await run(['uses', '--project', dir, '--source', 'assets/take.mp4', '--range', '12:16', '--json']);
+  assert.equal(uses.code, 0);
+  assert.equal(uses.json.command, 'observe uses');
+  assert.deepEqual(uses.json.data.intersections[0].timeline, [9, 10]);
+
+  const winSource = await run(['window', '--project', dir, '--source', 'assets/take.mp4', '--range', '12:16', '--fields', 'frames,uses', '--json']);
+  assert.equal(winSource.code, 0);
+  assert.equal(winSource.json.command, 'observe window');
+  assert.equal(winSource.json.data.axis, 'source');
+  assert.deepEqual(winSource.json.data.query, [12, 16]);
+  assert.equal(winSource.json.data.uses.match, 'direct');
+  assert.equal(winSource.json.data.frames.length, 1);
+
+  const eqForms = await run(['window', `--project=${dir}`, '--timeline=1:2', '--neighbors=0', '--json']);
+  assert.equal(eqForms.code, 0);
+  assert.equal(eqForms.json.command, 'observe window');
+  assert.deepEqual(eqForms.json.data.query, [1, 2]);
+
+  const sampleRange = await run(['sample', '--project', dir, '--range', '0:1', '--stream', 'audio', '--json']);
+  assert.equal(sampleRange.code, 0);
+  assert.equal(sampleRange.json.command, 'observe sample');
+  assert.deepEqual(sampleRange.json.data.requested.range, [0, 1]);
+
+  const retired = await run(['window', '--project', dir, '--source', 'assets/take.mp4', '--source-range', '0:1', '--json']);
+  assert.equal(retired.code, 2);
+  assert.equal(retired.json.error.code, 'bad-args');
+});

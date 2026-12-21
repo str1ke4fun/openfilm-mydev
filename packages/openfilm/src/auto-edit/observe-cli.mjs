@@ -12,7 +12,26 @@ import {
 import { readSnapshot, uses, sources, readWindow, sample } from './observation.mjs';
 
 const COMMANDS = ['snapshot', 'uses', 'sources', 'window', 'sample'];
-const VALUE_FLAGS = new Set(['project', 'target', 'task', 'range', 'timeline', 'source', 'match', 'neighbors', 'times', 'stream', 'fields', 'source-range']);
+const VALUE_FLAGS = new Set(['project', 'target', 'task', 'range', 'timeline', 'source', 'match', 'neighbors', 'times', 'stream', 'fields']);
+
+const USAGE = `usage: openfilm observe snapshot|uses|sources|window|sample [options] [--json]
+
+  snapshot [--target ...] [--task <id>]
+  uses --source <ref> --range a:b [--match direct|content|lineage]
+  sources --timeline a:b [--neighbors n]
+  window --timeline a:b [--neighbors n] [--fields f1,f2]
+  window --source <ref> --range a:b [--neighbors n] [--fields f1,f2]
+  sample --times t,... | --range a:b [--stream video|audio]
+
+Options:
+  --project DIR     project folder; defaults to the current folder or a parent
+  --target ...      main (default), candidate:<id> or artifact:<id>
+  --task ID         task context for candidate or artifact reads
+  --neighbors n     caption cues to include on each side (non-negative integer)
+  --fields f1,f2    limit expanded window sections
+  --json            print one openfilm.auto-edit/1 envelope line on stdout
+  --help            show this help
+`;
 
 function badArgs(message, where = 'args', actual = null) {
   return new AutoEditError('bad-args', message, { where, actual, exitCode: 2 });
@@ -29,6 +48,7 @@ export function parseObserveArgs(argv) {
   let command = null;
   for (let i = 0; i < args.length; i += 1) {
     const token = args[i];
+    if (token === '-h') { flags.help = true; continue; }
     if (!token.startsWith('--')) {
       if (command != null) throw badArgs(`unexpected argument: ${token}`, 'argv', token);
       command = token;
@@ -53,6 +73,26 @@ export function parseObserveArgs(argv) {
   return { command, flags };
 }
 
+/**
+ * Best-effort scan for the subcommand before parsing succeeds, so usage errors raised midway through
+ * argv still name the command the caller was addressing.
+ * @param {string[]} args
+ */
+function scanCommand(args) {
+  for (let i = 0; i < args.length; i += 1) {
+    const token = args[i];
+    if (token === '-h') continue;
+    if (!token.startsWith('--')) return token;
+    const body = token.slice(2);
+    if (body.includes('=')) continue;
+    if (VALUE_FLAGS.has(body)) {
+      const value = args[i + 1];
+      if (value != null && !value.startsWith('--')) i += 1;
+    }
+  }
+  return null;
+}
+
 /** @param {any} io */
 function writer(io, which) {
   const direct = io?.[which];
@@ -61,17 +101,8 @@ function writer(io, which) {
   return which === 'out' ? (/** @type {string} */ s) => process.stdout.write(s) : (/** @type {string} */ s) => process.stderr.write(s);
 }
 
-function resolveProject(io, flags) {
-  const cwd = io?.cwd ? String(io.cwd) : process.cwd();
-  if (flags.project != null) {
-    const given = resolve(cwd, String(flags.project));
-    return findProjectRoot(given);
-  }
-  return findProjectRoot(cwd);
-}
-
 function commandName(sub) {
-  return `observe ${sub}`;
+  return sub ? `observe ${sub}` : 'observe';
 }
 
 function warningsOf(data) {
@@ -137,16 +168,16 @@ function humanLines(sub, data) {
 export async function observeCli(argv, io = {}) {
   const out = writer(io, 'out');
   const err = writer(io, 'err');
+  const rawArgs = Array.isArray(argv) ? argv.map(String) : [];
+  const json = rawArgs.includes('--json');
   /** @type {string | null} */
-  let command = null;
-  let json = false;
+  let command = scanCommand(rawArgs);
   try {
-    const parsed = parseObserveArgs(argv);
+    const parsed = parseObserveArgs(rawArgs);
     command = parsed.command;
     const flags = parsed.flags;
-    json = flags.json === true || parsed.command == null;
-    if (flags.help === true) {
-      out('usage: openfilm observe snapshot|uses|sources|window|sample [--project DIR] [--target main|candidate:<id>|artifact:<id>] [--task ID] [--json]\n');
+    if (flags.help === true && (command == null || COMMANDS.includes(command))) {
+      out(USAGE);
       return 0;
     }
     if (!command) throw badArgs(`missing command; expected ${COMMANDS.join('|')}`, 'argv', null);
@@ -169,10 +200,11 @@ export async function observeCli(argv, io = {}) {
     const rangeFlag = flags.range != null ? String(flags.range) : null;
     const timelineFlag = flags.timeline != null ? String(flags.timeline) : null;
     const sourceFlag = flags.source != null ? String(flags.source) : null;
-    const sourceRangeFlag = flags['source-range'] != null ? String(flags['source-range']) : rangeFlag;
     const matchFlag = flags.match != null ? String(flags.match) : 'direct';
+    if (flags.neighbors != null && (!/^\d+$/.test(String(flags.neighbors)) || !Number.isSafeInteger(Number(flags.neighbors)))) {
+      throw badArgs('--neighbors must be a non-negative integer', 'neighbors', flags.neighbors);
+    }
     const neighborsRaw = flags.neighbors != null ? Number(flags.neighbors) : 0;
-    if (!Number.isInteger(neighborsRaw) || neighborsRaw < 0) throw badArgs('--neighbors must be a non-negative integer', 'neighbors', flags.neighbors);
     const fields = flags.fields != null ? String(flags.fields) : null;
     const stream = flags.stream != null ? String(flags.stream) : 'video';
     const times = flags.times != null ? String(flags.times) : null;
@@ -189,24 +221,24 @@ export async function observeCli(argv, io = {}) {
       data = await uses(root, { sourceRef: sourceFlag, sourceRange: rangeFlag, target, taskId, match: matchFlag });
       status = data.complete ? 'ok' : 'partial';
     } else if (command === 'sources') {
+      if (timelineFlag != null && rangeFlag != null) throw badArgs('sources takes --timeline or --range, not both', 'timeline', timelineFlag);
       if (timelineFlag == null && rangeFlag == null) throw badArgs('sources needs --timeline from:to', 'timeline', null);
       data = await sources(root, { target, timelineRange: timelineFlag ?? rangeFlag, taskId, neighborCues: neighborsRaw });
       status = data.complete ? 'ok' : 'partial';
     } else if (command === 'window') {
       if (sourceFlag != null) {
-        if (sourceRangeFlag == null) throw badArgs('window on the source axis needs --source and --range', 'range', null);
-        data = await readWindow(root, { target, taskId, sourceRef: sourceFlag, sourceRange: sourceRangeFlag, neighborCues: neighborsRaw, fields });
+        if (timelineFlag != null) throw badArgs('window takes --timeline or --source with --range, not both', 'timeline', timelineFlag);
+        if (rangeFlag == null) throw badArgs('window on the source axis needs --source and --range', 'range', null);
+        data = await readWindow(root, { target, taskId, sourceRef: sourceFlag, sourceRange: rangeFlag, neighborCues: neighborsRaw, fields });
       } else {
+        if (timelineFlag != null && rangeFlag != null) throw badArgs('window takes --timeline or --range, not both', 'timeline', timelineFlag);
         if (timelineFlag == null && rangeFlag == null) throw badArgs('window needs --timeline from:to (or --source with --range)', 'timeline', null);
         data = await readWindow(root, { target, taskId, timelineRange: timelineFlag ?? rangeFlag, neighborCues: neighborsRaw, fields });
       }
       status = data.coverage?.complete === false || (data.uses && data.uses.complete === false) ? 'partial' : 'ok';
     } else if (command === 'sample') {
       if (times == null && rangeFlag == null) throw badArgs('sample needs --times t1,t2 or --range from:to', 'times', null);
-      data = await sample(root, {
-        target, taskId, stream,
-        ...(times != null ? { times } : { range: rangeFlag }),
-      });
+      data = await sample(root, { target, taskId, stream, times, range: rangeFlag });
       status = data.gaps.length ? 'partial' : 'ok';
     }
 
@@ -221,10 +253,10 @@ export async function observeCli(argv, io = {}) {
     return 0;
   } catch (error) {
     const e = asAutoEditError(error);
-    const full = commandName(command ?? '');
+    const full = commandName(command);
     const failed = errorEnvelope({ schema: ENVELOPE_SCHEMA, command: full, error: e });
-    if (json || command == null) out(`${JSON.stringify(failed)}\n`);
+    if (json) out(`${JSON.stringify(failed)}\n`);
     else err(`error [${e.code}]: ${e.message}\n`);
-    return e.exitCode === 2 ? 2 : 1;
+    return typeof e.exitCode === 'number' ? e.exitCode : 1;
   }
 }

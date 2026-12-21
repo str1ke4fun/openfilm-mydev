@@ -38,11 +38,24 @@ async function project() {
 
 const HOST = async (req) => ({ allowed: true, mode: req.mode, actor: req.actor, reasons: ['host-allowed'] });
 
+/** Keep offline tests off the real ~/.openfilm and off any Studio listening on 4747. */
+const OFFLINE_FETCH = async () => {
+  const error = new Error('test offline: connect ECONNREFUSED 127.0.0.1:4747');
+  error.code = 'ECONNREFUSED';
+  throw error;
+};
+function isolatedIo(root, io) {
+  const env = { OPENFILM_HOME: join(root, '.test-openfilm-home'), ...(io.env ?? {}) };
+  return { fetchImpl: OFFLINE_FETCH, ...io, env };
+}
+
 /** Run editCli with --json and parse the envelope from the last stdout line. */
 async function run(root, argv, io = {}) {
   const out = [];
   const err = [];
-  const code = await editCli([...argv, '--json'], { cwd: root, out: (l) => out.push(l), err: (l) => err.push(l), ...io });
+  const code = await editCli([...argv, '--json'], {
+    cwd: root, out: (l) => out.push(l), err: (l) => err.push(l), ...isolatedIo(root, io),
+  });
   let env = null;
   if (out.length) { try { env = JSON.parse(out[out.length - 1]); } catch { env = null; } }
   return { code, env, out, err };
@@ -51,7 +64,9 @@ async function run(root, argv, io = {}) {
 async function runText(root, argv, io = {}) {
   const out = [];
   const err = [];
-  const code = await editCli(argv, { cwd: root, out: (l) => out.push(l), err: (l) => err.push(l), ...io });
+  const code = await editCli(argv, {
+    cwd: root, out: (l) => out.push(l), err: (l) => err.push(l), ...isolatedIo(root, io),
+  });
   return { code, out, err };
 }
 
@@ -696,6 +711,161 @@ test('edit look delegates: injected look gets parsed flags like bin, bad option 
     assert.equal(failed, 1);
     const notProject = await editCli(['look', 'face'], { cwd: '/definitely/not/a/project', look: async () => { throw new Error('is not in a project'); }, out: () => {}, err: () => {} });
     assert.equal(notProject, 1);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('host-client routing: real writes send one complete request to Studio, dry-run stays local, gate reads report', async () => {
+  const root = await project();
+  try {
+    const requests = [];
+    let reports = 0;
+    const hostMeta = { product: 'openfilm-studio', origin: 'http://127.0.0.1:4747', projectId: 'p1' };
+    const client = {
+      async request(route, body) {
+        requests.push({ route, body });
+        if (route === 'auto-edit/edit/apply') {
+          return {
+            ok: true, schema: 'openfilm.auto-edit/1', command: 'edit apply', status: 'ok',
+            data: {
+              ok: true, version: 1, opId: body.opId, kind: 'commit', filmHash: BASE_HASH, filmRev: filmRevOf(BASE_HASH),
+              rev: filmRevOf(BASE_HASH), replayed: false, changed: 1, warnings: [], host: hostMeta,
+            },
+            host: hostMeta, warnings: [], nextActions: [],
+          };
+        }
+        if (route === 'auto-edit/edit/undo') {
+          return {
+            ok: true, schema: 'openfilm.auto-edit/1', command: 'edit undo', status: 'ok',
+            data: {
+              ok: true, version: 1, opId: body.newOpId ?? `undo:${body.undoOf}`, kind: 'undo', undoOf: body.undoOf,
+              filmHash: BASE_HASH, filmRev: filmRevOf(BASE_HASH), rev: filmRevOf(BASE_HASH), replayed: false,
+              changed: 1, warnings: [], host: hostMeta,
+            },
+            host: hostMeta, warnings: [], nextActions: [],
+          };
+        }
+        throw new Error(`unexpected route ${route}`);
+      },
+      async report() {
+        reports += 1;
+        return { available: false, identity: null, reason: 'no-host' };
+      },
+    };
+    const host = { hostClient: client };
+    const ops = JSON.stringify({ ops: MOVE_A2, expect: { clips: ['a2'] } });
+
+    // apply: the full business request reaches Studio, and the CLI does not touch the local film or ledger.
+    const applied = await run(root, [
+      'apply', '-', '--base-hash', BASE_HASH, '--base-rev', BASE_HASH.slice(7, 23), '--op-id', 'op_host_1',
+      '--rebase', '--confirm', 'tok_1', '--note', 'via host', '--task-id', 'task_1', '--candidate-id', 'cand_1',
+    ], { stdin: ops, ...host });
+    assert.equal(applied.code, 0, JSON.stringify(applied.env?.error));
+    assert.equal(applied.env.opId, 'op_host_1');
+    assert.equal(applied.env.host.product, 'openfilm-studio');
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].route, 'auto-edit/edit/apply');
+    assert.deepEqual(requests[0].body, {
+      action: 'edit.apply', opId: 'op_host_1', ops: MOVE_A2, baseHash: BASE_HASH, baseRev: BASE_HASH.slice(7, 23),
+      rebase: true, expect: { clips: ['a2'] }, confirm: 'tok_1', note: 'via host', taskId: 'task_1', candidateId: 'cand_1',
+      dryRun: false,
+    });
+    assert.equal((await filmOf(root)).hash, BASE_HASH);
+    assert.equal((await ledgerOf(root)).length, 0);
+
+    // dry-run is pure local preview: zero host requests.
+    const dry = await run(root, ['apply', '-', '--dry-run', '--op-id', 'op_dry'], { stdin: ops, ...host });
+    assert.equal(dry.code, 0, JSON.stringify(dry.env?.error));
+    assert.equal(dry.env.dryRun, true);
+    assert.equal(dry.env.changed.length, 1);
+    assert.equal(requests.length, 1);
+    assert.equal((await filmOf(root)).hash, BASE_HASH);
+
+    // subcommand wrapper: translated ops and the loaded base hash go to the same apply route.
+    const moved = await run(root, ['move', 'a2', '--at', '1', '--op-id', 'op_host_move', '--note', 'mv'], host);
+    assert.equal(moved.code, 0, JSON.stringify(moved.env?.error));
+    assert.equal(requests.length, 2);
+    assert.equal(requests[1].route, 'auto-edit/edit/apply');
+    assert.deepEqual(requests[1].body, {
+      action: 'edit.move', opId: 'op_host_move', ops: [{ op: 'move', clip: 'a2', at: 1 }], baseHash: BASE_HASH,
+      note: 'mv', dryRun: false,
+    });
+    assert.deepEqual(moved.env.translated, [{ op: 'move', clip: 'a2', at: 1 }]);
+
+    // managed add: planned add ops plus base hash go to Studio, never a local write.
+    await writeFile(join(root, 'assets', 'pic.png'), 'png');
+    const added = await run(root, ['add', 'assets/pic.png', '--op-id', 'op_host_add', '--note', 'add pic'], host);
+    assert.equal(added.code, 0, JSON.stringify(added.env?.error));
+    assert.equal(requests.length, 3);
+    assert.equal(requests[2].route, 'auto-edit/edit/apply');
+    assert.equal(requests[2].body.action, 'edit.add');
+    assert.equal(requests[2].body.opId, 'op_host_add');
+    assert.equal(requests[2].body.baseHash, BASE_HASH);
+    assert.equal(requests[2].body.note, 'add pic');
+    assert.ok(Array.isArray(requests[2].body.ops) && requests[2].body.ops.length > 0);
+    assert.equal(added.env.added.length, 1);
+    assert.equal((await filmOf(root)).hash, BASE_HASH);
+
+    // undo: a factory hostClient is resolved once for the undo route.
+    const undone = await run(root, [
+      'undo', 'op_prev', '--op-id', 'undo_host', '--base-hash', BASE_HASH, '--confirm', 'tok_2', '--note', 'back',
+    ], { hostClient: async () => client });
+    assert.equal(undone.code, 0, JSON.stringify(undone.env?.error));
+    assert.equal(requests.length, 4);
+    assert.equal(requests[3].route, 'auto-edit/edit/undo');
+    assert.deepEqual(requests[3].body, {
+      action: 'edit.undo', undoOf: 'op_prev', newOpId: 'undo_host', baseHash: BASE_HASH, confirm: 'tok_2', note: 'back',
+    });
+    assert.equal(undone.env.undoOf, 'op_prev');
+    assert.equal(undone.env.opId, 'undo_host');
+    assert.equal((await filmOf(root)).hash, BASE_HASH);
+
+    // gate: read-only report through the host client, never request() and never a throw.
+    const beforeGate = requests.length;
+    const gate = await run(root, ['gate', '-'], { stdin: JSON.stringify({ ops: MOVE_A2 }), ...host });
+    assert.equal(gate.code, 0, JSON.stringify(gate.env?.error));
+    assert.equal(reports, 1);
+    assert.equal(requests.length, beforeGate);
+    assert.deepEqual(gate.env.host, { available: false, identity: null, reason: 'no-host' });
+    assert.equal(gate.env.changed.length, 1);
+    assert.equal((await filmOf(root)).hash, BASE_HASH);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('host-client routing: host errors and hints surface typed reasons without writes', async () => {
+  const root = await project();
+  try {
+    let requested = 0;
+    const denied = {
+      async request() {
+        requested += 1;
+        const { AutoEditError } = await import('./core.mjs');
+        throw new AutoEditError('host-unavailable', 'Studio is not reachable', {
+          exitCode: 1, retryable: true, where: 'host',
+          data: {
+            code: 'host-unavailable', reason: 'no-host', nextActions: ['start-studio', 'run-auto-edit-doctor', 'use-offline-candidate'],
+          },
+        });
+      },
+      async report() {
+        const { AutoEditError } = await import('./core.mjs');
+        throw new AutoEditError('host-unavailable', 'Studio is not reachable', { data: { code: 'host-unavailable', reason: 'no-host' } });
+      },
+    };
+    const failed = await runText(root, ['apply', '-', '--base-hash', BASE_HASH, '--op-id', 'op_off_1'], {
+      stdin: JSON.stringify({ ops: MOVE_A2 }), hostClient: denied,
+    });
+    assert.equal(failed.code, 1);
+    assert.ok(requested > 0);
+    assert.ok(failed.err.some((line) => /host-unavailable/.test(line)));
+    assert.ok(failed.err.some((line) => /start OpenFilm Studio/.test(line)));
+    assert.ok(failed.err.some((line) => /next: start-studio, run-auto-edit-doctor, use-offline-candidate/.test(line)));
+    assert.doesNotMatch(failed.err.join('\n'), /--json|hostClient/);
+    assert.equal((await filmOf(root)).hash, BASE_HASH);
+
+    // A failing read-only report degrades to available:false and still returns a gate report.
+    const gate = await runText(root, ['gate', '-'], { stdin: JSON.stringify({ ops: MOVE_A2 }), hostClient: denied });
+    assert.equal(gate.code, 0, gate.err.join('\n'));
+    assert.match(gate.out.join('\n'), /gate: ok/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

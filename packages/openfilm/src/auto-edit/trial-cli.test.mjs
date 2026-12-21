@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { filmHtml, readFilmFile } from '../film-doc.mjs';
 import { applyOps } from '../../studio/server/ops.mjs';
-import { filmHashOf, filmRevOf } from './core.mjs';
+import { AutoEditError, filmHashOf, filmRevOf } from './core.mjs';
 import { readOpsLedger } from './commit.mjs';
 import { TASK_INPUT_SCHEMA, createTask } from './tasks.mjs';
 import { TRIAL_SCHEMA } from './trials.mjs';
@@ -67,12 +67,23 @@ async function makeTask(root, now = Date.UTC(2026, 11, 17, 8, 0, 0)) {
   return created.taskId;
 }
 
+/** Keep offline tests off the real ~/.openfilm and off any Studio listening on 4747. */
+const OFFLINE_FETCH = async () => {
+  const error = new Error('test offline: connect ECONNREFUSED 127.0.0.1:4747');
+  error.code = 'ECONNREFUSED';
+  throw error;
+};
+function isolatedIo(root, io) {
+  const env = { OPENFILM_HOME: join(root, '.test-openfilm-home'), ...(io.env ?? {}) };
+  return { fetchImpl: OFFLINE_FETCH, ...io, env };
+}
+
 /** Run trialCli with --json and parse the envelope from the last stdout line. */
 async function run(root, argv, io = {}) {
   const out = [];
   const err = [];
   const code = await trialCli([...argv, '--json'], {
-    cwd: root, out: (l) => out.push(l), err: (l) => err.push(l), env: {}, now: NOW, ...io,
+    cwd: root, out: (l) => out.push(l), err: (l) => err.push(l), now: NOW, ...isolatedIo(root, io),
   });
   let env = null;
   if (out.length) { try { env = JSON.parse(out[out.length - 1]); } catch { env = null; } }
@@ -83,7 +94,7 @@ async function runText(root, argv, io = {}) {
   const out = [];
   const err = [];
   const code = await trialCli(argv, {
-    cwd: root, out: (l) => out.push(l), err: (l) => err.push(l), env: {}, now: NOW, ...io,
+    cwd: root, out: (l) => out.push(l), err: (l) => err.push(l), now: NOW, ...isolatedIo(root, io),
   });
   return { code, out, err };
 }
@@ -533,7 +544,9 @@ test('trial commit needs a host, records through the ledger, replays idempotentl
     const offline = await run(root, ['commit', 'cMove', '--op-id', 'op_c1']);
     assert.equal(offline.code, 1);
     assert.equal(offline.env.error.code, 'host-unavailable');
-    assert.equal(offline.env.error.reason, 'host-unavailable');
+    assert.equal(offline.env.error.reason, 'no-host');
+    assert.equal(offline.env.error.details.reason, 'no-host');
+    assert.deepEqual(offline.env.error.nextActions, ['start-studio', 'run-auto-edit-doctor', 'use-offline-candidate']);
     assert.equal(await readFile(join(root, 'film.html'), 'utf8'), BASE_HTML);
     assert.equal((await ledgerOf(root)).length, 0);
 
@@ -814,4 +827,126 @@ test('trial undo commits a typed inverse operation, replays, and blocks on confl
   } finally {
     for (const root of roots) await rm(root, { recursive: true, force: true });
   }
+});
+
+test('host-client routing: commit and replay send the complete body to Studio, undo uses edit/undo, no local writes', async () => {
+  const { root, taskId } = await setup();
+  try {
+    await writeOps(root, 'move.json', MOVE_A2);
+    assert.equal((await run(root, ['propose', 'tr1', '--ops', 'move.json', '--candidate-id', 'cMove'])).code, 0);
+    const requests = [];
+    let commits = 0;
+    const hostMeta = { product: 'openfilm-studio', origin: 'http://127.0.0.1:4747', projectId: 'p1' };
+    const client = {
+      async request(route, body) {
+        requests.push({ route, body: structuredClone(body) });
+        if (route.startsWith('auto-edit/tasks/') && route.endsWith('/commit')) {
+          commits += 1;
+          return {
+            ok: true, schema: 'openfilm.auto-edit/1', command: 'trial commit', status: 'ok',
+            data: {
+              ok: true, version: 1, kind: 'commit', taskId, candidateId: body.candidateId, opId: body.opId, state: 'committed',
+              replayed: commits > 1, filmHash: BASE_HASH, filmRev: filmRevOf(BASE_HASH), rev: filmRevOf(BASE_HASH),
+              candidateBaseHash: BASE_HASH, warnings: [], host: hostMeta,
+            },
+            host: hostMeta, warnings: [], nextActions: [],
+          };
+        }
+        if (route === 'auto-edit/edit/undo') {
+          return {
+            ok: true, schema: 'openfilm.auto-edit/1', command: 'trial undo', status: 'ok',
+            data: {
+              ok: true, version: 1, kind: 'undo', undoOf: body.undoOf, opId: body.newOpId ?? `undo:${body.undoOf}`,
+              filmHash: BASE_HASH, filmRev: filmRevOf(BASE_HASH), rev: filmRevOf(BASE_HASH), replayed: false,
+              warnings: [], host: hostMeta,
+            },
+            host: hostMeta, warnings: [], nextActions: [],
+          };
+        }
+        throw new Error(`unexpected route ${route}`);
+      },
+    };
+
+    /* commit: default baseHash comes from the candidate; the CLI never commits locally */
+    const committed = await run(root, ['commit', 'cMove', '--op-id', 'op_host_c1', '--note', 'ship it'], { hostClient: client });
+    assert.equal(committed.code, 0, JSON.stringify(committed.env?.error));
+    assert.equal(committed.env.schema, TRIAL_SCHEMA);
+    assert.equal(committed.env.command, 'trial commit');
+    assert.equal(committed.env.ok, true);
+    assert.equal(committed.env.candidateId, 'cMove');
+    assert.equal(committed.env.opId, 'op_host_c1');
+    assert.equal(committed.env.state, 'committed');
+    assert.equal(committed.env.replayed, false);
+    assert.equal(committed.env.host.product, 'openfilm-studio');
+    assert.equal(requests.length, 1);
+    assert.equal(committed.env.taskId, taskId);
+    assert.equal(requests[0].route, `auto-edit/tasks/${taskId}/commit`);
+    assert.deepEqual(requests[0].body, {
+      candidateId: 'cMove', baseHash: BASE_HASH, opId: 'op_host_c1', note: 'ship it',
+    });
+    assert.equal((await filmOf(root)).hash, BASE_HASH);
+    assert.equal((await ledgerOf(root)).length, 0);
+    assert.equal((await run(root, ['status', 'tr1'])).env.status, 'active');
+
+    /* replay: the same complete body goes back to the commit route and Studio reports replayed */
+    const replay = await runText(root, ['commit', 'cMove', '--op-id', 'op_host_c1', '--note', 'ship it'], { hostClient: client });
+    assert.equal(replay.code, 0, JSON.stringify(replay.err));
+    assert.equal(replay.out[0], `committed cMove as op_host_c1  rev ${filmRevOf(BASE_HASH)}  replayed`);
+    assert.equal(requests.length, 2);
+    assert.equal(requests[1].route, requests[0].route);
+    assert.deepEqual(requests[1].body, requests[0].body);
+    assert.equal((await ledgerOf(root)).length, 0);
+
+    /* undo: a factory hostClient routes to edit/undo with the trial.undo action and options */
+    const undone = await run(root, [
+      'undo', 'op_host_c1', '--op-id', 'undo_host', '--base-hash', BASE_HASH, '--confirm', 'tok_1', '--note', 'revert',
+    ], { hostClient: async () => client });
+    assert.equal(undone.code, 0, JSON.stringify(undone.env?.error));
+    assert.equal(undone.env.command, 'trial undo');
+    assert.equal(undone.env.kind, 'undo');
+    assert.equal(undone.env.undoOf, 'op_host_c1');
+    assert.equal(undone.env.opId, 'undo_host');
+    assert.equal(undone.env.replayed, false);
+    assert.equal(requests.length, 3);
+    assert.equal(requests[2].route, 'auto-edit/edit/undo');
+    assert.deepEqual(requests[2].body, {
+      action: 'trial.undo', undoOf: 'op_host_c1', newOpId: 'undo_host', baseHash: BASE_HASH, confirm: 'tok_1', note: 'revert',
+    });
+    assert.equal((await filmOf(root)).hash, BASE_HASH);
+    assert.equal((await ledgerOf(root)).length, 0);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('host-client routing: commit/undo denials keep typed reasons and add host hints without writes', async () => {
+  const { root } = await setup();
+  try {
+    await writeOps(root, 'move.json', MOVE_A2);
+    assert.equal((await run(root, ['propose', 'tr1', '--ops', 'move.json', '--candidate-id', 'cMove'])).code, 0);
+    const routes = [];
+    const denied = {
+      async request(route, body) {
+        routes.push({ route, body });
+        throw new AutoEditError('authorization-required', 'copilot mode requires a person', {
+          exitCode: 4, where: 'authorize',
+          data: { code: 'authorization-required', reason: 'copilot-mode-human-required', nextActions: ['request-approval'] },
+        });
+      },
+    };
+    const commitDenied = await runText(root, ['commit', 'cMove', '--op-id', 'op_deny_1'], { hostClient: denied });
+    assert.equal(commitDenied.code, 4);
+    assert.ok(routes[0].route.startsWith('auto-edit/tasks/'));
+    assert.ok(commitDenied.err.some((line) => /authorization-required/.test(line)));
+    assert.ok(commitDenied.err.some((line) => /request approval in Studio/.test(line)));
+    assert.equal((await filmOf(root)).hash, BASE_HASH);
+    assert.equal((await ledgerOf(root)).length, 0);
+
+    const undoDenied = await run(root, ['undo', 'op_host_c1'], { hostClient: denied });
+    assert.equal(undoDenied.code, 4);
+    assert.equal(routes[1].route, 'auto-edit/edit/undo');
+    assert.equal(undoDenied.env.error.code, 'authorization-required');
+    assert.equal(undoDenied.env.error.reason, 'copilot-mode-human-required');
+    assert.equal(undoDenied.env.ok, false);
+    assert.equal((await filmOf(root)).hash, BASE_HASH);
+    assert.equal((await ledgerOf(root)).length, 0);
+  } finally { await rm(root, { recursive: true, force: true }); }
 });

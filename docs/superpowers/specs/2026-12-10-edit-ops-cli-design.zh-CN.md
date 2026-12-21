@@ -2,7 +2,7 @@
 id: SPEC-024
 type: spec
 status: 待审
-implementation: 未实现
+implementation: 已实现（未合并）
 date: 2026-12-10
 related: [R-526, SPEC-007, SPEC-022, SPEC-023, SPEC-025, SPEC-026, SPEC-027, SPEC-028, RES-016, RES-020]
 ---

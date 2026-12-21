@@ -238,6 +238,81 @@ test('effectiveDecision: autopilot agent decisions need matching policy, setting
   assert.equal(cli.reason, 'cli-never-counts');
 });
 
+test('effectiveDecision: managed follows the host durability capability and denial downgrades the mode', async () => {
+  const settings = { mode: 'autopilot', budget: { maxUsd: 1 }, setAt: '2026-12-17T00:00:00.000Z' };
+  const deny = async () => ({
+    authorized: false,
+    reason: 'delegation-settings-changed',
+    mode: 'copilot',
+    managed: false,
+    durability: { durability: 'best-effort' },
+    policyRev: 'policy-x',
+    budget: { maxUsd: 1, trusted: false },
+  });
+  const downgraded = await effectiveDecision(
+    { action: 'apply', via: 'agent', decidedBy: 'agent:worker', policy: { mode: 'autopilot', policyRev: 'policy-old' } },
+    { env: {}, tty: false, hostAuthorize: deny, autonomy: settings },
+  );
+  assert.equal(downgraded.managed, false);
+  assert.equal(downgraded.marker, null, 'a host exists; only the absence of host authorization is unmanaged');
+  assert.equal(downgraded.hostAuthorized, false);
+  assert.equal(downgraded.counts, false);
+  assert.equal(downgraded.reason, 'delegation-settings-changed');
+  assert.equal(downgraded.mode, 'copilot', 'a host denial can downgrade a stale autopilot claim');
+  assert.equal(downgraded.authorizationRef, null);
+  assert.equal(downgraded.delegation, null);
+  assert.deepEqual(downgraded.budget, { maxUsd: 1, trusted: false });
+
+  // Explicit `managed` wins over durability; durability alone maps synced -> managed, best-effort -> unmanaged.
+  const explicit = await effectiveDecision(
+    { action: 'commit' },
+    { env: {}, tty: false, hostAuthorize: async () => ({ authorized: true, actor: 'person', via: 'host', managed: false, durability: { durability: 'synced' } }) },
+  );
+  assert.equal(explicit.managed, false);
+  const bestEffort = await effectiveDecision(
+    { action: 'commit' },
+    { env: {}, tty: false, hostAuthorize: async () => ({ authorized: false, reason: 'host-denied', durability: 'best-effort' }) },
+  );
+  assert.equal(bestEffort.managed, false);
+  const synced = await effectiveDecision(
+    { action: 'commit' },
+    { env: {}, tty: false, hostAuthorize: async () => ({ authorized: false, reason: 'host-denied', durability: 'synced' }) },
+  );
+  assert.equal(synced.managed, true);
+});
+
+test('effectiveDecision: a valid delegation carries its authorization reference, delegation metadata and trusted budget', async () => {
+  const settings = { mode: 'autopilot', budget: { maxUsd: 1 }, setAt: '2026-12-17T00:00:00.000Z' };
+  const settingsHash = autonomySettingsHash(settings);
+  const delegation = { projectId: 'p1', revision: 2, policyRev: 'policy-abc' };
+  const hostAuthorize = async () => ({
+    authorized: true,
+    actor: 'agent:studio',
+    via: 'agent',
+    mode: 'autopilot',
+    policyRev: 'policy-abc',
+    managed: true,
+    durability: { durability: 'synced' },
+    budget: { ...settings.budget, trusted: true },
+    authorizationRef: 'delegation:p1:r2',
+    delegation,
+  });
+  const decided = await effectiveDecision(
+    { action: 'commit', via: 'agent', decidedBy: 'agent:studio', policy: { mode: 'autopilot', settingsHash, policyRev: 'policy-abc' } },
+    { env: {}, tty: false, hostAuthorize, autonomy: settings },
+  );
+  assert.equal(decided.counts, true);
+  assert.equal(decided.reason, 'autopilot-agent-authorized');
+  assert.equal(decided.via, 'agent');
+  assert.equal(decided.decidedBy, 'agent:studio');
+  assert.equal(decided.mode, 'autopilot');
+  assert.equal(decided.managed, true);
+  assert.equal(decided.policyRev, 'policy-abc');
+  assert.equal(decided.authorizationRef, 'delegation:p1:r2');
+  assert.deepEqual(decided.delegation, delegation);
+  assert.deepEqual(decided.budget, { maxUsd: 1, trusted: true });
+});
+
 test('budget: reserve/settle are idempotent by callId', () => {
   const now = Date.UTC(2026, 11, 17, 10, 0, 0);
   const usage = { usd: 0, day: utcDayOf(now) };

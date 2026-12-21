@@ -154,6 +154,7 @@ const normSubtitleMode = (/** @type {unknown} */ mode) => {
   if (m === 'off' || m === 'none' || m === 'disabled') return 'off';
   return 'native';
 };
+const normMixMode = (/** @type {unknown} */ mixMode) => (str(mixMode) === 'full-mix' ? 'full-mix' : 'local-mix');
 
 /**
  * Preview capability for a target × subtitle mode × dependency state (SPEC-031 §6.2).
@@ -275,11 +276,11 @@ export async function previewCapability({ root, target = 'main', view = null, su
     addReason('deps', 'remote-deps', 'remote dependencies whose content cannot be fixed are present', 'partial');
   }
 
-  /* mix */
-  const mm = str(mixMode) === 'full-mix' ? 'full-mix' : 'local-mix';
-  const normalized = Boolean(normalizedArg);
-  /** @type {{ mixMode: 'local-mix'|'full-mix', normalized: boolean, comparableToExport: boolean }} */
-  const mixDim = { mixMode: mm, normalized, comparableToExport: false };
+  /* mix: capability is structural, so no renderer has produced a normalized full-mix output yet */
+  const mm = normMixMode(mixMode);
+  const normalizedRequested = Boolean(normalizedArg);
+  /** @type {{ mixMode: 'local-mix'|'full-mix', normalizedRequested: boolean, normalized: boolean, normalizedClaimed: boolean, comparableToExport: boolean }} */
+  const mixDim = { mixMode: mm, normalizedRequested, normalized: false, normalizedClaimed: false, comparableToExport: false };
 
   /* missing/unsafe resources are unsupported regardless of target */
   if (unresolved.length) {
@@ -302,7 +303,8 @@ export async function previewCapability({ root, target = 'main', view = null, su
   const unsupported = reasons.some((r) => r.severity === 'unsupported');
   const partial = reasons.some((r) => r.severity === 'partial');
   const overall = unsupported ? 'unsupported' : partial ? 'partial' : 'exact';
-  mixDim.comparableToExport = mixDim.mixMode === 'full-mix' && mixDim.normalized === true && depsStatus === 'complete' && overall === 'exact';
+  /* Comparable export also needs a real normalized full-mix render, which is established by previewTarget. */
+  mixDim.comparableToExport = false;
 
   return {
     overall,
@@ -335,10 +337,11 @@ export function previewKey(parts = {}) {
     mode: Array.isArray(p.mode) ? p.mode.map(String).sort() : p.mode ?? 'sheet,mix',
     resolution: p.resolution ?? null,
     fps: p.fps ?? null,
-    mixMode: p.mixMode ?? 'local-mix',
+    mixMode: normMixMode(p.mixMode),
+    normalized: Boolean(p.normalized ?? p.normalizedRequested ?? false),
     loudness: p.loudness ?? null,
     lut: p.lut ?? null,
-    subtitleMode: p.subtitleMode ?? 'native',
+    subtitleMode: normSubtitleMode(p.subtitleMode),
     fonts: p.fonts ?? p.fontChain ?? [],
     platform: p.platform ?? osPlatform(),
     arch: p.arch ?? osArch(),
@@ -558,9 +561,12 @@ export async function previewTarget(root, opts = {}) {
     render = null, fonts = null, page = null, deps = null,
   } = opts;
   const view = targetView(project, target, { taskId: opts.taskId ?? null });
+  const subMode = normSubtitleMode(subtitleMode);
+  const mm = normMixMode(mixMode);
+  const normalizedRequested = Boolean(normalized);
   const cap = await previewCapability({
-    root: project, target, view, subtitleMode, mixMode, deps, fonts, page,
-    normalized,
+    root: project, target, view, subtitleMode: subMode, mixMode: mm, deps, fonts, page,
+    normalized: normalizedRequested,
   });
   let requestedRange = null;
   if (timelineRange != null) requestedRange = parseRange(timelineRange, 'timeline');
@@ -601,7 +607,7 @@ export async function previewTarget(root, opts = {}) {
     requestedRange,
     actualRange,
     mode: modes,
-    resolution, fps, mixMode, subtitleMode,
+    resolution, fps, mixMode: mm, normalized: normalizedRequested, subtitleMode: subMode,
     fonts: cap.dimensions.fonts.chain ?? [],
     renderer: render ? 'injected' : 'openfilm-preview/1',
   });
@@ -609,6 +615,8 @@ export async function previewTarget(root, opts = {}) {
   await mkdir(dir, { recursive: true });
   const lease = await acquireLease(project, key, { now });
   let renderedAll = true;
+  /** @type {Map<string, any>} */
+  const rawByMode = new Map();
   try {
     for (const m of modes) {
       let raw = null;
@@ -618,7 +626,7 @@ export async function previewTarget(root, opts = {}) {
           raw = await render({
             root: project, target, view, capability: cap, cacheDir: dir, key, mode: m,
             requestedRange, actualRange, timelineRange: timelineRange ?? null,
-            resolution, fps, mixMode, subtitleMode, now,
+            resolution, fps, mixMode: mm, normalized: normalizedRequested, subtitleMode: subMode, now,
           });
         } catch (e) {
           error = e instanceof Error ? e.message : String(e);
@@ -626,6 +634,7 @@ export async function previewTarget(root, opts = {}) {
       } else {
         error = 'render-unavailable';
       }
+      rawByMode.set(m, raw);
       const entry = entryOf(m, raw, requestedRange, actualRange);
       if (error && !entry.error) entry.error = error;
       if (!entry.files.length) renderedAll = false;
@@ -645,6 +654,24 @@ export async function previewTarget(root, opts = {}) {
   }
   for (const r of cap.reasons) warnings.push({ code: r.code, message: r.message, dimension: r.dimension });
   const status = renderedAll && cap.overall === 'exact' ? 'exact' : 'partial';
+  /* Only a real renderer output for a full-mix mode can back a normalized / export-comparable claim. */
+  const fullMixModes = modes.filter((m) => (m === 'mix' || m === 'video') && previews[m]?.files?.length && !previews[m]?.error);
+  const rawClaimOf = (m) => {
+    const raw = rawByMode.get(m);
+    return raw && typeof raw === 'object' && typeof raw.normalized === 'boolean' ? raw.normalized : undefined;
+  };
+  const normalizedClaimed = typeof render === 'function' && normalizedRequested && mm === 'full-mix'
+    && fullMixModes.length > 0
+    && fullMixModes.every((m) => rawClaimOf(m) !== false)
+    && fullMixModes.some((m) => rawClaimOf(m) === true || rawClaimOf(m) === undefined);
+  const comparableToExport = normalizedClaimed && cap.depsStatus === 'complete' && cap.overall === 'exact' && status === 'exact';
+  cap.dimensions.mix = {
+    ...cap.dimensions.mix,
+    normalizedRequested,
+    normalized: normalizedClaimed,
+    normalizedClaimed,
+    comparableToExport,
+  };
   return {
     ok: true,
     status,

@@ -170,12 +170,24 @@ export function commitContextCursor(store, { key, turnSeq = 0, cursor, snapshotI
   return { store: next, committed: true, resetReason: resetReason ?? null };
 }
 
-/** A project-relative reference with no absolute path or `..` traversal. */
+const RESERVED_WIN = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+
+/**
+ * A project-relative reference with no absolute path, drive, UNC, `..` traversal, Windows ADS stream, NUL or reserved
+ * device name. This is a lexical prefilter only; file-backed callers must still check realpath containment and file
+ * type against the filesystem.
+ */
 export function isSafeAttachmentRef(ref) {
-  if (typeof ref !== 'string' || !ref) return false;
+  if (typeof ref !== 'string' || !ref || ref.includes('\0')) return false;
   const cleaned = ref.replace(/\\/g, '/');
-  if (cleaned.startsWith('/') || /^[A-Za-z]:[\\/]/.test(ref) || cleaned.startsWith('//')) return false;
-  return !cleaned.split('/').some((part) => part === '..');
+  if (cleaned.startsWith('/') || /^[A-Za-z]:/.test(ref) || cleaned.startsWith('//')) return false;
+  for (const part of cleaned.split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..') return false;
+    if (part.includes(':')) return false;
+    if (RESERVED_WIN.test(part.replace(/[. ]+$/, ''))) return false;
+  }
+  return true;
 }
 
 /**

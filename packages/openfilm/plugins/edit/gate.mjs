@@ -9,11 +9,19 @@ import { AutoEditError } from '../../src/auto-edit/core.mjs';
 import { confirmToken, opsHashOf } from '../../src/auto-edit/edits.mjs';
 import { DEFAULT_BUDGET, effectiveAutonomy } from '../../src/auto-edit/autonomy.mjs';
 import { readOpsLedger } from '../../src/auto-edit/commit.mjs';
-import { studioKind, trackKind } from '../../studio/server/ops.mjs';
 
 export { confirmToken, opsHashOf };
+/*
+ * Locked-track checks live in the core guard (SPEC-024 §5.5 unified edit domain guard) so per-op diagnostics and the
+ * full before/after semantic comparison share one implementation; these re-exports keep the gate API intact.
+ */
+export { checkLockedTracks, assertUnlockedTracks } from '../../src/auto-edit/guard.mjs';
 
-/** Resolve the host authorize hook from an io object: `io.host` (function or `{authorize}`) or `io.authorize`. */
+/**
+ * Resolve the host authorize hook from an io object: `io.host` (function or `{authorize}`) or `io.authorize`.
+ * @param {any} io
+ * @returns {((req: any) => any) | null}
+ */
 export function resolveHost(io) {
   if (!io || typeof io !== 'object') return null;
   if (typeof io.authorize === 'function') return io.authorize;
@@ -22,7 +30,12 @@ export function resolveHost(io) {
   return null;
 }
 
-/** The default actor string (agent) from the environment. */
+/**
+ * The default actor string (agent) from the environment.
+ * @param {Record<string, any>} [env]
+ * @param {any} [io]
+ * @returns {{ kind: string, id: string }}
+ */
 export function actorFromEnv(env = process.env, io = null) {
   if (io && io.actor && typeof io.actor === 'object') return io.actor;
   const agent = typeof env?.OPENFILM_AGENT === 'string' ? env.OPENFILM_AGENT.trim() : '';
@@ -35,120 +48,21 @@ export function actorFromEnv(env = process.env, io = null) {
 
 export function hostUnavailable() {
   return new AutoEditError('host-unavailable', 'the host authorization service is not available: controlled writes are refused while offline', {
-    exitCode: 1, retryable: true, where: 'host', data: { code: 'host-unavailable', reason: 'host-unavailable' },
+    exitCode: 1, retryable: true, where: 'host',
+    data: {
+      code: 'host-unavailable',
+      reason: 'host-unavailable',
+      nextActions: ['start-studio', 'run-auto-edit-doctor', 'use-offline-candidate'],
+    },
   });
 }
 
 /**
- * Locked-track gate (SPEC-024 §5.5). Returns violations `{ track (1-based), trackIndex, clipId, reason }`; never throws.
- * Rules: a named clip on a locked track; a move/insert whose target track is locked; a track op that would unlock a
- * locked track; a props track move to a locked track; a track-layout touching a locked track.
- * @param {{ before: any, ops: any[] }} args
+ * Count destructive commits/undos recorded today (UTC) in the authoritative ledger.
+ * @param {string} root
+ * @param {number} [now]
+ * @returns {Promise<number>}
  */
-export function checkLockedTracks({ before, ops }) {
-  /** @type {any[]} */
-  const violations = [];
-  const tracks = Array.isArray(before?.tracks) ? before.tracks : [];
-  const locked = (/** @type {number} */ index) => Boolean(tracks[index]?.locked);
-  const push = (/** @type {number} */ index, /** @type {string} */ reason, /** @type {string | null} */ clipId = null) => {
-    if (!Number.isInteger(index) || index < 0 || index >= tracks.length) return;
-    violations.push({ track: index + 1, trackIndex: index, clipId, reason, message: `Track ${index + 1} is locked` });
-  };
-  const find = (/** @type {string} */ id) => {
-    for (let t = 0; t < tracks.length; t += 1) {
-      const index = (tracks[t]?.clips ?? []).findIndex((/** @type {any} */ c) => c?.id === id);
-      if (index >= 0) return { trackIndex: t, clip: tracks[t].clips[index] };
-    }
-    return null;
-  };
-  const opList = Array.isArray(ops) ? ops : [];
-  for (const op of opList) {
-    if (!op || typeof op !== 'object') continue;
-    switch (op.op) {
-      case 'move': {
-        const at = find(op.clip);
-        if (!at) break;
-        if (locked(at.trackIndex)) push(at.trackIndex, 'clip-on-locked-track', op.clip);
-        if (typeof op.track === 'number' && locked(op.track)) push(op.track, 'move-target-locked', op.clip);
-        break;
-      }
-      case 'insert': {
-        if (typeof op.from === 'string') {
-          const at = find(op.from);
-          if (at && locked(at.trackIndex)) push(at.trackIndex, 'clip-on-locked-track', op.from);
-        }
-        if (typeof op.after === 'string') {
-          const at = find(op.after);
-          if (at) {
-            if (locked(at.trackIndex)) push(at.trackIndex, 'insert-target-locked', op.after);
-          }
-        } else if (typeof op.track === 'number') {
-          if (locked(op.track)) push(op.track, 'insert-target-locked', op.clip?.id ?? null);
-        } else if (op.newTrack == null && !(op.track && typeof op.track === 'object')) {
-          /* no track named: ops.mjs puts it on the last track showing its kind, else a new track at the end */
-          const kind = studioKind(op.from != null ? find(op.from)?.clip ?? op.clip : op.clip);
-          let target = -1;
-          for (let i = tracks.length - 1; i >= 0; i -= 1) {
-            const t = tracks[i];
-            if (t?.clips?.length && trackKind(t) === kind) { target = i; break; }
-          }
-          if (target >= 0 && locked(target)) push(target, 'insert-target-locked', op.clip?.id ?? null);
-        }
-        break;
-      }
-      case 'track': {
-        if (op.field === 'locked' && !op.value && locked(op.track)) push(op.track, 'unlock-locked-track', null);
-        break;
-      }
-      case 'props': {
-        for (const edit of Array.isArray(op.edits) ? op.edits : []) {
-          if (edit?.prop !== 'track') continue;
-          const at = edit.clip ? find(edit.clip) : null;
-          if (at && locked(at.trackIndex)) push(at.trackIndex, 'clip-on-locked-track', edit.clip);
-          if (typeof edit.value === 'number' && locked(edit.value)) push(edit.value, 'move-target-locked', edit.clip ?? null);
-        }
-        break;
-      }
-      case 'track-layout': {
-        const at = Number.isInteger(op.at) ? op.at : 0;
-        const span = Math.max(Array.isArray(op.from) ? op.from.length : 0, Array.isArray(op.to) ? op.to.length : 0);
-        for (let i = at; i < at + span; i += 1) if (locked(i)) push(i, 'track-layout-locked', null);
-        break;
-      }
-      case 'reorder': {
-        if (Number.isInteger(op.from) && locked(op.from)) push(op.from, 'reorder-locked', null);
-        if (Number.isInteger(op.to) && locked(op.to)) push(op.to, 'reorder-locked', null);
-        break;
-      }
-      default:
-        if (typeof op.clip === 'string') {
-          const at = find(op.clip);
-          if (at && locked(at.trackIndex)) push(at.trackIndex, 'clip-on-locked-track', op.clip);
-        }
-    }
-  }
-  /* de-duplicate by track+clip+reason */
-  const seen = new Set();
-  return violations.filter((v) => {
-    const key = `${v.trackIndex}|${v.clipId ?? ''}|${v.reason}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
-
-/** Throw `locked-track` (exit 1) for the first locked-track violation, message `Track n is locked`. */
-export function assertUnlockedTracks(args) {
-  const violations = checkLockedTracks(args);
-  if (violations.length) {
-    const first = violations[0];
-    throw new AutoEditError('locked-track', first.message, {
-      exitCode: 1, where: 'tracks', data: { code: 'locked-track', track: first.track, trackIndex: first.trackIndex, clipId: first.clipId ?? null, violations },
-    });
-  }
-}
-
-/** Count destructive commits/undos recorded today (UTC) in the authoritative ledger. */
 export async function destructiveUsageToday(root, now = Date.now()) {
   const day = new Date(now).toISOString().slice(0, 10);
   let ledger;
@@ -163,6 +77,7 @@ export async function destructiveUsageToday(root, now = Date.now()) {
   return count;
 }
 
+/** @param {unknown} v @returns {v is Record<string, any>} */
 function isRecord(v) {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
@@ -171,6 +86,9 @@ function isRecord(v) {
  * Interpret a host verdict. `true` / an object without an explicit denial allows; `false`, null, or an object with
  * `allowed:false` / `authorized:false` / `ok:false` / `deny:true` / `decision:'deny'|'needs-confirm'|'over-budget'`
  * denies with its code/message/exitCode carried through.
+ * @param {any} verdict
+ * @param {{ action: string, token: string | null, destructive: any[], baseHash: string, opsHash: string }} context
+ * @returns {{ allowed: true, grant: any, mode: string } | { allowed: false, code: string, message: string, exitCode: number, data: Record<string, any> }}
  */
 function interpretVerdict(verdict, { action, token, destructive, baseHash, opsHash }) {
   if (verdict === true) return { allowed: true, grant: {}, mode: 'copilot' };
@@ -189,8 +107,19 @@ function interpretVerdict(verdict, { action, token, destructive, baseHash, opsHa
   let code = typeof verdict.code === 'string' && verdict.code ? verdict.code : null;
   if (!code && decisionText === 'needs-confirm') code = 'needs-confirm';
   if (!code && decisionText === 'over-budget') code = 'over-budget';
+  const reason = typeof verdict.reason === 'string' ? verdict.reason : '';
+  if (!code && reason.startsWith('delegation-')) {
+    const match = /^(delegation-[A-Za-z0-9_-]+)/.exec(reason);
+    code = match ? match[1] : reason;
+  }
+  /* Host policy/capability denials without an explicit code are authorization requirements (exit 4). Legacy
+     `{allowed:false, code:'unauthorized'}` keeps exit 1, and delegation-* keeps its own typed code above. */
+  if (!code && (reason === 'copilot-mode-human-required' || reason.startsWith('agent-policy-') || reason === 'unauthenticated')) {
+    code = 'authorization-required';
+  }
   if (!code) code = 'unauthorized';
-  const exitCode = Number.isInteger(verdict.exitCode) ? verdict.exitCode : (code === 'needs-confirm' || code === 'over-budget' ? 4 : 1);
+  const exitCode = Number.isInteger(verdict.exitCode) ? verdict.exitCode
+    : (code === 'needs-confirm' || code === 'over-budget' || code === 'authorization-required' || code.startsWith('delegation-') ? 4 : 1);
   const message = typeof verdict.message === 'string' ? verdict.message : typeof verdict.reason === 'string' ? verdict.reason : `host denied ${action}`;
   const confirm = destructive.length && token
     ? { required: true, token, baseHash, opsHash, reasons: destructive }

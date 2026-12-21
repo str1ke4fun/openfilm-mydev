@@ -50,6 +50,9 @@ const BASE_ASSETS = [
   { id: 'c', path: 'take-c.mp4', sha256: hexOf('take-c'), role: 'broll', duration: 10 },
 ];
 
+const HEAD = '<meta name="viewport" content="width=1920, height=1080">';
+const filmWith = (...body) => [HEAD, ...body].join('\n');
+
 async function makeProject({ film = BASE_FILM, assets = BASE_ASSETS, files = {}, task = {} } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'of-task-review-'));
   await mkdir(join(root, '.film'), { recursive: true });
@@ -179,6 +182,152 @@ test('verifyRequirements: required/excluded ranges, forbidden roles, content cop
   assert.equal(v.allPassed, false);
   assert.equal(v.anyUnverified, true);
   assert.equal(v.anyFailed, true);
+});
+
+test('verifyRequirements: required ranges fail on disabled, hidden or muted clips and on wrong duration, position or order', async () => {
+  const one = async (film, requirements) => {
+    const p = await makeProject({ film, task: { requirements } });
+    const v = await review.verifyRequirements(p.root, { taskId: p.taskId });
+    return v.requirements;
+  };
+  const req = (extra = {}) => [{ id: 'r', kind: 'required-range', source: 'a', range: [3, 5], ...extra }];
+  const aClip = (attrs = '') => `<section>\n<video id="a" src="take-a.mp4#t=3,5" at="0"${attrs}></video>\n</section>`;
+
+  const disabled = await one(filmWith(aClip(' disabled')), req());
+  assert.equal(disabled[0].state, 'fail');
+  const hidden = await one(filmWith(`<section hidden>\n<video id="a" src="take-a.mp4#t=3,5" at="0"></video>\n</section>`), req());
+  assert.equal(hidden[0].state, 'fail');
+  const muted = await one(filmWith(aClip(' muted')), req());
+  assert.equal(muted[0].state, 'fail');
+  assert.equal(muted[0].reason, 'muted');
+  const mutedTrack = await one(filmWith(`<section muted>\n<video id="a" src="take-a.mp4#t=3,5" at="0"></video>\n</section>`), req());
+  assert.equal(mutedTrack[0].state, 'fail');
+
+  const constraints = await one(BASE_FILM, [
+    { id: 'pos-bad', kind: 'required-range', source: 'a', range: [3, 5], timeline: [2, 4] },
+    { id: 'pos-ok', kind: 'required-range', source: 'a', range: [3, 5], timeline: [0, 2] },
+    { id: 'at-bad', kind: 'required-range', source: 'a', range: [3, 5], at: 2 },
+    { id: 'dur-bad', kind: 'required-range', source: 'a', range: [3, 5], minDuration: 3 },
+    { id: 'dur-bad-2', kind: 'required-range', source: 'a', range: [3, 5], duration: 2.5 },
+    { id: 'dur-ok', kind: 'required-range', source: 'a', range: [3, 5], minDuration: 2 },
+    { id: 'before-bad', kind: 'required-range', source: 'a', range: [3, 5], before: 'nonexistent' },
+    { id: 'after-bad', kind: 'required-range', source: 'a', range: [3, 5], after: 'c' },
+    { id: 'before-ok', kind: 'required-range', source: 'a', range: [3, 5], before: 'c' },
+    { id: 'sequence-bad', kind: 'required-range', source: 'a', range: [3, 5], order: ['c', 'a'] },
+    { id: 'sequence-ok', kind: 'required-range', source: 'a', range: [3, 5], order: ['a', 'c'] },
+  ]);
+  const row = (id) => constraints.find((r) => r.id === id);
+  assert.equal(row('pos-bad').state, 'fail');
+  assert.equal(row('pos-bad').reason, 'position-mismatch');
+  assert.equal(row('pos-ok').state, 'pass');
+  assert.equal(row('at-bad').state, 'fail');
+  assert.equal(row('dur-bad').state, 'fail');
+  assert.equal(row('dur-bad').reason, 'duration-too-short');
+  assert.equal(row('dur-bad-2').state, 'fail');
+  assert.equal(row('dur-ok').state, 'pass');
+  assert.equal(row('before-bad').state, 'unverified');
+  assert.equal(row('after-bad').state, 'fail');
+  assert.equal(row('after-bad').reason, 'order-mismatch');
+  assert.equal(row('before-ok').state, 'pass');
+  assert.equal(row('sequence-bad').state, 'fail');
+  assert.equal(row('sequence-bad').reason, 'order-mismatch');
+  assert.equal(row('sequence-ok').state, 'pass');
+
+  const reverse = await one(filmWith(
+    '<section>',
+    '<video id="late-part" src="take-a.mp4#t=4,5" at="0"></video>',
+    '<video id="early-part" src="take-a.mp4#t=3,4" at="1"></video>',
+    '</section>',
+  ), req());
+  assert.equal(reverse[0].state, 'fail');
+  assert.equal(reverse[0].reason, 'order-mismatch');
+
+  const audioOnly = await one(filmWith(
+    '<section><audio id="a-snd" src="take-a.mp4#t=3,5" at="0"></audio></section>',
+  ), req());
+  assert.equal(audioOnly[0].state, 'pass');
+  assert.equal(audioOnly[0].evidence.audibleCoveredSec, 2);
+});
+
+test('verifyRequirements: excluded ranges ignore disabled, hidden or muted uses but flag unknown CSS hiding', async () => {
+  const one = async (film, requirements) => {
+    const p = await makeProject({ film, task: { requirements } });
+    const v = await review.verifyRequirements(p.root, { taskId: p.taskId });
+    return v.requirements;
+  };
+  const excluded = [{ id: 'r', kind: 'excluded-range', source: 'b', range: [0, 2] }];
+
+  const disabled = await one(filmWith(
+    '<section>',
+    '<video id="b" src="take-b.mp4#t=0,2" at="2" disabled></video>',
+    '</section>',
+  ), excluded);
+  assert.equal(disabled[0].state, 'pass');
+
+  const hidden = await one(filmWith(
+    '<section><video id="c" src="take-c.mp4#t=0,2" at="2"></video></section>',
+    '<section hidden><video id="b" src="take-b.mp4#t=0,2" at="2"></video></section>',
+  ), excluded);
+  assert.equal(hidden[0].state, 'pass');
+
+  const muted = await one(filmWith(
+    '<section><video id="c" src="take-c.mp4#t=0,2" at="2"></video></section>',
+    '<section><audio id="b-snd" src="take-b.mp4#t=0,2" at="2" muted></audio></section>',
+  ), excluded);
+  assert.equal(muted[0].state, 'pass');
+
+  /* a muted video is still seen, so it remains a violation */
+  const mutedVideo = await one(filmWith(
+    '<section>',
+    '<video id="b" src="take-b.mp4#t=0,2" at="2" muted></video>',
+    '</section>',
+  ), excluded);
+  assert.equal(mutedVideo[0].state, 'fail');
+  assert.equal(mutedVideo[0].reason, 'forbidden-content');
+
+  const audibleAudio = await one(filmWith(
+    '<section><audio id="b-snd" src="take-b.mp4#t=0,2" at="2"></audio></section>',
+  ), excluded);
+  assert.equal(audibleAudio[0].state, 'fail');
+  assert.equal(audibleAudio[0].reason, 'forbidden-content');
+
+  const cssClass = await one(filmWith(
+    '<style>.ghost{opacity:0}</style>',
+    '<section><video id="b" class="ghost" src="take-b.mp4#t=0,2" at="2"></video></section>',
+  ), excluded);
+  assert.equal(cssClass[0].state, 'unverified');
+  assert.equal(cssClass[0].reason, 'visibility-unknown');
+
+  const cssStyle = await one(filmWith(
+    '<section><video id="b" style="opacity: 0" src="take-b.mp4#t=0,2" at="2"></video></section>',
+  ), excluded);
+  assert.equal(cssStyle[0].state, 'unverified');
+});
+
+test('verifyRequirements: required ranges with class or arbitrary style hiding stay unverified', async () => {
+  const one = async (film) => {
+    const p = await makeProject({ film, task: { requirements: [{ id: 'r', kind: 'required-range', source: 'a', range: [3, 5] }] } });
+    const v = await review.verifyRequirements(p.root, { taskId: p.taskId });
+    return v.requirements[0];
+  };
+  const byClass = await one(filmWith(
+    '<style>.ghost{opacity:0}</style>',
+    '<section><video id="a" class="ghost" src="take-a.mp4#t=3,5" at="0"></video></section>',
+  ));
+  assert.notEqual(byClass.state, 'pass');
+  assert.equal(byClass.state, 'unverified');
+  assert.equal(byClass.reason, 'visibility-unknown');
+
+  const byStyle = await one(filmWith(
+    '<section><video id="a" style="opacity: 0" src="take-a.mp4#t=3,5" at="0"></video></section>',
+  ));
+  assert.notEqual(byStyle.state, 'pass');
+  assert.equal(byStyle.state, 'unverified');
+
+  const lutStyle = await one(filmWith(
+    '<section><video id="a" style="--of-lut: url(tone.cube)" src="take-a.mp4#t=3,5" at="0"></video></section>',
+  ));
+  assert.equal(lutStyle.state, 'pass', 'a LUT custom property is not hiding CSS');
 });
 
 test('verifyRequirements: duration and resolution are measured from the actual artifact file with ffprobe', async (t) => {

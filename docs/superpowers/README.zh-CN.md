@@ -53,14 +53,14 @@
 | SPEC-019 | [SPEC-019 素材范围与派生资产](specs/2026-11-27-range-and-derived-assets-design.zh-CN.md) | spec | 已实现（M1–M2；M3 顺延） | R-519、R-520、R-521、[SPEC-005](specs/2026-11-20-clip-perception-design.zh-CN.md)、[SPEC-013](specs/2026-11-24-portable-evidence-package-design.zh-CN.md)、[SPEC-014](specs/2026-11-25-material-cards-ui-and-agent-loop-design.zh-CN.md)、[SPEC-017](specs/2026-11-27-breakdown-evidence-validity-design.zh-CN.md)、[SPEC-018](specs/2026-11-27-complete-card-enrichment-design.zh-CN.md)、[RES-020](research/2026-11-27-film-workflow-graph.zh-CN.md) |
 | SPEC-020 | [SPEC-020 Harness 自动连接与首启向导](specs/2026-12-03-harness-autolink-design.zh-CN.md) | spec | 已实现 | R-522、[SPEC-001](specs/2026-11-20-install-flow-design.zh-CN.md)、[SPEC-002](specs/2026-11-20-harness-providers-design.zh-CN.md)、[SPEC-006](specs/2026-11-20-novice-onboarding-design.zh-CN.md)、[计划](plans/2026-12-03-harness-autolink.zh-CN.md) |
 | SPEC-021 | [SPEC-021 首启模型可见性：WorkBuddy 内置模型与 DSH 全量模型](specs/2026-12-04-harness-model-visibility-design.zh-CN.md) | spec | 已实现 | R-523、R-522、[SPEC-020](specs/2026-12-03-harness-autolink-design.zh-CN.md)、[SPEC-002](specs/2026-11-20-harness-providers-design.zh-CN.md)、[计划](plans/2026-12-04-harness-model-visibility.zh-CN.md) |
-| SPEC-024 | [SPEC-024 编辑操作 CLI 与可撤回账本](specs/2026-12-10-edit-ops-cli-design.zh-CN.md) | spec | 待审 · 未实现 | R-526、SPEC-022、SPEC-023、SPEC-025、SPEC-026、SPEC-027、SPEC-028、RES-020 |
+| SPEC-024 | [SPEC-024 编辑操作 CLI 与可撤回账本](specs/2026-12-10-edit-ops-cli-design.zh-CN.md) | spec | 待审 · 已实现（未合并） | R-526、SPEC-022、SPEC-023、SPEC-025、SPEC-026、SPEC-027、SPEC-028、RES-020 |
 | SPEC-025 | [SPEC-025 素材语义、用途与连续片段](specs/2026-12-10-material-semantics-design.zh-CN.md) | spec | 待审 · 未实现 | R-527、SPEC-005、SPEC-013、SPEC-014、SPEC-017、SPEC-018、SPEC-019、SPEC-023、SPEC-024、RES-020 |
-| SPEC-026 | [SPEC-026 从参考片到剪辑计划](specs/2026-12-10-reference-to-plan-design.zh-CN.md) | spec | 待审 · 未实现 | R-528、R-525、SPEC-007、SPEC-010、SPEC-016、SPEC-019、SPEC-022、SPEC-023、SPEC-024、SPEC-025、RES-016、RES-020 |
-| SPEC-027 | [SPEC-027 目标审片与完成判定](specs/2026-12-10-target-review-and-done-design.zh-CN.md) | spec | 待审 · 未实现 | R-529、R-525、R-528、SPEC-007、SPEC-015、SPEC-016、SPEC-017、SPEC-022、SPEC-023、SPEC-024、SPEC-025、SPEC-026、SPEC-028、RES-019 |
+| SPEC-026 | [SPEC-026 从参考片到剪辑计划](specs/2026-12-10-reference-to-plan-design.zh-CN.md) | spec | 待审 · 已实现（未合并） | R-528、R-525、SPEC-007、SPEC-010、SPEC-016、SPEC-019、SPEC-022、SPEC-023、SPEC-024、SPEC-025、RES-016、RES-020 |
+| SPEC-027 | [SPEC-027 目标审片与完成判定](specs/2026-12-10-target-review-and-done-design.zh-CN.md) | spec | 待审 · 已实现（未合并） | R-529、R-525、R-528、SPEC-007、SPEC-015、SPEC-016、SPEC-017、SPEC-022、SPEC-023、SPEC-024、SPEC-025、SPEC-026、SPEC-028、RES-019 |
 | SPEC-028 | [SPEC-028 Skill 与命令对齐](specs/2026-12-10-skill-command-alignment-design.zh-CN.md) | spec | 待审 · 未实现 | SPEC-000、SPEC-014、SPEC-018、SPEC-019、SPEC-022、SPEC-023、SPEC-024、SPEC-025、SPEC-026、SPEC-027、R-525～R-530 |
-| SPEC-029 | [SPEC-029 面向 Agent 的机械层观察与结果回读](specs/2026-12-16-mechanical-observation-design.zh-CN.md) | spec | 草案 · 未实现 | R-531、SPEC-019、SPEC-024、SPEC-025、RES-025、RES-026 |
-| SPEC-030 | [SPEC-030 全自动剪片指导性设计](specs/2026-12-16-autonomous-editing-design.zh-CN.md) | spec | 待审 · 未实现 | R-531～535、ADR-019、SPEC-029、RES-017、RES-018、RES-024～026 |
-| SPEC-031 | [SPEC-031 全自动剪片详细设计](specs/2026-12-16-autonomous-editing-detailed-design.zh-CN.md) | spec | 待审 · 未实现 | R-531～535、ADR-019、SPEC-029、SPEC-030、RES-025、RES-026 |
+| SPEC-029 | [SPEC-029 面向 Agent 的机械层观察与结果回读](specs/2026-12-16-mechanical-observation-design.zh-CN.md) | spec | 草案 · 已实现（未合并） | R-531、SPEC-019、SPEC-024、SPEC-025、RES-025、RES-026 |
+| SPEC-030 | [SPEC-030 全自动剪片指导性设计](specs/2026-12-16-autonomous-editing-design.zh-CN.md) | spec | 待审 · 已实现（未合并） | R-531～535、ADR-019、SPEC-029、RES-017、RES-018、RES-024～026 |
+| SPEC-031 | [SPEC-031 全自动剪片详细设计](specs/2026-12-16-autonomous-editing-detailed-design.zh-CN.md) | spec | 待审 · 已实现（未合并） | R-531～535、ADR-019、SPEC-029、SPEC-030、RES-025、RES-026 |
 | EX-001 | [EX-001 provider catalog 示例](specs/examples/providers.catalog.example.json) | example | 参考 | R-507 |
 | EX-002 | [EX-002 媒体 catalog 示例](specs/examples/media.catalog.example.json) | example | 参考 | [SPEC-003](specs/2026-11-20-media-providers-design.zh-CN.md)、R-509 |
 | TPL-001 | [TPL-001 需求设计模板](templates/requirement-design.zh-CN.md) | template | 参考 | — |
@@ -89,7 +89,7 @@
 | RES-025 | [RES-025 机械层的最小能力与 Agent 所需的协助](research/2026-12-16-agent-editing-layers-review.zh-CN.md) | research | 调研中 | RES-024、SPEC-007、SPEC-017、SPEC-019、SPEC-023～028 |
 | RES-026 | [RES-026 第三方 Harness 下的上下文、试剪与剪辑经验](research/2026-12-16-agent-context-trials-learning.zh-CN.md) | research | 调研中 | SPEC-029、RES-017、RES-018、RES-025 |
 
-调研与复盘文档放在 `research/`（`RES-xxx`），使用同一套 frontmatter、ID 与索引规则；当前已导入 RES-001（音频选型）、RES-002（色彩）、RES-003（音频实测）、RES-004（分层视觉模板生态）、RES-005（产品 ASR 路径复核）、RES-006（音频逆向为可读树）、RES-007（色彩即代码）、RES-008（真实片段上的色彩树）、RES-009（project_wingman 实测拆解包）、RES-010（project_wingman 素材库 init 实测）、RES-011（机械信号差距）、RES-012（生成记录与语义能力差距）、RES-013（色彩拆解方法）、RES-014（色彩复刻闭环）、RES-015（镜头连续性、主角与素材角色）、RES-016（新工作区的接手与剪辑计划确认）、RES-017（rea-video 管线）、RES-018（rea-video 原子能力迁移）、RES-019（project_wingman 素材库上的迁移能力实测）、RES-020（成片流有向图与能力缺口）、RES-022（区间与派生资产的实测核对与 P0/P1 偏差）。
+调研与复盘文档放在 `research/`（`RES-xxx`），使用同一套 frontmatter、ID 与索引规则；当前已导入 RES-001（音频选型）、RES-002（色彩）、RES-003（音频实测）、RES-004（分层视觉模板生态）、RES-005（产品 ASR 路径复核）、RES-006（音频逆向为可读树）、RES-007（色彩即代码）、RES-008（真实片段上的色彩树）、RES-009（project_wingman 实测拆解包）、RES-010（project_wingman 素材库 init 实测）、RES-011（机械信号差距）、RES-012（生成记录与语义能力差距）、RES-013（色彩拆解方法）、RES-014（色彩复刻闭环）、RES-015（镜头连续性、主角与素材角色）、RES-016（新工作区的接手与剪辑计划确认）、RES-017（rea-video 管线）、RES-018（rea-video 原子能力迁移）、RES-019（project_wingman 素材库上的迁移能力实测）、RES-020（成片流有向图与能力缺口）、RES-022（区间与派生资产的实测核对与 P0/P1 偏差）、RES-024（全自动剪片差距评估）、RES-025（机械层最小能力与 Agent 所需的协助）、RES-026（第三方 Harness 下的上下文、试剪与剪辑经验）。
 
 ## 阅读顺序
 

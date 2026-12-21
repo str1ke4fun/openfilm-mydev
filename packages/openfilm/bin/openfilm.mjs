@@ -181,8 +181,9 @@ if (RAW.length === 1 && (RAW[0] === '--version' || RAW[0] === '-v')) {
   console.log(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
   process.exit(0);
 }
-/* not again in a command a plugin's runs (OPENFILM_PLUGIN): the `openfilm` that ran the plugin has said it */
-if (RAW[0] !== 'update' && !process.env.OPENFILM_PLUGIN) await updateNotice(RAW[0] === 'open');
+/* not again in a command a plugin's runs (OPENFILM_PLUGIN): the `openfilm` that ran the plugin has said it;
+   never for --json, so machine-readable stdout is not delayed by an update check or mixed with its notice */
+if (RAW[0] !== 'update' && !process.env.OPENFILM_PLUGIN && !RAW.includes('--json')) await updateNotice(RAW[0] === 'open');
 /**
  * What the person changed in Studio while the agent worked and Studio kept, said once before a command's answer, on
  * stderr (stdout stays the command's own); Studio hears it was said once it is printed.

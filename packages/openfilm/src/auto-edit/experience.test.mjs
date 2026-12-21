@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdtemp, mkdir, writeFile, readFile, cp, rm, readdir, stat } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, cp, rm, readdir, stat, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sha256Hex } from './core.mjs';
@@ -795,4 +795,222 @@ test('sourceRefsOf reads the supported source reference shapes', () => {
   assert.deepEqual(sourceRefsOf({ sources: [{ sourceId: 'c' }], sourceIds: ['d'], source: 'e' }), ['c', 'd', 'e']);
   assert.deepEqual(sourceRefsOf({ sourceId: 'a', sourceRefs: ['a'] }), ['a']);
   assert.deepEqual(sourceRefsOf(null), []);
+});
+
+/* ── manifest path safety ────────────────────────────────────────────────── */
+
+test('validatePackageData rejects traversal, absolute, drive, UNC, ADS, reserved and dot-only content paths', () => {
+  const base = {
+    manifest: {
+      schema: PACKAGE_SCHEMA, packageId: 'p', version: 1, revocationLedgerRev: 0,
+      contents: { cards: { sha256: `sha256:${'1'.repeat(64)}` }, cases: { sha256: `sha256:${'2'.repeat(64)}` } },
+    },
+    cards: [card('c1', { supportCaseIds: ['k1'] })],
+    cases: [kase('k1')],
+    sources: [],
+  };
+  const badPaths = [
+    '../escape.jsonl',
+    'data/../../escape.jsonl',
+    '/abs/path.jsonl',
+    'C:\\abs\\cards.jsonl',
+    'C:cards.jsonl',
+    '\\\\server\\share\\cards.jsonl',
+    'cards:ads',
+    'cards.jsonl::$DATA',
+    'NUL',
+    '.',
+  ];
+  for (const bad of badPaths) {
+    const manifest = { ...base.manifest, contents: { ...base.manifest.contents, cards: { ...base.manifest.contents.cards, path: bad } } };
+    const res = validatePackageData({ ...base, manifest });
+    assert.equal(res.ok, false, bad);
+    assert.ok(res.errors.includes('path-denied:cards'), `${bad}: ${res.errors.join(', ')}`);
+  }
+  const badSources = { ...base.manifest, contents: { ...base.manifest.contents, sources: { path: '../sources.jsonl' } } };
+  const resSources = validatePackageData({ ...base, manifest: badSources });
+  assert.equal(resSources.ok, false);
+  assert.ok(resSources.errors.includes('path-denied:sources'));
+  const resDigests = validatePackageData({ ...base, fileDigests: { '../escape.jsonl': `sha256:${'1'.repeat(64)}` } });
+  assert.equal(resDigests.ok, false);
+  assert.ok(resDigests.errors.includes('path-denied:fileDigests'));
+});
+
+test('install and load reject malicious manifest content paths without reading outside files', async () => {
+  const sources = [src('src-1')];
+  const cases = [kase('k-evil', { question: 'evil', sourceId: 'src-1' })];
+  const cards = [card('c-evil', { question: 'evil', supportCaseIds: ['k-evil'], sourceId: 'src-1' })];
+  const cardsText = `${cards.map((c) => JSON.stringify(c)).join('\n')}\n`;
+  const casesText = `${cases.map((c) => JSON.stringify(c)).join('\n')}\n`;
+  const cardsDigest = `sha256:${sha256Hex(Buffer.from(cardsText, 'utf8'))}`;
+  const casesDigest = `sha256:${sha256Hex(Buffer.from(casesText, 'utf8'))}`;
+  const root = await tempDir('af-exp-evil-');
+  /* a valid cards file outside the package: if traversal were followed, install would accept it */
+  await writeFile(join(root, 'escape.jsonl'), cardsText);
+  const badPaths = ['../escape.jsonl', '../../../escape.jsonl', '/abs/path.jsonl', 'C:\\abs\\cards.jsonl', 'cards:ads'];
+  for (const [i, bad] of badPaths.entries()) {
+    const dir = join(root, `pkg-${i}`);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'cases.jsonl'), casesText);
+    const manifest = {
+      schema: PACKAGE_SCHEMA, packageId: `evil-${i}`, version: 1, scope: 'public', sources,
+      contents: {
+        cards: { path: bad, sha256: cardsDigest },
+        cases: { path: 'cases.jsonl', sha256: casesDigest },
+      },
+      revocationLedgerRev: 0,
+    };
+    await writeFile(join(dir, 'manifest.json'), JSON.stringify(manifest));
+
+    const home = join(root, `home-${i}`);
+    await assert.rejects(
+      () => installPackage({ home, dir, now: 1000 }),
+      (e) => e.code === 'path-denied' && e.exitCode === 2,
+      bad,
+    );
+    assert.equal(existsSync(join(home, 'current.json')), false, `${bad}: no pointer written`);
+    assert.equal(existsSync(join(home, 'packages')), false, `${bad}: nothing copied`);
+
+    /* the same manifest under home/packages is reported unavailable and never loaded */
+    const evilDir = join(home, 'packages', 'evil', '1');
+    await mkdir(evilDir, { recursive: true });
+    await writeFile(join(evilDir, 'manifest.json'), JSON.stringify(manifest));
+    await writeFile(join(evilDir, 'cases.jsonl'), casesText);
+    const loaded = await loadPackages({ home });
+    assert.equal(loaded.packages.length, 0, `${bad}: not loaded`);
+    assert.equal(loaded.unavailable.length, 1, bad);
+    assert.match(loaded.unavailable[0].reason, /path-denied/, bad);
+  }
+
+  const inlineHome = join(root, 'home-inline');
+  await assert.rejects(
+    () => installPackage({
+      home: inlineHome,
+      manifest: { packageId: 'inline-evil', version: 1, sources, contents: { cards: { path: '../escape.jsonl', sha256: cardsDigest } } },
+      cards,
+      cases,
+    }),
+    (e) => e.code === 'package-invalid' && /path-denied:cards/.test(e.message),
+  );
+  assert.equal(existsSync(join(inlineHome, 'current.json')), false);
+});
+
+test('symlinked content path escaping the package directory is denied on install, load and find', async (t) => {
+  const linkErrors = new Set(['EPERM', 'EACCES', 'EINVAL', 'ENOSYS']);
+  const root = await tempDir('af-exp-symlink-');
+  const outside = join(root, 'outside');
+  const pkgDir = join(root, 'pkg');
+  await mkdir(outside, { recursive: true });
+  await mkdir(pkgDir, { recursive: true });
+  const cards = [card('c-link', { question: 'linked', supportCaseIds: ['k-link'] })];
+  const cases = [kase('k-link', { question: 'linked' })];
+  const cardsText = `${cards.map((c) => JSON.stringify(c)).join('\n')}\n`;
+  const casesText = `${cases.map((c) => JSON.stringify(c)).join('\n')}\n`;
+  await writeFile(join(outside, 'cards.jsonl'), cardsText);
+  await writeFile(join(pkgDir, 'cases.jsonl'), casesText);
+
+  let linked = false;
+  try {
+    await symlink(outside, join(pkgDir, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
+    linked = true;
+  } catch (e) {
+    try {
+      await symlink(outside, join(pkgDir, 'link'), 'dir');
+      linked = true;
+    } catch (err) {
+      if (!linkErrors.has(e.code) && !linkErrors.has(err.code)) throw err;
+    }
+  }
+  if (!linked) {
+    t.skip('symlink or junction creation is not permitted on this account');
+    return;
+  }
+
+  const manifest = {
+    schema: PACKAGE_SCHEMA, packageId: 'linked', version: 1, scope: 'public', sources: [],
+    contents: {
+      cards: { path: 'link/cards.jsonl', sha256: `sha256:${sha256Hex(Buffer.from(cardsText, 'utf8'))}` },
+      cases: { path: 'cases.jsonl', sha256: `sha256:${sha256Hex(Buffer.from(casesText, 'utf8'))}` },
+    },
+    revocationLedgerRev: 0,
+  };
+  await writeFile(join(pkgDir, 'manifest.json'), JSON.stringify(manifest));
+
+  const home = join(root, 'home');
+  await assert.rejects(
+    () => installPackage({ home, dir: pkgDir, now: 1000 }),
+    (e) => e.code === 'path-denied' && e.exitCode === 2,
+  );
+  assert.equal(existsSync(join(home, 'current.json')), false);
+
+  const evilDir = join(home, 'packages', 'linked', '1');
+  await mkdir(evilDir, { recursive: true });
+  await writeFile(join(evilDir, 'manifest.json'), JSON.stringify(manifest));
+  await writeFile(join(evilDir, 'cases.jsonl'), casesText);
+  await symlink(outside, join(evilDir, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
+
+  const loaded = await loadPackages({ home });
+  assert.equal(loaded.packages.length, 0);
+  assert.equal(loaded.unavailable.length, 1);
+  assert.match(loaded.unavailable[0].reason, /path-denied/);
+  const found = await findCases({ home, query: 'linked' });
+  assert.equal(found.total, 0);
+  assert.deepEqual(found.results, []);
+});
+
+test('revocation cleanup refuses path-escaping manifests and never rewrites outside files', async () => {
+  const home = await tempDir('af-exp-cleanup-evil-');
+  const dir = join(home, 'packages', 'evil', '1');
+  await mkdir(dir, { recursive: true });
+  const victim = join(home, 'packages', 'evil', 'victim.jsonl');
+  const victimText = `${JSON.stringify(card('c-victim', { question: 'victim', sourceId: 'src-1' }))}\n`;
+  const casesText = `${JSON.stringify(kase('k-victim', { question: 'victim', sourceId: 'src-1' }))}\n`;
+  await writeFile(victim, victimText);
+  await writeFile(join(dir, 'cases.jsonl'), casesText);
+  const manifest = {
+    schema: PACKAGE_SCHEMA, packageId: 'evil', version: 1, scope: 'public', sources: [], revocationLedgerRev: 0,
+    contents: {
+      cards: { path: '../victim.jsonl', sha256: `sha256:${sha256Hex(Buffer.from(victimText, 'utf8'))}` },
+      cases: { path: 'cases.jsonl', sha256: `sha256:${sha256Hex(Buffer.from(casesText, 'utf8'))}` },
+    },
+  };
+  await writeFile(join(dir, 'manifest.json'), JSON.stringify(manifest));
+  const res = await revokeSource({ home, sourceId: 'src-1', now: 5000 });
+  assert.equal(res.state, 'revoking', 'cleanup fails closed for a path-escaping manifest');
+  assert.match(String(res.error ?? ''), /path-denied/);
+  assert.equal(await readFile(victim, 'utf8'), victimText, 'outside file is untouched');
+  assert.deepEqual(JSON.parse(await readFile(join(dir, 'manifest.json'), 'utf8')), manifest, 'package manifest is untouched');
+});
+
+test('legitimate nested manifest content paths still install, load and query', async () => {
+  const root = await tempDir('af-exp-nested-');
+  const dir = join(root, 'pkg');
+  await mkdir(join(dir, 'data'), { recursive: true });
+  await mkdir(join(dir, 'meta'), { recursive: true });
+  const cards = [card('c-nest', { question: 'nested path', supportCaseIds: ['k-nest'] })];
+  const cases = [kase('k-nest', { question: 'nested path' })];
+  const cardsText = `${cards.map((c) => JSON.stringify(c)).join('\n')}\n`;
+  const casesText = `${cases.map((c) => JSON.stringify(c)).join('\n')}\n`;
+  const sourcesText = `${JSON.stringify(src())}\n`;
+  await writeFile(join(dir, 'data', 'cards.jsonl'), cardsText);
+  await writeFile(join(dir, 'data', 'cases.jsonl'), casesText);
+  await writeFile(join(dir, 'meta', 'sources.jsonl'), sourcesText);
+  const manifest = {
+    schema: PACKAGE_SCHEMA, packageId: 'nested', version: 1, scope: 'public',
+    contents: {
+      cards: { path: 'data/cards.jsonl', sha256: `sha256:${sha256Hex(Buffer.from(cardsText, 'utf8'))}`, count: 1 },
+      cases: { path: 'data\\cases.jsonl', sha256: `sha256:${sha256Hex(Buffer.from(casesText, 'utf8'))}`, count: 1 },
+      sources: { path: 'meta/sources.jsonl', sha256: `sha256:${sha256Hex(Buffer.from(sourcesText, 'utf8'))}` },
+    },
+    revocationLedgerRev: 0,
+  };
+  await writeFile(join(dir, 'manifest.json'), JSON.stringify(manifest));
+  const home = join(root, 'home');
+  const res = await installPackage({ home, dir, now: 1000 });
+  assert.equal(res.packageId, 'nested');
+  const loaded = await loadPackages({ home });
+  assert.deepEqual(loaded.unavailable, []);
+  assert.deepEqual(loaded.packages[0].cases.map((c) => c.caseId), ['k-nest']);
+  const found = await findCases({ home, query: 'nested path' });
+  assert.deepEqual(found.results.map((r) => r.card.cardId), ['c-nest']);
 });
