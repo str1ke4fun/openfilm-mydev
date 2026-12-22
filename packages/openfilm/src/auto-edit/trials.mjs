@@ -940,7 +940,7 @@ export async function commitCandidate(root, args = /** @type {any} */ ({})) {
       && Object.values(c.classes).some((v) => Array.isArray(v) && v.length > 0);
     const classes = hasStoredClasses ? c.classes : classifyChanges(baseValue, candValue, Array.isArray(c.ops) ? c.ops : []).classes;
     const env = args.env ?? (args.io && typeof args.io === 'object' ? args.io.env : undefined) ?? process.env;
-    await runGuard({ root: project, before: baseValue, after: candValue, ops: Array.isArray(c.ops) ? c.ops : [], classes, env, throwOnHit: true });
+    await runGuard({ root: project, before: baseValue, after: candValue, ops: Array.isArray(c.ops) ? c.ops : [], classes, env, throwOnHit: true, taskId: c.taskId ?? null, candidateId: c.candidateId ?? null });
   }
 
   const deps = replayLike ? { refs: null } : await storedDependencies(c.dir);

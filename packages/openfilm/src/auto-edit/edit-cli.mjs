@@ -23,6 +23,7 @@ import { createHostClient } from './host-client.mjs';
 import { EDIT_CLI_SCHEMA, runOpsWrite, runUndo, readFilmState, applyOpsChecked, opsHashOf, confirmToken } from '../../plugins/edit/apply.mjs';
 import { classifyChanges, formatDiff, preserveHitsFor, readPreserve } from '../../plugins/edit/diff.mjs';
 import { checkLockedTracks, resolveHost } from '../../plugins/edit/gate.mjs';
+import { runGuard } from './guard.mjs';
 import {
   translateMove, translateRipple, translateTrim, translateSplit, translateRemove, translateSpeed,
   translateVolume, translateTrack, translateStash, translateUnstash, translateDetach,
@@ -489,11 +490,14 @@ export async function editCli(argv = [], io = {}) {
         const after = applyOpsChecked(loaded.value, ops);
         const cls = classifyChanges(loaded.value, after, ops);
         const preserveInfo = await readPreserve(root, { env: io?.env ?? process.env });
-        const preserveHits = preserveHitsFor(loaded.value, after, cls.classes, preserveInfo.preserve);
-        const violations = checkLockedTracks({ before: loaded.value, ops });
+        const guard = await runGuard({
+          root, before: loaded.value, after, ops, classes: cls.classes, env: io?.env ?? process.env,
+          throwOnHit: false, taskId, candidateId: opts['candidate-id'] ?? inputObj.candidateId ?? null,
+        });
+        const preserveHits = guard.hits;
+        const violations = guard.lockedViolations;
         const baseHashFlag = opts['base-hash'] ?? inputObj.baseHash ?? null;
         const baseRevFlag = opts['base-rev'] ?? inputObj.baseRev ?? null;
-        void taskId;
         /** @type {any} */
         const base = { baseHash: null, baseRev: null, filmHash: loaded.hash, filmRev: loaded.rev, match: null, stale: false };
         if (baseHashFlag != null) {
@@ -527,6 +531,9 @@ export async function editCli(argv = [], io = {}) {
           diff: cls.diff, changed: cls.changed,
           preserve: { status: preserveInfo.status, hits: preserveHits },
           preserveHits,
+          hits: guard.hits,
+          affectedRanges: guard.affectedRanges,
+          checked: guard.checked,
           locked: { ok: violations.length === 0, violations },
           destructive: cls.destructive,
           confirm: token ? { required: true, token, baseHash: loaded.hash, opsHash, reasons: cls.destructive } : null,

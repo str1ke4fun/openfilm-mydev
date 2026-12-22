@@ -19,7 +19,7 @@ import {
 import {
   applyInverse, confirmToken, opsHashOf, planUndo, undoMatchesBefore,
 } from '../../src/auto-edit/edits.mjs';
-import { runGuard } from '../../src/auto-edit/guard.mjs';
+import { runGuard, preserveHitError } from '../../src/auto-edit/guard.mjs';
 import { classifyChanges, formatDiff, mentionedClipIds } from './diff.mjs';
 import { actorFromEnv, confirmToken as gateConfirmToken, opsHashOf as gateOpsHashOf, prepareAuthorization, resolveHost } from './gate.mjs';
 import { readEditLog } from './log.mjs';
@@ -294,6 +294,8 @@ export function successPayload(receipt, extra = {}) {
     currentBaseHash: extra.currentBaseHash ?? baseHash,
     baseMatch: extra.baseMatch !== undefined ? extra.baseMatch : null,
     contentMatch: extra.contentMatch !== undefined ? extra.contentMatch : null,
+    ...(extra.hits ? { hits: extra.hits } : {}),
+    ...(extra.affectedRanges ? { affectedRanges: extra.affectedRanges } : {}),
     ...(extra.skipped ? { skipped: extra.skipped } : {}),
     actor: receipt.actor ?? null,
     warnings,
@@ -398,6 +400,7 @@ export async function prepareWrite(opts) {
   const dryRun = Boolean(opts.dryRun);
   const rebase = Boolean(opts.rebase);
   const candidateId = opts.candidateId ?? null;
+  const taskId = opts.taskId ?? null;
   const env = io.env ?? process.env;
 
   const ops = normalizeOpsInput(opts.ops, { what: 'ops' });
@@ -459,7 +462,11 @@ export async function prepareWrite(opts) {
   const before = loaded.value;
   const after = applyOpsChecked(before, ops);
   const cls = classifyChanges(before, after, ops);
-  const guard = await runGuard({ root, before, after, ops, classes: cls.classes, env, throwOnHit: !dryRun });
+  const guard = await runGuard({ root, before, after, ops, classes: cls.classes, env, throwOnHit: !dryRun, taskId, candidateId });
+    if (dryRun) {
+    const taskHits = guard.hits.filter((h) => h.source === 'task');
+    if (taskHits.length) throw preserveHitError(taskHits);
+  }
   const opsHash = opsHashOf(ops);
   const token = cls.destructive.length ? confirmToken(currentHash, ops) : null;
   const confirm = token ? { required: true, token, baseHash: currentHash, opsHash, reasons: cls.destructive } : null;
@@ -489,6 +496,9 @@ export async function prepareWrite(opts) {
     diff: cls.diff,
     changed: cls.changed,
     preserveHits: guard.preserveHits,
+    hits: guard.hits,
+    affectedRanges: guard.affectedRanges,
+    checked: guard.checked,
     locked,
     lockedTracks: locked,
     lockedViolations: guard.lockedViolations,
@@ -609,6 +619,7 @@ export async function runOpsWrite(root, opts) {
     rebased: prepared.rebased, cas: prepared.cas, warnings, changed: cls.changed, destructive: cls.destructive,
     decision: auth.decision, requestedBaseHash: prepared.requestedBaseHash,
     currentBaseHash: prepared.currentHash, baseMatch: prepared.baseMatch, contentMatch: prepared.contentMatch,
+    hits: prepared.guard.hits, affectedRanges: prepared.guard.affectedRanges,
   });
 }
 
@@ -753,10 +764,10 @@ export async function undoOperation(root, opts = /** @type {any} */ ({})) {
     });
   }
   const cls = classifyChanges(loaded.value, applied.value, plan.ops);
-  /* unified domain guard: undo cannot disable/unhide/replace preserved material or touch locked tracks */
-  const guard = await runGuard({ root, before: loaded.value, after: applied.value, ops: plan.ops, classes: cls.classes, env, throwOnHit: true });
   const taskId = opts.taskId !== undefined ? opts.taskId : (target.taskId ?? null);
   const candidateId = opts.candidateId !== undefined ? opts.candidateId : (target.candidateId ?? null);
+  /* unified domain guard: undo cannot disable/unhide/replace preserved material or touch locked tracks */
+  const guard = await runGuard({ root, before: loaded.value, after: applied.value, ops: plan.ops, classes: cls.classes, env, throwOnHit: true, taskId, candidateId });
   const authIo = {
     ...io, env,
     ...(opts.actor && typeof opts.actor === 'object' ? { actor: opts.actor } : {}),

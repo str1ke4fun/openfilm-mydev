@@ -5,6 +5,8 @@
  * edit apply/undo paths and by other core callers. Core auto-edit module: no plugin imports.
  */
 import { AutoEditError, canonicalJson } from './core.mjs';
+import { readTask } from './tasks.mjs';
+import { checkGate } from './edits.mjs';
 import { planView } from '../plan.mjs';
 import { studioKind, trackKind } from '../../studio/server/ops.mjs';
 
@@ -130,7 +132,17 @@ export function preserveHitsFor(beforeValue, afterValue, classes, preserve) {
       }
     }
     if (!reason) continue;
+    const beforeClipValue = beforeClip ? { src: beforeClip.src ?? null, time: Array.isArray(beforeClip.time) ? beforeClip.time.slice(0, 2) : null, volume: beforeClip.volume ?? null, at: beforeClip.at ?? null } : null;
+    const afterClipValue = afterClip ? { src: afterClip.src ?? null, time: Array.isArray(afterClip.time) ? afterClip.time.slice(0, 2) : null, volume: afterClip.volume ?? null, at: afterClip.at ?? null } : null;
     hits.push({
+      requirementId: typeof rawItem === 'object' && rawItem && typeof rawItem.id === 'string' ? rawItem.id : `plan:${item.clipId}`,
+      source: 'plan',
+      object: { clipId: item.clipId, range: item.sourceRange },
+      property: reason,
+      before: beforeClipValue,
+      after: afterClipValue,
+      range: item.sourceRange,
+      severity: reason === 'unknown' ? 'unknown' : 'block',
       clipId: item.clipId,
       reason,
       sourceRange: item.sourceRange,
@@ -143,8 +155,9 @@ export function preserveHitsFor(beforeValue, afterValue, classes, preserve) {
 }
 
 /** Build the typed `preserve-hit` error (exit 4). @param {any[]} preserveHits */
-function preserveHitError(preserveHits) {
-  return new AutoEditError('preserve-hit', `the edit touches preserved content: ${preserveHits.map((h) => `${h.clipId} (${h.reason})`).join(', ')}`, {
+export function preserveHitError(preserveHits) {
+  const label = (/** @type {any} */ h) => `${h.clipId ?? h.object?.clipId ?? h.object?.path ?? h.requirementId} (${h.reason ?? h.property})`;
+  return new AutoEditError('preserve-hit', `the edit touches preserved content: ${preserveHits.map(label).join(', ')}`, {
     exitCode: 4, where: 'preserve', retryable: false, data: { code: 'preserve-hit', preserveHits, hits: preserveHits },
   });
 }
@@ -333,24 +346,120 @@ export function assertUnlockedTracks(args) {
   if (violations.length) throw lockedTrackError(violations);
 }
 
+/** Requirement timeline/source range as `[start,end]` (half-open) or null. @param {any} req */
+function requirementRange(req) {
+  const raw = req && (req.range ?? req.sourceRange);
+  if (Array.isArray(raw) && raw.length === 2 && typeof raw[0] === 'number' && typeof raw[1] === 'number') return [raw[0], raw[1]];
+  return null;
+}
+
 /**
- * Combined domain guard: load the preserve list fail-closed, compute semantic preserve hits and locked-track
- * violations (per-op plus before/after semantics). With `throwOnHit` the preserve hit is thrown first
+ * Evaluate task requirements (SPEC-032 §5.3) through `checkGate` and normalize its violations to the unified hit
+ * schema. Unknown requirement kinds block the write with `severity:'unknown'`.
+ * @param {any} before @param {any} after @param {any} task
+ */
+function taskRequirementHits(before, after, task) {
+  if (!task) return { hits: [], affectedRanges: [], outsideRanges: [] };
+  const requirements = Array.isArray(task.requirements) ? task.requirements : [];
+  const gate = checkGate({ baseValue: before, afterValue: after, requirements });
+  /** @type {any[]} */
+  const hits = [];
+  const push = (/** @type {any} */ base, /** @type {string} */ property, /** @type {any} */ beforeValue, /** @type {any} */ afterValue, /** @type {string} */ severity = 'block') => {
+    hits.push({ ...base, property, before: beforeValue ?? null, after: afterValue ?? null, range: base.range ?? null, severity });
+  };
+  for (const v of gate.violations ?? []) {
+    if (v?.code !== 'protected-changed') continue;
+    const req = requirements.find((/** @type {any} */ r) => r && (r.id ?? '') === (v.requirementId ?? '')) ?? null;
+    const kind = String(v.kind ?? req?.kind ?? '');
+    const range = requirementRange(req);
+    if (kind === 'preserve-audio') {
+      const clipId = v.clipId ?? req?.clip ?? req?.clipId ?? null;
+      const base = {
+        requirementId: v.requirementId ?? clipId, source: 'task', object: { clipId }, clipId,
+        reason: v.reason, range,
+      };
+      if (v.reason === 'clip-missing-before' || v.reason === 'clip-missing') push(base, 'clip', true, false);
+      else if (v.reason === 'audio-props-changed') {
+        const beforeProj = v.before ?? {};
+        const afterProj = v.after ?? {};
+        const valueOf = (/** @type {any} */ proj, /** @type {string} */ field) => {
+          if (field === 'track.muted') return proj?.trackFlags?.muted ?? null;
+          if (field === 'track.hidden') return proj?.trackFlags?.hidden ?? null;
+          return proj?.[field] ?? null;
+        };
+        for (const field of Array.isArray(v.fields) ? v.fields : []) push(base, field, valueOf(beforeProj, field), valueOf(afterProj, field));
+      } else if (v.reason === 'range-uncovered') push(base, 'range', null, null);
+      else if (v.reason === 'source-mapping-changed') push(base, 'range', v.beforeSource ?? null, v.afterSource ?? null);
+      else if (v.reason === 'timeline-mapping-changed') push(base, 'range', v.beforeTimeline ?? null, v.afterTimeline ?? null);
+      else if (v.reason === 'mix-changed') push(base, 'mix', v.before ?? null, v.after ?? null);
+      else if (v.reason === 'mix-unverified') push(base, 'mix', null, null, 'unknown');
+      else push(base, v.reason === 'audio-mapping-changed' ? 'placement' : 'clip', null, null);
+    } else if (kind === 'preserve-file') {
+      const path = v.path ?? req?.path ?? null;
+      const property = v.reason === 'dependency-changed' ? 'file-sha256' : 'file-binding';
+      hits.push({
+        requirementId: v.requirementId ?? path, source: 'task', object: { path }, property,
+        before: v.before ?? null, after: v.after ?? null, range: null, severity: 'block', reason: v.reason,
+      });
+    }
+  }
+  /* unknown requirement kinds cannot be verified: block related writes with severity unknown */
+  if (canonicalJson(before) !== canonicalJson(after)) {
+    for (const req of requirements) {
+      if (!req || typeof req !== 'object') continue;
+      const kind = String(req.kind ?? '');
+      if (kind === 'preserve-audio' || kind === 'preserve-file') continue;
+      hits.push({
+        requirementId: req.id ?? kind ?? 'requirement', source: 'task', object: {}, property: 'kind',
+        before: null, after: null, range: requirementRange(req), severity: 'unknown', reason: 'unknown-requirement-kind',
+      });
+    }
+  }
+  return { hits, affectedRanges: gate.affectedRanges ?? [], outsideRanges: gate.outsideRanges ?? [] };
+}
+
+/**
+ * Combined domain guard: load the preserve list fail-closed, read task requirements when `taskId` names an existing
+ * task, compute semantic hits and locked-track violations. Plan preserve hits come from `preserveHitsFor`; task
+ * requirement hits come from `checkGate`. With `throwOnHit` the preserve/task hit is thrown first
  * (`preserve-hit`, exit 4), then a locked-track violation (`locked-track`, exit 1). Otherwise report all findings.
  * @param {{
  *   root: string, before: any, after: any, ops?: any[], classes?: any, env?: Record<string, string | undefined>,
- *   throwOnHit?: boolean,
+ *   throwOnHit?: boolean, taskId?: string | null, candidateId?: string | null, plan?: any, hostPolicy?: any,
  * }} args
- * @returns {Promise<{ preserveHits: any[], lockedViolations: any[], preserve: { status: string, warnings: string[] }, ok: boolean }>}
+ * @returns {Promise<{ ok: boolean, hits: any[], preserveHits: any[], lockedViolations: any[], preserve: { status: string, warnings: string[] }, affectedRanges: any[], outsideRanges: any[], checked: any }>}
  */
-export async function runGuard({ root, before, after, ops = [], classes = null, env = process.env, throwOnHit = false }) {
+export async function runGuard({
+  root, before, after, ops = [], classes = null, env = process.env, throwOnHit = false,
+  taskId = null, candidateId = null, plan = null, hostPolicy = null,
+}) {
   const preserveInfo = await readPreserve(root, { env });
-  const preserveHits = preserveHitsFor(before, after, classes, preserveInfo.preserve);
+  const planHits = preserveHitsFor(before, after, classes, preserveInfo.preserve);
+  /** @type {any} */
+  let task = plan ?? null;
+  if (!task && taskId) {
+    try {
+      task = (await readTask(root, taskId)).task;
+    } catch (e) {
+      if (!(e instanceof AutoEditError) || e.code !== 'task-missing') throw e;
+      task = null;
+    }
+  }
+  const taskInfo = taskRequirementHits(before, after, task);
   const lockedViolations = checkLockedTracks({ before, ops, after });
+  const hits = [...taskInfo.hits, ...planHits];
   const preserve = { status: preserveInfo.status, warnings: [...(preserveInfo.warnings ?? [])] };
   if (throwOnHit) {
-    if (preserveHits.length) throw preserveHitError(preserveHits);
+    if (hits.length) throw preserveHitError(hits);
     if (lockedViolations.length) throw lockedTrackError(lockedViolations);
   }
-  return { preserveHits, lockedViolations, preserve, ok: preserveHits.length === 0 && lockedViolations.length === 0 };
+  return {
+    ok: hits.length === 0 && lockedViolations.length === 0,
+    hits, preserveHits: hits, lockedViolations, preserve,
+    affectedRanges: taskInfo.affectedRanges, outsideRanges: taskInfo.outsideRanges,
+    checked: {
+      task: task ? (taskId ?? task.id ?? null) : null, candidate: candidateId ?? null, plan: preserveInfo.status,
+      policy: hostPolicy ?? null, locked: lockedViolations.length === 0,
+    },
+  };
 }

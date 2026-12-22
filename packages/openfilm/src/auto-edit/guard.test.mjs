@@ -11,6 +11,7 @@ import { applyOps } from '../../studio/server/ops.mjs';
 import {
   runGuard, preserveHitsFor, readPreserve, checkLockedTracks, assertUnlockedTracks,
 } from './guard.mjs';
+import { createTask, TASK_INPUT_SCHEMA } from './tasks.mjs';
 import {
   runOpsWrite, runUndo, successPayload, assertExpectGuards,
 } from '../../plugins/edit/apply.mjs';
@@ -621,5 +622,107 @@ test('runGuard combines preserve and locked checks and throws preserve-hit befor
       assert.equal(err.data.violations.some((v) => v.reason === 'locked-track-changed'), true);
       return true;
     });
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+async function writeTask(root, requirements, scope = { axis: 'timeline', range: [0, 12] }) {
+  const created = await createTask(root, {
+    schema: TASK_INPUT_SCHEMA, originRef: 'turn-1', goal: 'Keep the voice', scope,
+    requirements, preferences: [], deliverables: [{ kind: 'project' }],
+  }, { now: Date.UTC(2026, 11, 17, 8, 0, 0) });
+  return created.taskId;
+}
+
+test('T3 task preserve-audio requirements block dry-run and apply with unified hits schema', async () => {
+  const root = await project();
+  try {
+    const taskId = await writeTask(root, [{ id: 'voice', kind: 'preserve-audio', clip: 'a2', range: [2, 3] }]);
+    const cases = [
+      ['volume', [{ op: 'props', edits: [{ clip: 'a2', prop: 'volume', value: 0.2 }] }], 'volume'],
+      ['shorten', [{ op: 'props', edits: [{ clip: 'a2', prop: 'end', value: 2.5 }] }], 'range'],
+      ['remove', [{ op: 'remove', clip: 'a2' }], 'clip'],
+      ['mute', [{ op: 'track', track: 1, field: 'muted', value: true }], 'track.muted'],
+      ['move', [{ op: 'move', clip: 'a2', at: 0.5 }], 'range'],
+    ];
+    for (const [label, ops, property] of cases) {
+      const beforeHtml = await readFile(join(root, 'film.html'), 'utf8');
+      for (const dryRun of [true, false]) {
+        await assert.rejects(() => runOpsWrite(root, {
+          io: { authorize: HOST }, opId: `op_t3_${label}_${dryRun}`, ops, requestedBaseHash: BASE_HASH, dryRun, taskId, baseRequired: true,
+        }), (err) => {
+          assert.equal(err.code, 'preserve-hit', `${label} dryRun=${dryRun}`);
+          assert.equal(err.exitCode, 4);
+          assert.equal(err.retryable, false);
+          const hit = err.data.hits[0];
+          assert.equal(hit.requirementId, 'voice');
+          assert.equal(hit.source, 'task');
+          assert.equal(hit.object.clipId, 'a2');
+          if (property) assert.equal(hit.property, property);
+          assert.ok('before' in hit && 'after' in hit && 'range' in hit);
+          assert.deepEqual(hit.range, [2, 3]);
+          assert.ok(hit.severity === 'block' || hit.severity === 'unknown');
+          return true;
+        }, `${label} dryRun=${dryRun}`);
+      }
+      assert.equal(await readFile(join(root, 'film.html'), 'utf8'), beforeHtml, `film unchanged for ${label}`);
+    }
+    /* an unprotected clip can still change */
+    const ok = await runOpsWrite(root, {
+      io: { authorize: HOST }, opId: 'op_t3_ok', ops: [{ op: 'props', edits: [{ clip: 'door', prop: 'at', value: 9 }] }],
+      requestedBaseHash: BASE_HASH, dryRun: true, taskId, baseRequired: true,
+    });
+    assert.equal(ok.ok, true);
+    assert.deepEqual(ok.hits, []);
+    assert.equal(ok.checked.task, taskId);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('T3 plan and task hits are both listed; half-open range boundaries do not intersect', async () => {
+  /* a2 covers timeline [0,12); add vo2 starting exactly at the protected window end [1,2) */
+  const withVo = structuredClone(sampleValue);
+  withVo.tracks[1].clips.push({ id: 'vo2', src: 'assets/talk.mp4', sound: true, at: 1, time: [4, 5] });
+  const root = await project(withVo);
+  try {
+    const taskId = await writeTask(root, [{ id: 'voice', kind: 'preserve-audio', clip: 'a2', range: [2, 3] }]);
+    await writePlan(root, [{ clipId: 'face', sourceRange: [2, 10.73] }]);
+    /* changing vo2 (timeline [1,2)) does not touch protected source [2,3) → timeline [0,1) */
+    const beforeValue = readFilmFile(await readFile(join(root, 'film.html'), 'utf8')).value;
+    const boundaryOps = [{ op: 'props', edits: [{ clip: 'vo2', prop: 'volume', value: 0.4 }] }];
+    const boundary = await runGuard({
+      root, before: beforeValue, after: applyOps(structuredClone(withVo), boundaryOps), ops: boundaryOps, taskId,
+    });
+    assert.equal(boundary.ok, true);
+    assert.deepEqual(boundary.hits, []);
+    /* both task and plan sources are listed together */
+    const ops = [{ op: 'props', edits: [{ clip: 'a2', prop: 'volume', value: 0.1 }] }, { op: 'remove', clip: 'face' }];
+    const before = readFilmFile(await readFile(join(root, 'film.html'), 'utf8')).value;
+    const after = applyOps(structuredClone(before), ops);
+    const report = await runGuard({ root, before, after, ops, taskId });
+    assert.equal(report.ok, false);
+    assert.equal(report.hits.some((h) => h.source === 'task'), true);
+    assert.equal(report.hits.some((h) => h.source === 'plan'), true);
+    assert.ok(report.hits.every((h) => h.requirementId && h.object && h.property && 'before' in h && 'after' in h && 'range' in h && h.severity));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('T3 unknown requirement kinds block related writes with severity unknown', async () => {
+  const root = await project();
+  try {
+    const taskId = await writeTask(root, [{ id: 'look', kind: 'preserve-visual', clip: 'face' }]);
+    const ops = [{ op: 'move', clip: 'door', at: 9 }];
+    const before = readFilmFile(await readFile(join(root, 'film.html'), 'utf8')).value;
+    const after = applyOps(structuredClone(before), ops);
+    await assert.rejects(() => runGuard({ root, before, after, ops, taskId, throwOnHit: true }), (err) => {
+      assert.equal(err.code, 'preserve-hit');
+      assert.equal(err.exitCode, 4);
+      const hit = err.data.hits.find((h) => h.requirementId === 'look');
+      assert.ok(hit);
+      assert.equal(hit.source, 'task');
+      assert.equal(hit.severity, 'unknown');
+      return true;
+    });
+    /* no semantic change → no hit */
+    const quiet = await runGuard({ root, before, after: structuredClone(before), ops: [], taskId });
+    assert.equal(quiet.ok, true);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

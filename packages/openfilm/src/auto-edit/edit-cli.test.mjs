@@ -9,6 +9,7 @@ import { filmHashOf, filmRevOf } from './core.mjs';
 import { readOpsLedger } from './commit.mjs';
 import { editCli, EDIT_CLI_SCHEMA } from './edit-cli.mjs';
 import { confirmToken } from '../auto-edit/edits.mjs';
+import { createTask, TASK_INPUT_SCHEMA } from './tasks.mjs';
 
 const sampleValue = {
   stage: { w: 1920, h: 1080 },
@@ -1002,5 +1003,27 @@ test('T2 dry-run reports locked-track violations without writing', async () => {
     assert.equal(dry.env.lockedViolations[0].message, 'Track 1 is locked');
     assert.equal((await filmOf(root)).hash, afterLock.hash);
     assert.equal((await ledgerOf(root)).length, eventsBefore);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('T3 edit gate is a read-only report with unified task hits and checked details', async () => {
+  const root = await project();
+  try {
+    const created = await createTask(root, {
+      schema: TASK_INPUT_SCHEMA, originRef: 'turn-1', goal: 'Keep the voice', scope: { axis: 'timeline', range: [0, 12] },
+      requirements: [{ id: 'voice', kind: 'preserve-audio', clip: 'a2', range: [2, 3] }],
+      preferences: [], deliverables: [{ kind: 'project' }],
+    }, { now: Date.UTC(2026, 11, 17, 8, 0, 0) });
+    const gate = await run(root, ['gate', '-', '--task', created.taskId], { stdin: JSON.stringify({ ops: [{ op: 'props', edits: [{ clip: 'a2', prop: 'volume', value: 0.2 }] }] }) });
+    assert.equal(gate.code, 0);
+    assert.equal(gate.env.ok, true);
+    assert.equal(gate.env.checked.task, created.taskId);
+    assert.equal(gate.env.hits[0].source, 'task');
+    assert.equal(gate.env.hits[0].requirementId, 'voice');
+    assert.equal(gate.env.hits[0].property, 'volume');
+    assert.equal(gate.env.hits[0].object.clipId, 'a2');
+    assert.equal(gate.env.preserve.status, 'absent');
+    assert.equal((await filmOf(root)).hash, BASE_HASH);
+    assert.equal((await ledgerOf(root)).length, 0);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
