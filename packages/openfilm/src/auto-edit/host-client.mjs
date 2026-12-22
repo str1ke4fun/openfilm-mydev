@@ -21,9 +21,14 @@
  *     (cause in `details.cause`); with no run.json, a connection failure/unreachable fallback is `'no-host'`, while a
  *     timeout or non-2xx answer on a listening fallback port is `'timeout'`. Wrong product/invalid health JSON is
  *     `'no-host'`. A different homeTag is `'home-mismatch'`.
- *   - Version compatibility: a health `protocol` equal to `openfilm-studio-host/1` is accepted (compatible protocol
- *     marker); otherwise `version` must parse as `major.minor.patch[-prerelease][+build]` and its major must equal the
- *     CLI package major. Anything else is `'version-incompatible'`.
+ *   - Protocol negotiation (SPEC-032 §5.14): health `protocol` must name a protocol in the CLI's supported range
+ *     (`openfilm.auto-edit/1`). `product`, `version` and `home` stay descriptive: the product version never substitutes
+ *     for protocol negotiation. A missing, invalid or incompatible protocol does NOT make discovery fail; the host is
+ *     reported with `protocolStatus` (`compatible` | `missing` | `invalid` | `incompatible`) and `protocolReason`
+ *     (`protocol-missing` | `protocol-invalid` | `protocol-incompatible`). Read-only requests (GET/HEAD and dry-run
+ *     bodies) continue; every host write fails closed with `host-protocol-incompatible` (exit 4) before any HTTP request
+ *     and offers `upgrade-studio` / `upgrade-cli` / `run-auto-edit-doctor` recovery actions. `app` is optional and only
+ *     describes whether Studio is desktop-managed: `app: false` can still be a valid HTTP host.
  *
  * Identity and secrets:
  *   - With a truthy `OPENFILM_AGENT`, prefer run.json's key when `keyKind === 'agent'`; else derive
@@ -58,11 +63,15 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
-import { AutoEditError, findProjectRoot } from './core.mjs';
+import { AutoEditError, STUDIO_API_PROTOCOL, findProjectRoot } from './core.mjs';
 import { agentKeyOf, studioHome } from '../../studio/server/projects.mjs';
 
-/** Protocol marker accepted by discovery in addition to a compatible semver major. */
-export const HOST_PROTOCOL = 'openfilm-studio-host/1';
+/** API protocol advertised by Studio health and understood by this CLI (SPEC-032 §5.14). */
+export const HOST_PROTOCOL = STUDIO_API_PROTOCOL;
+/** Protocols this CLI can negotiate, in preference order. */
+export const SUPPORTED_PROTOCOLS = Object.freeze([HOST_PROTOCOL]);
+export const PROTOCOL_NEXT_ACTIONS = Object.freeze(['upgrade-studio', 'upgrade-cli', 'run-auto-edit-doctor']);
+export const PROTOCOL_ERROR_CODE = 'host-protocol-incompatible';
 export const DEFAULT_STUDIO_PORT = 4747;
 export const DISCOVERY_TIMEOUT_MS = 1500;
 export const REQUEST_TIMEOUT_MS = 15000;
@@ -92,25 +101,63 @@ export function cliPackageVersion() {
   return cachedPackageVersion;
 }
 
-/** Parse `major.minor.patch[-pre][+build]`; returns `{major, minor, patch}` or null. */
-function parseVersion(version) {
-  if (typeof version !== 'string') return null;
-  const match = /^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.exec(version.trim());
-  if (!match) return null;
-  const major = Number(match[1]);
-  const minor = Number(match[2]);
-  const patch = Number(match[3]);
-  if (![major, minor, patch].every((n) => Number.isSafeInteger(n) && n >= 0)) return null;
-  return { major, minor, patch };
+/** Classify the health `protocol` field: compatible, missing, invalid or incompatible (format is `name/version`). */
+export function classifyProtocol(health) {
+  const raw = health?.protocol;
+  if (raw === undefined || raw === null || (typeof raw === 'string' && raw.trim() === '')) {
+    return { status: 'missing', reason: 'protocol-missing', protocol: null, supported: [...SUPPORTED_PROTOCOLS] };
+  }
+  if (typeof raw !== 'string') {
+    return { status: 'invalid', reason: 'protocol-invalid', protocol: null, actual: raw, supported: [...SUPPORTED_PROTOCOLS] };
+  }
+  const protocol = raw.trim();
+  if (!/^[a-z][a-z0-9.-]*\/[1-9]\d*$/.test(protocol)) {
+    return { status: 'invalid', reason: 'protocol-invalid', protocol, supported: [...SUPPORTED_PROTOCOLS] };
+  }
+  if (SUPPORTED_PROTOCOLS.includes(protocol)) {
+    return { status: 'compatible', reason: null, protocol, supported: [...SUPPORTED_PROTOCOLS] };
+  }
+  return { status: 'incompatible', reason: 'protocol-incompatible', protocol, supported: [...SUPPORTED_PROTOCOLS] };
 }
 
-/** Discovery version rule (documented above): compatible protocol marker OR matching semver major. */
-function versionCompatible(health) {
-  if (typeof health?.protocol === 'string' && health.protocol === HOST_PROTOCOL) return true;
-  const remote = parseVersion(health?.version);
-  const local = parseVersion(cliPackageVersion());
-  if (!remote || !local) return false;
-  return remote.major === local.major;
+/** Protocol status of a host object (discovered hosts carry it; raw host objects are classified from `protocol`). */
+function protocolInfoOfHost(host) {
+  if (host?.protocolStatus) {
+    return {
+      status: host.protocolStatus,
+      reason: host.protocolReason ?? `protocol-${host.protocolStatus}`,
+      protocol: host.protocol ?? null,
+      supported: Array.isArray(host.supportedProtocols) ? [...host.supportedProtocols] : [...SUPPORTED_PROTOCOLS],
+    };
+  }
+  const verdict = classifyProtocol(host);
+  return { status: verdict.status, reason: verdict.reason, protocol: verdict.protocol, supported: verdict.supported };
+}
+
+/** Fail-closed error for a host write when the host protocol is missing, invalid or incompatible. */
+function protocolBlockedError(host) {
+  const info = protocolInfoOfHost(host);
+  const origin = host?.origin ?? 'the host';
+  const message = info.status === 'missing'
+    ? `OpenFilm Studio at ${origin} does not advertise an API protocol; upgrade Studio or the CLI before writing (supported: ${info.supported.join(', ')})`
+    : info.status === 'invalid'
+      ? `OpenFilm Studio at ${origin} advertises an invalid API protocol; upgrade Studio or the CLI before writing (supported: ${info.supported.join(', ')})`
+      : `OpenFilm Studio protocol ${info.protocol ?? '(unknown)'} is not compatible with this CLI (supported: ${info.supported.join(', ')}); upgrade Studio or the CLI before writing`;
+  return new AutoEditError(PROTOCOL_ERROR_CODE, message, {
+    exitCode: 4, retryable: false, where: 'host',
+    expected: info.supported,
+    actual: info.protocol,
+    data: {
+      code: PROTOCOL_ERROR_CODE,
+      reason: info.reason,
+      protocolStatus: info.status,
+      protocol: info.protocol,
+      supportedProtocols: info.supported,
+      studioVersion: host?.version ?? null,
+      details: { reason: info.reason, protocolStatus: info.status, protocol: info.protocol, supportedProtocols: info.supported },
+      nextActions: [...PROTOCOL_NEXT_ACTIONS],
+    },
+  });
 }
 
 /** `sha256(studioHome())` as hex, computed over the exact home string supplied. */
@@ -146,12 +193,13 @@ function timeoutError() {
  * Read or create `<home>/key` using Studio's algorithm (48 lowercase hex), without consulting process.env so an
  * injected home never touches the real ~/.openfilm.
  */
-function studioKeyAt(home) {
+function studioKeyAt(home, { create = true } = {}) {
   const file = `${home}${sep}key`;
   try {
     const key = readFileSync(file, 'utf8').trim();
     if (/^[0-9a-f]{48}$/.test(key)) return key;
   } catch { /* none yet */ }
+  if (!create) return null;
   const key = randomBytes(24).toString('hex');
   mkdirSync(home, { recursive: true });
   writeFileSync(file, key, { mode: 0o600 });
@@ -472,13 +520,8 @@ export async function discoverHost(options = {}) {
       data: { homeTag, origin, originSource, expectedHomeTag: homeTag, actualHomeTag: typeof body.home === 'string' ? body.home : null },
     });
   }
-  if (!versionCompatible(body)) {
-    throw hostUnavailable('version-incompatible', `Studio version ${typeof body.version === 'string' ? body.version : '(unknown)'} is not compatible with CLI version ${cliPackageVersion()}`, {
-      cause: 'version-incompatible', expected: parseVersion(cliPackageVersion())?.major ?? null,
-      actual: typeof body.version === 'string' ? body.version : null,
-      data: { homeTag, origin, originSource, cliVersion: cliPackageVersion(), studioVersion: typeof body.version === 'string' ? body.version : null, protocol: typeof body.protocol === 'string' ? body.protocol : null },
-    });
-  }
+  const protocolVerdict = classifyProtocol(body);
+  const readOnly = options.readOnly === true;
 
   const agentEnv = typeof env?.OPENFILM_AGENT === 'string' ? env.OPENFILM_AGENT.trim() : '';
   const runAgentKey = run && run.keyKind === 'agent' && typeof run.key === 'string' && run.key ? run.key : null;
@@ -489,11 +532,16 @@ export async function discoverHost(options = {}) {
   try {
     if (agentEnv) {
       if (runAgentKey) { key = runAgentKey; identity = 'agent'; identitySource = 'run-json'; }
-      else { key = agentKeyOf(studioKeyAt(home)); identity = 'agent'; identitySource = 'studio-key'; }
+      else {
+        const stored = studioKeyAt(home, { create: !readOnly });
+        key = stored ? agentKeyOf(stored) : null;
+        identity = key ? 'agent' : null;
+        identitySource = key ? 'studio-key' : 'none';
+      }
     } else {
-      key = studioKeyAt(home);
-      identity = 'person';
-      identitySource = 'studio-key';
+      key = studioKeyAt(home, { create: !readOnly });
+      identity = key ? 'person' : null;
+      identitySource = key ? 'studio-key' : 'none';
       if (runAgentKey) fallbackAgentKey = runAgentKey;
     }
   } catch (error) {
@@ -506,9 +554,12 @@ export async function discoverHost(options = {}) {
   const host = {
     origin,
     version: typeof body.version === 'string' ? body.version : null,
-    ...(typeof body.protocol === 'string' ? { protocol: body.protocol } : {}),
+    protocol: protocolVerdict.protocol,
+    protocolStatus: protocolVerdict.status,
+    ...(protocolVerdict.reason ? { protocolReason: protocolVerdict.reason } : {}),
+    supportedProtocols: [...SUPPORTED_PROTOCOLS],
     ...(Number.isInteger(run?.pid) ? { pid: run.pid } : {}),
-    ...(body.app === true || run?.app === true ? { app: true } : {}),
+    app: body.app === true || run?.app === true,
     ...(run?.keyKind === 'agent' ? { keyKind: 'agent' } : {}),
     originSource,
     homeTag,
@@ -516,7 +567,7 @@ export async function discoverHost(options = {}) {
     identitySource,
   };
   if (fallbackAgentKey) defineSecret(host, 'fallbackAgentKey', fallbackAgentKey);
-  defineSecret(host, 'key', key);
+  if (key) defineSecret(host, 'key', key);
   return host;
 }
 
@@ -526,9 +577,12 @@ function safeHostInfo(host, state = null) {
   return {
     origin: host.origin,
     version: host.version ?? null,
-    ...(host.protocol !== undefined ? { protocol: host.protocol } : {}),
+    protocol: host.protocol ?? null,
+    protocolStatus: host.protocolStatus ?? 'missing',
+    ...(host.protocolReason ? { protocolReason: host.protocolReason } : {}),
+    supportedProtocols: Array.isArray(host.supportedProtocols) ? [...host.supportedProtocols] : [...SUPPORTED_PROTOCOLS],
     ...(host.pid !== undefined ? { pid: host.pid } : {}),
-    ...(host.app === true ? { app: true } : {}),
+    app: host.app === true,
     ...(host.keyKind ? { keyKind: host.keyKind } : {}),
     originSource: host.originSource ?? null,
     homeTag: host.homeTag ?? null,
@@ -1026,6 +1080,11 @@ async function doRequest(state, route, body, opts = {}) {
       exitCode: 2, where: 'method', data: { code: 'usage', reason: 'invalid-method', nextActions: ['pass-a-valid-http-method'] },
     });
   }
+  // Read-only requests continue on a protocol mismatch; any write or non-dry-run mutation fails closed before HTTP.
+  const readOnlyRequest = method === 'GET' || method === 'HEAD' || (isRecord(body) && body.dryRun === true);
+  if (!readOnlyRequest && protocolInfoOfHost(state.host).status !== 'compatible') {
+    throw protocolBlockedError(state.host);
+  }
   const binding = state.projectId ? { projectId: state.projectId } : await resolveBinding(state, state.projectRoot, opts);
   const url = `${state.host.origin}/api/projects/${encodeURIComponent(binding.projectId)}/${normalizedRoute}`;
   const opId = opIdOfBody(body);
@@ -1087,6 +1146,11 @@ async function buildReport(state, projectRoot, opts = {}) {
     origin: null,
     version: null,
     protocol: null,
+    protocolStatus: null,
+    protocolReason: null,
+    supportedProtocols: [...SUPPORTED_PROTOCOLS],
+    protocolSupported: false,
+    protocolError: null,
     pid: null,
     app: false,
     keyKind: null,
@@ -1107,10 +1171,17 @@ async function buildReport(state, projectRoot, opts = {}) {
   }
   const host = safeHostInfo(state.host, state);
   /** @type {any} */
+  const protocolInfo = protocolInfoOfHost(state.host);
   const report = {
     ...unavailableBase,
     ...host,
     available: true,
+    protocolSupported: protocolInfo.status === 'compatible',
+    protocolReason: protocolInfo.reason,
+    protocolError: protocolInfo.status === 'compatible' ? null : (() => {
+      const blocked = protocolBlockedError(state.host);
+      return { code: blocked.code, message: blocked.message, reason: protocolInfo.reason, protocolStatus: protocolInfo.status, protocol: protocolInfo.protocol, supportedProtocols: protocolInfo.supported };
+    })(),
   };
   try {
     const binding = await resolveBinding(state, projectRoot ?? state.projectRoot, opts);
@@ -1138,7 +1209,7 @@ async function buildReport(state, projectRoot, opts = {}) {
  * @param {{
  *   projectRoot?: string, env?: Record<string, string | undefined>, fetchImpl?: Function, home?: string,
  *   now?: () => number, timeoutMs?: number, discoveryTimeoutMs?: number, retries?: number,
- *   pidAlive?: (pid: number) => boolean, cwd?: string,
+ *   pidAlive?: (pid: number) => boolean, cwd?: string, readOnly?: boolean,
  * }} [options]
  */
 export async function createHostClient(options = {}) {
@@ -1154,7 +1225,7 @@ export async function createHostClient(options = {}) {
   try {
     host = await discoverHost({
       env, home, fetchImpl, timeoutMs: discoveryTimeoutMs,
-      now: options.now, pidAlive: options.pidAlive,
+      now: options.now, pidAlive: options.pidAlive, readOnly: options.readOnly === true,
     });
   } catch (error) {
     discoveryError = error instanceof AutoEditError ? error
@@ -1220,6 +1291,11 @@ export async function createHostClient(options = {}) {
           origin: null,
           version: null,
           protocol: null,
+          protocolStatus: null,
+          protocolReason: null,
+          supportedProtocols: [...SUPPORTED_PROTOCOLS],
+          protocolSupported: false,
+          protocolError: null,
           pid: null,
           app: false,
           keyKind: null,

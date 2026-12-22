@@ -31,6 +31,7 @@ import { CoverFilmError, coverFolder, coverFrame, coverLook, coverLooks, coverPi
 import { readPage, writePage } from './page-text.mjs';
 import { FileError, bringIn, collect, extractAudio, freezeFrame, importFile, inside, listFiles, makeFolder, moveCheck, moveFile, readable, relink, trashFile } from './files.mjs';
 import { mediaReferences } from '../../src/media-links.mjs';
+import { STUDIO_API_PROTOCOL } from '../../src/auto-edit/core.mjs';
 import { ExportError, createExports, draftApps, exportCapabilities, exportsRoot, projectSizes, renderDefaults } from './exports.mjs';
 import { MediaError, frame, loudness, mixLoudness, mixedWaveform, poster, probe, waveform } from './derived.mjs';
 import { HistoryError, checkoutVersion, copyVersion, deleteVersions, discardChanges, keepAside, log, recoverVersions, restoreFilm, saveVersion, status as historyStatus, versionFilesChanged } from './history.mjs';
@@ -285,7 +286,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     /* which Studio this is: the CLI replaces an older one, and finds its own home's when run.json is gone. Asked
        without the key, so it says nothing of the machine: its home only as a digest (homeTag), no process id */
     /* `app`: the desktop app's Studio, which updates with the app (`openfilm update` says so instead) */
-    if (path === '/api/health') return json(res, 200, { product: 'openfilm-studio', version: VERSION, home: homeTag(), filmOrigin, ...(stays ? { app: true } : {}) });
+    if (path === '/api/health') return json(res, 200, { product: 'openfilm-studio', protocol: STUDIO_API_PROTOCOL, version: VERSION, home: homeTag(), filmOrigin, ...(stays ? { app: true } : {}) });
     /* a browser signs in with the key it was given: Studio's (the person's), or the agents' (a browser an agent opened
        Studio in, which has all but the person's say) */
     const signIn = (/** @type {string} */ k) => [`${COOKIE}=${k}; Path=/; HttpOnly; SameSite=Strict`, `${FRAMED}=${k}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned`];
