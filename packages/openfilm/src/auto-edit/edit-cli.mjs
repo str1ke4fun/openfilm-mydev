@@ -6,8 +6,8 @@
  * Exit status: 0 done; 1 rejected (film-invalid, op-invalid, locked-track, host-unavailable, reconcile-required);
  * 2 usage (bad arguments, bad JSON, missing --base-hash, opid-reused, op-not-found); 3 baseline conflict
  * (base-stale, clip-gone, guard-failed, busy); 4 needs a person or the plan layer (preserve-hit, needs-confirm,
- * over-budget, undo-blocked). JSON envelopes use schema `openfilm.edit/1`; success data fields are mirrored at the
- * top level of the envelope and error data fields are merged into both `error` and the top level.
+ * over-budget, undo-blocked). JSON output is one `openfilm.cli-result/2` line (SPEC-032 §5.8) whose `data` carries
+ * the `openfilm.edit/1` payload plus `data.familySchema`; error payload fields live in `error.details`.
  */
 import { spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
@@ -15,13 +15,16 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs as nodeParseArgs } from 'node:util';
 import {
-  AutoEditError, asAutoEditError, errorEnvelope, envelope, filmHashOf, filmRevOf, findProjectRoot, requireHash,
+  AutoEditError, asAutoEditError, cliError, cliResult, filmHashOf, filmRevOf, findProjectRoot,
+  normalizeOpsInput, normalizeTaskFlags, requireHash,
 } from './core.mjs';
+import { renderHelp } from './command-registry.mjs';
 import { generateOpId } from './trials.mjs';
 import { createHostClient } from './host-client.mjs';
 import { EDIT_CLI_SCHEMA, runOpsWrite, runUndo, readFilmState, applyOpsChecked, opsHashOf, confirmToken } from '../../plugins/edit/apply.mjs';
 import { classifyChanges, formatDiff, preserveHitsFor, readPreserve } from '../../plugins/edit/diff.mjs';
 import { checkLockedTracks, resolveHost } from '../../plugins/edit/gate.mjs';
+import { runGuard } from './guard.mjs';
 import {
   translateMove, translateRipple, translateTrim, translateSplit, translateRemove, translateSpeed,
   translateVolume, translateTrack, translateStash, translateUnstash, translateDetach,
@@ -31,30 +34,9 @@ import { planAdd, addedLines } from '../../plugins/edit/add.mjs';
 
 export { EDIT_CLI_SCHEMA };
 
-export const EDIT_CLI_HELP = `openfilm edit <command> [options] [--json]
+export const EDIT_CLI_HELP = renderHelp('edit');
 
-  look [what] [t | a-b]                the same look as \`openfilm look\`
-  add <file...>                        put project files in the film (same output as before)
-  apply <ops.json|-> [--base-hash sha256:<64hex>] [--base-rev <16hex>] [--op-id <id>]
-        [--rebase] [--dry-run] [--confirm <token>] [--note <text>] [--json]
-  move <id> --at <s> [--track n] [--ripple]
-  trim <id> [--start s] [--end s]
-  split <id> --at <s> [--rest-id <id>]
-  remove <id...>
-  speed <id> <x>
-  volume <id> (<x> | --db <n>)
-  track <n> --lock|--hide|--mute [--off]
-  stash <id> | unstash <id> | detach <id>
-  log [opId] | diff <ops.json|-> | gate <ops.json|-> | undo <opId> [--base-hash sha256:<64hex>] [--op-id <id>]
-
-  Write commands accept --base-hash, --base-rev, --op-id, --confirm, --note, --task-id, --candidate-id and
-  --dry-run. Exit status: 0 done, 1 rejected, 2 usage, 3 film changed or guard failed (re-read and retry),
-  4 needs a person or the plan layer (preserve-hit, needs-confirm, over-budget, undo-blocked).`;
-
-const LOOK_HELP = `openfilm edit look [what] [t | a-b]
-
-  The same look as \`openfilm look\`: draws the film (or one frame, or a range), checks it while drawing and
-  prints what is wrong before the path of the picture.`;
+const LOOK_HELP = renderHelp('edit', { sub: 'look' });
 
 const USAGE_CODE = 'usage';
 
@@ -143,30 +125,24 @@ async function loadJsonInput(io, cwd, file, what) {
     }
   }
   try {
-    const value = JSON.parse(text.replace(/^﻿/, ''));
-    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('the input has to be a JSON object');
-    return value;
+    return JSON.parse(text.replace(/^\uFEFF/, ''));
   } catch (e) {
-    throw new AutoEditError(USAGE_CODE, `${what} input is not valid JSON: ${/** @type {Error} */ (e).message}`, {
-      exitCode: 2, where: 'input', data: { code: USAGE_CODE, reason: 'invalid-input' },
+    throw new AutoEditError('invalid-json', `${what} input is not valid JSON: ${/** @type {Error} */ (e).message}`, {
+      exitCode: 2, where: 'input', data: { code: 'invalid-json', where: 'input', reason: 'syntax' },
     });
   }
 }
 
-/** Build the success envelope with the data fields mirrored at the top level. */
+/** Build the `openfilm.cli-result/2` success envelope from a command payload. */
 function successEnvelope(command, data) {
   const warnings = Array.isArray(data?.warnings) ? data.warnings : [];
-  const status = typeof data?.status === 'string' ? data.status : 'ok';
-  const base = envelope({ schema: EDIT_CLI_SCHEMA, command, status, data, warnings, nextActions: [] });
-  return { ...data, ...base };
+  const status = data?.status === 'partial' ? 'partial' : 'ok';
+  return cliResult({ command, status, data: { ...data, familySchema: EDIT_CLI_SCHEMA }, warnings, nextActions: [] });
 }
 
-/** Build the error envelope with error.data merged into `error` and the top level. */
+/** Build the `openfilm.cli-result/2` error envelope; `error.details` carries the typed error data. */
 function failureEnvelope(command, err) {
-  const errData = err.data && typeof err.data === 'object' && !Array.isArray(err.data) ? err.data : null;
-  const base = errorEnvelope({ schema: EDIT_CLI_SCHEMA, command, error: err, data: errData });
-  const mergedError = { ...base.error, ...(errData ?? {}), code: base.error.code };
-  return { ...(errData ?? {}), ...base, error: mergedError };
+  return cliError({ command, error: err });
 }
 
 function hintsFor(err) {
@@ -202,7 +178,7 @@ function nowOf(io) {
 function humanDryRun(data) {
   /** @type {string[]} */
   const lines = [];
-  const d = formatDiff(data.diff);
+  const d = formatDiff(data.diff, data.changed);
   if (d) lines.push(d);
   if (data.preserveHits?.length) lines.push(`preserve: ${data.preserveHits.map((/** @type {any} */ h) => `${h.clipId} (${h.reason})`).join(', ')}`);
   if (data.destructive?.length) lines.push(`destructive: ${data.destructive.map((/** @type {any} */ x) => `${x.id} (${x.kind})`).join(', ')}`);
@@ -221,7 +197,7 @@ function humanWrite(data) {
 }
 
 /** Shared options for every writing subcommand. */
-const COMMON_VALUES = ['base-hash', 'base-rev', 'op-id', 'confirm', 'note', 'task-id', 'candidate-id'];
+const COMMON_VALUES = ['base-hash', 'base-rev', 'op-id', 'confirm', 'note', 'task', 'task-id', 'candidate-id'];
 const COMMON_FLAGS = ['dry-run'];
 
 /**
@@ -239,7 +215,7 @@ function commonWrite(opts) {
     opId: opts['op-id'],
     confirm: opts.confirm ?? null,
     note: opts.note ?? null,
-    taskId: opts['task-id'] ?? null,
+    taskId: normalizeTaskFlags(opts),
     candidateId: opts['candidate-id'] ?? null,
     dryRun: opts['dry-run'] === true,
   };
@@ -369,6 +345,55 @@ async function runLook(rest, io, json) {
 }
 
 /**
+ * Parse `openfilm edit` arguments without touching the project. Exposed for the registry parser smoke test
+ * (SPEC-032 §5.8); required values are validated by `editCli`.
+ * @param {string[]} argv
+ * @returns {{ sub: string, command: string, help: 'top' | 'sub' | false, json: boolean, opts: Record<string, any> }}
+ */
+export function parseEditArgs(argv = []) {
+  const raw = Array.isArray(argv) ? argv.map(String) : [];
+  const json = raw.includes('--json');
+  const args = raw.filter((a) => a !== '--json');
+  const sub = args[0] ?? '';
+  const rest = args.slice(1);
+  if (!sub || sub === '--help' || sub === '-h' || sub === 'help') {
+    return { sub: 'edit', command: 'edit', help: 'top', json, opts: { _: [] } };
+  }
+  if (rest.includes('--help') || rest.includes('-h')) {
+    return { sub, command: `edit ${sub}`, help: 'sub', json, opts: { _: [] } };
+  }
+  if (sub === 'look') {
+    const parsed = nodeParseArgs({ args: rest, allowPositionals: true, options: LOOK_OPTIONS });
+    return { sub, command: 'edit look', help: false, json, opts: { ...parsed.values, _: parsed.positionals } };
+  }
+  /** @type {Record<string, { values?: string[], flags?: string[], allowPositionals?: boolean }>} */
+  const specs = {
+    apply: { values: [...COMMON_VALUES], flags: ['rebase', 'dry-run', 'json'], allowPositionals: true },
+    diff: { values: ['base-hash', 'base-rev', 'task', 'task-id', 'candidate-id'], flags: ['json'], allowPositionals: true },
+    gate: { values: ['base-hash', 'base-rev', 'task', 'task-id', 'candidate-id'], flags: ['json'], allowPositionals: true },
+    undo: { values: ['base-hash', 'op-id', 'confirm', 'note'], flags: ['json'], allowPositionals: true },
+    log: { flags: ['json'], allowPositionals: true },
+    add: { values: COMMON_VALUES, flags: [...COMMON_FLAGS, 'json'], allowPositionals: true },
+    move: { values: [...COMMON_VALUES, 'at', 'track'], flags: [...COMMON_FLAGS, 'ripple', 'json'], allowPositionals: true },
+    trim: { values: [...COMMON_VALUES, 'start', 'end'], flags: [...COMMON_FLAGS, 'json'], allowPositionals: true },
+    split: { values: [...COMMON_VALUES, 'at', 'rest-id'], flags: [...COMMON_FLAGS, 'json'], allowPositionals: true },
+    remove: { values: COMMON_VALUES, flags: [...COMMON_FLAGS, 'json'], allowPositionals: true },
+    speed: { values: COMMON_VALUES, flags: [...COMMON_FLAGS, 'json'], allowPositionals: true },
+    volume: { values: [...COMMON_VALUES, 'db'], flags: [...COMMON_FLAGS, 'json'], allowPositionals: true },
+    track: { values: COMMON_VALUES, flags: [...COMMON_FLAGS, 'lock', 'hide', 'mute', 'off', 'json'], allowPositionals: true },
+    stash: { values: COMMON_VALUES, flags: [...COMMON_FLAGS, 'json'], allowPositionals: true },
+    unstash: { values: COMMON_VALUES, flags: [...COMMON_FLAGS, 'json'], allowPositionals: true },
+    detach: { values: COMMON_VALUES, flags: [...COMMON_FLAGS, 'json'], allowPositionals: true },
+  };
+  const spec = specs[sub];
+  if (!spec) {
+    throw usage(`unknown edit subcommand "${sub}"; expected apply, add, look, move, trim, split, remove, speed, volume, track, stash, unstash, detach, log, diff, gate or undo`, 'subcommand', sub);
+  }
+  const opts = parseArgs(rest, spec);
+  return { sub, command: `edit ${sub}`, help: false, json, opts };
+}
+
+/**
  * Run one `openfilm edit` invocation.
  * @param {string[]} argv
  * @param {{
@@ -387,22 +412,24 @@ export async function editCli(argv = [], io = {}) {
   const args = raw.filter((a) => a !== '--json');
   const sub = args[0] ?? '';
   const rest = args.slice(1);
-  const command = sub ? `edit ${sub}` : 'edit';
+  let command = sub ? `edit ${sub}` : 'edit';
   const cwd = /** @type {any} */ (io)?.cwd ?? process.cwd();
 
   if (sub === 'look') return runLook(rest, io, json);
 
   try {
-    if (!sub || sub === '--help' || sub === '-h' || sub === 'help') {
-      if (json) outLine(io, JSON.stringify(envelope({ schema: EDIT_CLI_SCHEMA, command: 'edit', data: { usage: EDIT_CLI_HELP } })));
-      else outLine(io, EDIT_CLI_HELP);
+    const parsed = parseEditArgs(raw);
+    command = parsed.command;
+    if (parsed.help) {
+      if (json) {
+        outLine(io, JSON.stringify(cliResult({
+          command: parsed.help === 'top' ? 'edit' : command,
+          data: { usage: EDIT_CLI_HELP, familySchema: EDIT_CLI_SCHEMA },
+        })));
+      } else outLine(io, EDIT_CLI_HELP);
       return 0;
     }
-    if (rest.includes('--help') || rest.includes('-h')) {
-      if (json) outLine(io, JSON.stringify(envelope({ schema: EDIT_CLI_SCHEMA, command, data: { usage: EDIT_CLI_HELP } })));
-      else outLine(io, EDIT_CLI_HELP);
-      return 0;
-    }
+    const parsedOpts = parsed.opts;
 
     const root = findProjectRoot(cwd);
     /** Controlled writes go through Studio when no legacy injected host is present. */
@@ -435,61 +462,65 @@ export async function editCli(argv = [], io = {}) {
     const now = nowOf(io);
 
     if (sub === 'apply') {
-      const opts = parseArgs(rest, {
-        values: [...COMMON_VALUES], flags: ['rebase', 'dry-run', 'json'], allowPositionals: true,
-      });
+      const opts = parsedOpts;
       if (opts._.length !== 1) throw usage('apply needs exactly one <ops.json|-> argument', 'input', opts._);
       const input = await loadJsonInput(io, cwd, opts._[0], 'apply');
-      if (!Array.isArray(input.ops)) throw usage('apply input needs an "ops" array', 'ops');
-      const baseHash = opts['base-hash'] ?? input.baseHash ?? null;
-      const baseRev = opts['base-rev'] ?? input.baseRev ?? null;
-      const opId = opts['op-id'] ?? input.opId ?? generateOpId(now ?? Date.now());
-      const note = opts.note ?? input.note ?? null;
-      const taskId = opts['task-id'] ?? input.taskId ?? null;
-      const candidateId = opts['candidate-id'] ?? input.candidateId ?? null;
+      const ops = normalizeOpsInput(input, { what: 'apply' });
+      const inputObj = Array.isArray(input) ? {} : input;
+      const baseHash = opts['base-hash'] ?? inputObj.baseHash ?? null;
+      const baseRev = opts['base-rev'] ?? inputObj.baseRev ?? null;
+      const opId = opts['op-id'] ?? inputObj.opId ?? generateOpId(now ?? Date.now());
+      const note = opts.note ?? inputObj.note ?? null;
+      const taskId = normalizeTaskFlags(opts) ?? inputObj.taskId ?? null;
+      const candidateId = opts['candidate-id'] ?? inputObj.candidateId ?? null;
+      const expect = inputObj.expect ?? {};
       const dryRun = opts['dry-run'] === true;
       if (!dryRun && usesHostClient()) {
         const client = await hostClient();
         const result = await client.request('auto-edit/edit/apply', applyRequestBody({
-          action: 'edit.apply', opId, ops: input.ops, baseHash, baseRev, rebase: opts.rebase === true,
-          expect: input.expect ?? {}, confirm: opts.confirm ?? null, note, taskId, candidateId,
+          action: 'edit.apply', opId, ops, baseHash, baseRev, rebase: opts.rebase === true,
+          expect, confirm: opts.confirm ?? null, note, taskId, candidateId,
         }));
         data = unwrapHostResult(result);
       } else {
         data = await runOpsWrite(root, {
-          io, command, action: 'edit.apply', opId, ops: input.ops,
+          io, command, action: 'edit.apply', opId, ops,
           requestedBaseHash: baseHash, requestedBaseRev: baseRev, rebase: opts.rebase === true,
-          expect: input.expect ?? {}, dryRun, confirm: opts.confirm ?? null,
+          expect, dryRun, confirm: opts.confirm ?? null,
           note, taskId, candidateId, now,
         });
       }
       human = data.dryRun ? humanDryRun(data) : humanWrite(data);
     } else if (sub === 'diff' || sub === 'gate') {
-      const opts = parseArgs(rest, {
-        values: ['base-hash', 'base-rev', 'task-id', 'candidate-id'], flags: ['json'], allowPositionals: true,
-      });
+      const opts = parsedOpts;
       if (opts._.length !== 1) throw usage(`${sub} needs exactly one <ops.json|-> argument`, 'input', opts._);
       const input = await loadJsonInput(io, cwd, opts._[0], sub);
-      if (!Array.isArray(input.ops)) throw usage(`${sub} input needs an "ops" array`, 'ops');
+      const ops = normalizeOpsInput(input, { what: sub });
+      const inputObj = Array.isArray(input) ? {} : input;
+      const taskId = normalizeTaskFlags(opts) ?? inputObj.taskId ?? null;
       if (sub === 'diff') {
         data = await runOpsWrite(root, {
-          io, command, action: 'edit.diff', opId: generateOpId(now ?? Date.now()), ops: input.ops,
-          requestedBaseHash: opts['base-hash'] ?? input.baseHash ?? null,
-          requestedBaseRev: opts['base-rev'] ?? input.baseRev ?? null,
-          rebase: false, expect: input.expect ?? {}, dryRun: true, confirm: null, note: null,
-          taskId: opts['task-id'] ?? input.taskId ?? null, candidateId: opts['candidate-id'] ?? input.candidateId ?? null, now,
+          io, command, action: 'edit.diff', opId: generateOpId(now ?? Date.now()), ops,
+          requestedBaseHash: opts['base-hash'] ?? inputObj.baseHash ?? null,
+          requestedBaseRev: opts['base-rev'] ?? inputObj.baseRev ?? null,
+          rebase: false, expect: inputObj.expect ?? {}, dryRun: true, confirm: null, note: null,
+          taskId, candidateId: opts['candidate-id'] ?? inputObj.candidateId ?? null, now,
         });
         human = humanDryRun(data);
       } else {
         /* read-only gate report: never throws for stale / preserve / locked / destructive */
         const loaded = await readFilmState(root);
-        const after = applyOpsChecked(loaded.value, input.ops);
-        const cls = classifyChanges(loaded.value, after, input.ops);
+        const after = applyOpsChecked(loaded.value, ops);
+        const cls = classifyChanges(loaded.value, after, ops);
         const preserveInfo = await readPreserve(root, { env: io?.env ?? process.env });
-        const preserveHits = preserveHitsFor(loaded.value, after, cls.classes, preserveInfo.preserve);
-        const violations = checkLockedTracks({ before: loaded.value, ops: input.ops });
-        const baseHashFlag = opts['base-hash'] ?? input.baseHash ?? null;
-        const baseRevFlag = opts['base-rev'] ?? input.baseRev ?? null;
+        const guard = await runGuard({
+          root, before: loaded.value, after, ops, classes: cls.classes, env: io?.env ?? process.env,
+          throwOnHit: false, taskId, candidateId: opts['candidate-id'] ?? inputObj.candidateId ?? null,
+        });
+        const preserveHits = guard.hits;
+        const violations = guard.lockedViolations;
+        const baseHashFlag = opts['base-hash'] ?? inputObj.baseHash ?? null;
+        const baseRevFlag = opts['base-rev'] ?? inputObj.baseRev ?? null;
         /** @type {any} */
         const base = { baseHash: null, baseRev: null, filmHash: loaded.hash, filmRev: loaded.rev, match: null, stale: false };
         if (baseHashFlag != null) {
@@ -504,8 +535,8 @@ export async function editCli(argv = [], io = {}) {
           base.match = [loaded.rev, loaded.hash, loaded.hash.slice(7)].includes(want);
           base.stale = !base.match;
         }
-        const opsHash = opsHashOf(input.ops);
-        const token = cls.destructive.length ? confirmToken(loaded.hash, input.ops) : null;
+        const opsHash = opsHashOf(ops);
+        const token = cls.destructive.length ? confirmToken(loaded.hash, ops) : null;
         /** Read-only host report: never prompts, never writes, never leaks the key. */
         let hostInfo = { available: Boolean(resolveHost(io)) };
         if (usesHostClient()) {
@@ -523,6 +554,9 @@ export async function editCli(argv = [], io = {}) {
           diff: cls.diff, changed: cls.changed,
           preserve: { status: preserveInfo.status, hits: preserveHits },
           preserveHits,
+          hits: guard.hits,
+          affectedRanges: guard.affectedRanges,
+          checked: guard.checked,
           locked: { ok: violations.length === 0, violations },
           destructive: cls.destructive,
           confirm: token ? { required: true, token, baseHash: loaded.hash, opsHash, reasons: cls.destructive } : null,
@@ -530,7 +564,7 @@ export async function editCli(argv = [], io = {}) {
           warnings: [...(preserveInfo.warnings ?? [])],
         };
         const lines = [];
-        const d = formatDiff(data.diff);
+        const d = formatDiff(data.diff, data.changed);
         if (d) lines.push(d);
         if (preserveHits.length) lines.push(`preserve: ${preserveHits.map((/** @type {any} */ h) => `${h.clipId} (${h.reason})`).join(', ')}`);
         for (const v of violations) lines.push(`locked: ${v.message} (${v.clipId ?? v.reason})`);
@@ -540,9 +574,7 @@ export async function editCli(argv = [], io = {}) {
         human = lines.join('\n');
       }
     } else if (sub === 'undo') {
-      const opts = parseArgs(rest, {
-        values: ['base-hash', 'op-id', 'confirm', 'note'], flags: ['json'], allowPositionals: true,
-      });
+      const opts = parsedOpts;
       if (opts._.length !== 1) throw usage('undo needs exactly one <opId> argument', 'opId', opts._);
       if (usesHostClient()) {
         const client = await hostClient();
@@ -561,7 +593,7 @@ export async function editCli(argv = [], io = {}) {
       }
       human = humanWrite(data);
     } else if (sub === 'log') {
-      const opts = parseArgs(rest, { flags: ['json'], allowPositionals: true });
+      const opts = parsedOpts;
       if (opts._.length > 1) throw usage('log takes at most one <opId>', 'opId', opts._);
       const log = await readEditLog(root);
       if (opts._.length === 1) {
@@ -579,7 +611,7 @@ export async function editCli(argv = [], io = {}) {
         human = formatLog(log.events);
       }
     } else if (sub === 'add') {
-      const opts = parseArgs(rest, { values: COMMON_VALUES, flags: [...COMMON_FLAGS, 'json'], allowPositionals: true });
+      const opts = parsedOpts;
       const opts2 = commonWrite(opts);
       if (!opts._.length) throw usage('Name the files to add.', 'files');
       const files = opts._.map(String);
@@ -636,52 +668,44 @@ export async function editCli(argv = [], io = {}) {
       };
 
       if (sub === 'move') {
-        const opts = parseArgs(rest, {
-          values: [...COMMON_VALUES, 'at', 'track'], flags: [...COMMON_FLAGS, 'ripple', 'json'], allowPositionals: true,
-        });
+        const opts = parsedOpts;
         if (opts._.length !== 1) throw usage('move needs exactly one <id>', 'id', opts._);
         if (opts.at === undefined) throw usage('move needs --at <seconds>', '--at');
         const id = opts._[0];
         await write(opts, (value) => (opts.ripple ? translateRipple(value, { id, at: opts.at, track: opts.track }) : translateMove(value, { id, at: opts.at, track: opts.track })),
           { human: (d) => `moved ${id} to ${opts.at} s${opts.track ? ` on track ${opts.track}` : ''}  ${humanWrite(d)}` });
       } else if (sub === 'trim') {
-        const opts = parseArgs(rest, {
-          values: [...COMMON_VALUES, 'start', 'end'], flags: [...COMMON_FLAGS, 'json'], allowPositionals: true,
-        });
+        const opts = parsedOpts;
         if (opts._.length !== 1) throw usage('trim needs exactly one <id>', 'id', opts._);
         const id = opts._[0];
         await write(opts, (value) => translateTrim(value, { id, start: opts.start, end: opts.end }),
           { human: (d) => `trimmed ${id}${opts.start !== undefined ? ` start ${opts.start}` : ''}${opts.end !== undefined ? ` end ${opts.end}` : ''}  ${humanWrite(d)}` });
       } else if (sub === 'split') {
-        const opts = parseArgs(rest, {
-          values: [...COMMON_VALUES, 'at', 'rest-id'], flags: [...COMMON_FLAGS, 'json'], allowPositionals: true,
-        });
+        const opts = parsedOpts;
         if (opts._.length !== 1) throw usage('split needs exactly one <id>', 'id', opts._);
         if (opts.at === undefined) throw usage('split needs --at <seconds>', '--at');
         const id = opts._[0];
         await write(opts, (value) => translateSplit(value, { id, at: opts.at, restId: opts['rest-id'] }),
           { human: (d) => `split ${id} at ${opts.at} s  ${humanWrite(d)}` });
       } else if (sub === 'remove') {
-        const opts = parseArgs(rest, { values: COMMON_VALUES, flags: [...COMMON_FLAGS, 'json'], allowPositionals: true });
+        const opts = parsedOpts;
         const ids = opts._.map(String);
         await write(opts, () => translateRemove(ids), { human: (d) => `removed ${ids.join(', ')}  ${humanWrite(d)}` });
       } else if (sub === 'speed') {
-        const opts = parseArgs(rest, { values: COMMON_VALUES, flags: [...COMMON_FLAGS, 'json'], allowPositionals: true });
+        const opts = parsedOpts;
         if (opts._.length !== 2) throw usage('speed needs <id> <x>', 'arguments', opts._);
         const [id, x] = opts._;
         await write(opts, (value) => translateSpeed(value, { id, x }),
           { human: (d) => `set ${id} speed ${x}  ${humanWrite(d)}` });
       } else if (sub === 'volume') {
-        const opts = parseArgs(rest, { values: [...COMMON_VALUES, 'db'], flags: [...COMMON_FLAGS, 'json'], allowPositionals: true });
+        const opts = parsedOpts;
         if (opts._.length < 1 || opts._.length > 2) throw usage('volume needs <id> (<x> | --db <n>)', 'arguments', opts._);
         const id = opts._[0];
         const x = opts._.length === 2 ? opts._[1] : undefined;
         await write(opts, (value) => translateVolume(value, { id, x, db: opts.db }),
           { human: (d) => `set ${id} volume ${opts.db !== undefined ? `${opts.db} dB` : x}  ${humanWrite(d)}` });
       } else if (sub === 'track') {
-        const opts = parseArgs(rest, {
-          values: COMMON_VALUES, flags: [...COMMON_FLAGS, 'lock', 'hide', 'mute', 'off', 'json'], allowPositionals: true,
-        });
+        const opts = parsedOpts;
         if (opts._.length !== 1) throw usage('track needs exactly one <n>', 'n', opts._);
         const chosen = ['lock', 'hide', 'mute'].filter((f) => opts[f]);
         if (chosen.length !== 1) throw usage('track needs exactly one of --lock, --hide or --mute', 'track');
@@ -690,7 +714,7 @@ export async function editCli(argv = [], io = {}) {
         await write(opts, (value) => translateTrack(value, { n, field, off: opts.off === true }),
           { human: (d) => `track ${n} ${field}${opts.off ? ' off' : ''}  ${humanWrite(d)}` });
       } else if (sub === 'stash' || sub === 'unstash' || sub === 'detach') {
-        const opts = parseArgs(rest, { values: COMMON_VALUES, flags: [...COMMON_FLAGS, 'json'], allowPositionals: true });
+        const opts = parsedOpts;
         if (opts._.length !== 1) throw usage(`${sub} needs exactly one <id>`, 'id', opts._);
         const id = opts._[0];
         const translate = sub === 'stash' ? translateStash : sub === 'unstash' ? translateUnstash : translateDetach;

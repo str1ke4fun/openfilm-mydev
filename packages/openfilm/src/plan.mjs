@@ -959,9 +959,11 @@ export async function answerQuestion(project, { questionId, answer, expectedRevi
 }
 
 /**
- * Approve, ask for changes, or reject a plan (SPEC-023 §6.1, §6.8; SPEC-026 §5.4). Only a complete, fresh,
- * waiting plan can be decided. In copilot an agent decision is recorded but does not count; in autopilot an agent
- * decision binds to `policy: {mode, settingsHash}` and counts while the settings hash is unchanged.
+ * Approve, ask for changes, or reject a plan (SPEC-023 §6.1, §6.8; SPEC-026 §5.4; SPEC-032 §5.12). Only a complete,
+ * fresh, waiting plan can be decided. In autopilot an agent approve binds to `policy: {mode, settingsHash}` and counts
+ * while the settings hash is unchanged. Elsewhere (copilot, or a `cli` caller) an agent/CLI approve is ignored: nothing
+ * is written and the returned view carries `approvalOutcome: 'ignored'`, `reason: 'copilot-mode'`, `status: 'pending'`
+ * and `effectiveDecision: null`, so repeating the same request has no side effect.
  * @param {string} project
  * @param {{ action: 'approve' | 'revise' | 'reject', note?: string, expectedRevision: number, decidedBy?: string,
  *   via?: 'host' | 'agent', policy?: any, env?: Record<string, string | undefined>, tty?: boolean, stdinTTY?: boolean,
@@ -984,6 +986,21 @@ export async function decidePlan(project, { action, note, expectedRevision, ...r
     ...(actor.policy ? { policy: actor.policy } : {}),
     ...(view.plan.baseRev ? {} : { baseRevAtApproval: filmRevision(project, view.plan) ?? undefined }),
   };
+  // SPEC-032 §5.12: an agent/CLI approve that cannot form an effective approval in the current mode is ignored:
+  // no decision is recorded, the plan stays pending, and repeating the request returns the same ignored result.
+  if (action === 'approve' && actor.via === 'agent' && !isAgentPlanDecision(decision, actor.autonomy?.settingsHash)) {
+    return {
+      ...view,
+      status: 'pending',
+      effective: null,
+      effectiveDecision: null,
+      approvalOutcome: 'ignored',
+      reason: 'copilot-mode',
+      decisionRecorded: false,
+      guidance: 'the plan is still pending; a person must approve it in Studio (autopilot lets an agent approve only with an agent identity and a matching agent policy)',
+      nextActions: ['request-studio-approval', 'run-auto-edit-doctor'],
+    };
+  }
   const decisions = [...(Array.isArray(view.plan.decisions) ? view.plan.decisions : []), decision];
   return writePlan(project, { ...view.plan, decisions }, { expectedRevision, env: actor.env, autonomy: actor.autonomy });
 }

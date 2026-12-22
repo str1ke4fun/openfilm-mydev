@@ -4,10 +4,12 @@ import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { filmHtml } from '../film-doc.mjs';
 import { filmHashOf, filmRevOf } from './core.mjs';
+import { confirmToken } from './edits.mjs';
 import {
-  TASK_INPUT_SCHEMA, TASK_PROGRESS_SCHEMA, TASK_SCHEMA, amendTask, cancelTask, createTask, openTask, readTask,
+  TASK_INPUT_SCHEMA, TASK_PROGRESS_SCHEMA, TASK_SCHEMA, amendTask, bindFileBaseline, cancelTask, createTask, openTask, readTask,
   resumeTask, scanOperations, setPhase, taskStatus, updateProgress, validateTaskInput,
 } from './tasks.mjs';
 
@@ -156,7 +158,7 @@ test('readTask returns the task or throws task-missing exit 2 for absent, bad or
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test('amendTask enforces expectedRev with task-stale exit 1 and keeps bounded history', async () => {
+test('amendTask enforces expectedRev with task-stale exit 3 and keeps bounded history', async () => {
   const root = await project();
   try {
     const { taskId } = await createTask(root, taskInput(), { now: Date.UTC(2026, 11, 17, 8, 0, 0) });
@@ -165,7 +167,7 @@ test('amendTask enforces expectedRev with task-stale exit 1 and keeps bounded hi
     // stale revision
     await assert.rejects(() => amendTask(root, taskId, { expectedRev: 2, input: { goal: 'new' } }), (err) => {
       assert.equal(err.code, 'task-stale');
-      assert.equal(err.exitCode, 1);
+      assert.equal(err.exitCode, 3);
       assert.equal(err.expected, 2);
       assert.equal(err.actual, 1);
       return true;
@@ -464,5 +466,230 @@ test('scanOperations ignores other tasks and reports resolved entries', async ()
     assert.deepEqual(scan.all.map((e) => e.opId), ['op-a', 'op-b']);
     assert.deepEqual(scan.pending.map((e) => e.opId), ['op-a']); // op-b resolved by recover; a non-resolved 'intent' event keeps op-a pending
     assert.equal(scan.all.find((e) => e.opId === 'op-a').baseHash, `sha256:${'b'.repeat(64)}`); // raw hex normalized
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('T4 preserve-file requirements normalize sha256 and validate path', async () => {
+  const root = await project();
+  try {
+    const sha = createHash('sha256').update('notes').digest('hex');
+    const ok = await createTask(root, taskInput({ requirements: [{ id: 'notes', kind: 'preserve-file', path: 'notes.txt', hash: `SHA256:${sha.toUpperCase()}` }] }));
+    assert.equal(ok.task.requirements[0].sha256, sha);
+    assert.equal(ok.task.requirements[0].hash, undefined);
+    for (const bad of [
+      { requirements: [{ id: 'notes', kind: 'preserve-file', path: 'notes.txt', sha256: 'xyz' }] },
+      { requirements: [{ id: 'notes', kind: 'preserve-file', path: 'notes.txt', expectedHash: 'a'.repeat(63) }] },
+      { requirements: [{ id: 'notes', kind: 'preserve-file', sha256: sha }] },
+      { requirements: [{ id: 'notes', kind: 'preserve-file', path: '  ' }] },
+    ]) {
+      await assert.rejects(() => createTask(root, taskInput(bad)), (err) => {
+        assert.equal(err.code, 'invalid-arguments');
+        assert.equal(err.exitCode, 2);
+        return true;
+      });
+    }
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('T4 bindFileBaseline confirms, binds, replays idempotently and amend clears the binding', async () => {
+  const root = await project();
+  try {
+    await writeFile(join(root, 'notes.txt'), 'notes');
+    const sha = createHash('sha256').update('notes').digest('hex');
+    const created = await createTask(root, taskInput({ requirements: [{ id: 'notes', kind: 'preserve-file', path: 'notes.txt' }] }));
+    const taskId = created.taskId;
+    await assert.rejects(() => bindFileBaseline(root, { taskId, requirementId: 'notes', expectedRev: 2 }), (err) => {
+      assert.equal(err.code, 'task-stale'); assert.equal(err.exitCode, 3); return true;
+    });
+    await assert.rejects(() => bindFileBaseline(root, { taskId, requirementId: 'notes', expectedRev: 1, sha256: 'b'.repeat(64) }), (err) => {
+      assert.equal(err.code, 'file-changed'); assert.equal(err.exitCode, 4); return true;
+    });
+    assert.equal((await readTask(root, taskId)).task.taskRev, 1);
+    let pending = null;
+    await assert.rejects(() => bindFileBaseline(root, { taskId, requirementId: 'notes', expectedRev: 1 }), (err) => {
+      assert.equal(err.code, 'needs-confirm'); assert.equal(err.exitCode, 4);
+      const c = err.data.confirm;
+      assert.equal(c.required, true);
+      assert.match(c.token, /^[0-9a-f]{12}$/);
+      assert.deepEqual(c.summary, { taskId, requirementId: 'notes', path: 'notes.txt', sha256: sha, size: 5, expectedRev: 1 });
+      assert.equal(c.token, confirmToken({ action: 'task.bind-file', ...c.summary }));
+      pending = c; return true;
+    });
+    await assert.rejects(() => bindFileBaseline(root, { taskId, requirementId: 'notes', expectedRev: 1, confirm: '000000000000' }), (err) => {
+      assert.equal(err.code, 'needs-confirm'); assert.equal(err.exitCode, 4); return true;
+    });
+    const bound = await bindFileBaseline(root, { taskId, requirementId: 'notes', expectedRev: 1, confirm: pending.token, actor: 'person-1', now: Date.UTC(2026, 11, 18, 9, 0, 0) });
+    assert.equal(bound.replayed, false);
+    assert.equal(bound.taskRev, 2);
+    assert.equal(bound.seq, 1);
+    assert.equal(bound.requirement.sha256, sha);
+    assert.equal(bound.requirement.size, 5);
+    assert.equal(bound.requirement.boundSource, 'user-confirm');
+    assert.equal(bound.requirement.boundBy, 'person-1');
+    assert.equal(bound.requirement.boundAt, '2026-12-18T09:00:00.000Z');
+    assert.equal(bound.requirement.boundRev, 2);
+    const stored = await readTask(root, taskId);
+    assert.equal(stored.task.taskRev, 2);
+    assert.equal(stored.progress.seq, 1);
+    assert.equal(stored.task.requirements[0].sha256, sha);
+    const replay = await bindFileBaseline(root, { taskId, requirementId: 'notes', expectedRev: 1, confirm: pending.token });
+    assert.equal(replay.replayed, true);
+    assert.equal(replay.taskRev, 2);
+    assert.equal((await readTask(root, taskId)).task.taskRev, 2);
+    assert.equal((await readTask(root, taskId)).progress.seq, 1);
+    const amended = await amendTask(root, taskId, { expectedRev: 2, input: { requirements: [{ id: 'notes', kind: 'preserve-file', path: 'other.txt' }] } });
+    assert.equal(amended.taskRev, 3);
+    assert.equal(amended.progress.seq, 2);
+    assert.deepEqual(amended.warnings, ['baseline-cleared']);
+    const req = amended.task.requirements[0];
+    assert.equal(req.path, 'other.txt');
+    assert.equal(req.sha256, undefined);
+    assert.equal(req.boundSource, undefined);
+    assert.equal(req.boundAt, undefined);
+    assert.equal(req.boundRev, undefined);
+    await writeFile(join(root, 'other.txt'), 'other');
+    const sha2 = createHash('sha256').update('changed-version').digest('hex');
+    let token2 = null;
+    await assert.rejects(() => bindFileBaseline(root, { taskId, requirementId: 'notes', expectedRev: 3 }), (err) => {
+      token2 = err.data.confirm.token; return err.code === 'needs-confirm';
+    });
+    await bindFileBaseline(root, { taskId, requirementId: 'notes', expectedRev: 3, confirm: token2 });
+    const am2 = await amendTask(root, taskId, { expectedRev: 4, input: { requirements: [{ id: 'notes', kind: 'preserve-file', path: 'other.txt', sha256: sha2 }] } });
+    assert.deepEqual(am2.warnings, ['baseline-cleared']);
+    assert.equal(am2.task.requirements[0].sha256, undefined);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+
+test('T16 progress patch enforces monotonic seq and idempotent replay without rewriting', async () => {
+  const root = await project();
+  try {
+    const created = await createTask(root, taskInput());
+    assert.ok(created.nextActions.includes('observe-project'));
+    assert.ok(created.nextActions.includes('propose-candidate'));
+    const { taskId } = created;
+    const progressFile = join(root, '.film', 'auto-edit', 'tasks', taskId, 'progress.json');
+
+    const first = await updateProgress(root, taskId, { phase: 'working', activeCandidates: ['c1'] }, { now: Date.UTC(2026, 11, 17, 10, 0, 0) });
+    assert.equal(first.seq, 1);
+    assert.equal(first.replayed, undefined);
+    const afterFirst = await readFile(progressFile, 'utf8');
+
+    /* replaying the same request digest returns the stored result without writing or bumping seq */
+    const replay = await updateProgress(root, taskId, { phase: 'working', activeCandidates: ['c1'] }, { now: Date.UTC(2026, 11, 17, 11, 0, 0) });
+    assert.equal(replay.replayed, true);
+    assert.equal(replay.seq, 1);
+    assert.equal(await readFile(progressFile, 'utf8'), afterFirst, 'replay writes nothing');
+
+    /* explicit seq equal to the current value, lower, or higher than current+1 is rejected */
+    for (const badSeq of [0, 1, 3]) {
+      await assert.rejects(
+        () => updateProgress(root, taskId, { phase: 'reviewing', seq: badSeq }),
+        (err) => err.code === 'seq-regression' && err.exitCode === 2 && err.data?.code === 'seq-regression' && err.expected === 2 && err.actual === badSeq,
+      );
+      assert.equal(await readFile(progressFile, 'utf8'), afterFirst, 'rejected seq writes nothing');
+    }
+
+    /* payload validation happens before any write too */
+    await assert.rejects(
+      () => updateProgress(root, taskId, { phase: 'working', nextActions: 'not-an-array', seq: 2 }),
+      (err) => err.code === 'invalid-task-input' && err.exitCode === 2,
+    );
+    assert.equal(await readFile(progressFile, 'utf8'), afterFirst);
+
+    /* explicit seq exactly progress.seq+1 is accepted */
+    const explicit = await updateProgress(root, taskId, { phase: 'reviewing', seq: 2 });
+    assert.equal(explicit.seq, 2);
+    assert.equal(explicit.phase, 'reviewing');
+
+    /* omitted seq automatically advances */
+    const auto = await updateProgress(root, taskId, { nextActions: ['review-candidates'] });
+    assert.equal(auto.seq, 3);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+
+test('T16 task write entrypoints keep taskRev CAS and increment on every write', async () => {
+  const root = await project();
+  try {
+    await writeFile(join(root, 'notes.txt'), 'notes');
+    const created = await createTask(root, taskInput({ requirements: [{ id: 'notes', kind: 'preserve-file', path: 'notes.txt' }] }));
+    const { taskId } = created;
+    assert.equal(created.taskRev, 1);
+    const taskFile = join(root, '.film', 'auto-edit', 'tasks', taskId, 'task.json');
+    const progressFile = join(root, '.film', 'auto-edit', 'tasks', taskId, 'progress.json');
+    const revSnapshot = async () => ({
+      task: JSON.parse(await readFile(taskFile, 'utf8')).taskRev,
+      seq: JSON.parse(await readFile(progressFile, 'utf8')).seq,
+      taskText: await readFile(taskFile, 'utf8'),
+      progressText: await readFile(progressFile, 'utf8'),
+    });
+    const before = await revSnapshot();
+
+    await assert.rejects(
+      () => updateProgress(root, taskId, { phase: 'working' }, { expectedRev: 99 }),
+      (err) => err.code === 'task-stale' && err.exitCode === 3 && err.data?.code === 'task-stale' && err.data?.expected === 99 && err.data?.actual === 1,
+    );
+    assert.deepEqual(await revSnapshot(), before, 'stale patch writes nothing');
+    await assert.rejects(
+      () => updateProgress(root, taskId, { phase: 'working' }, { expectedRev: 0 }),
+      (err) => err.code === 'invalid-arguments' && err.exitCode === 2,
+    );
+    const patched = await updateProgress(root, taskId, { phase: 'working' }, { expectedRev: 1 });
+    assert.equal(patched.taskRev, 2);
+    assert.equal(patched.seq, 1);
+    let snap = await revSnapshot();
+    assert.equal(snap.task, 2);
+    assert.equal(snap.seq, 1);
+
+    await assert.rejects(
+      () => resumeTask(root, taskId, { expectedRev: 1 }),
+      (err) => err.code === 'task-stale' && err.exitCode === 3,
+    );
+    assert.deepEqual(await revSnapshot(), snap, 'stale resume writes nothing');
+    const resumed = await resumeTask(root, taskId, { expectedRev: 2 });
+    assert.equal(resumed.taskRev, 3);
+    assert.equal(resumed.task.taskRev, 3);
+    assert.equal(resumed.progress.seq, 2);
+    snap = await revSnapshot();
+    assert.equal(snap.task, 3);
+    assert.equal(snap.seq, 2);
+
+    await assert.rejects(
+      () => cancelTask(root, taskId, { expectedRev: 2 }),
+      (err) => err.code === 'task-stale' && err.exitCode === 3,
+    );
+    assert.deepEqual(await revSnapshot(), snap, 'stale cancel writes nothing');
+    const cancelled = await cancelTask(root, taskId, { expectedRev: 3 });
+    assert.equal(cancelled.cancelled, true);
+    assert.equal(cancelled.taskRev, 4);
+    assert.equal(cancelled.task.taskRev, 4);
+    assert.equal(cancelled.progress.seq, 3);
+    snap = await revSnapshot();
+    assert.equal(snap.task, 4);
+    assert.equal(snap.seq, 3);
+
+    /* terminal replay does not rewrite or bump taskRev */
+    const replayCancel = await cancelTask(root, taskId, { expectedRev: 3 });
+    assert.equal(replayCancel.replayed, true);
+    assert.equal(replayCancel.taskRev, 4);
+    assert.deepEqual(await revSnapshot(), snap);
+
+    await assert.rejects(
+      () => amendTask(root, taskId, { expectedRev: 3, input: { goal: 'changed goal' } }),
+      (err) => err.code === 'task-stale' && err.exitCode === 3,
+    );
+    assert.deepEqual(await revSnapshot(), snap, 'stale amend writes nothing');
+    const amended = await amendTask(root, taskId, { expectedRev: 4, input: { goal: 'changed goal' } });
+    assert.equal(amended.taskRev, 5);
+    snap = await revSnapshot();
+    assert.equal(snap.task, 5);
+    assert.equal(snap.seq, 4);
+
+    await assert.rejects(
+      () => bindFileBaseline(root, { taskId, requirementId: 'notes', expectedRev: 4 }),
+      (err) => err.code === 'task-stale' && err.exitCode === 3 && err.data?.code === 'task-stale' && err.data?.expected === 4 && err.data?.actual === 5,
+    );
+    assert.deepEqual(await revSnapshot(), snap, 'stale bind writes nothing');
   } finally { await rm(root, { recursive: true, force: true }); }
 });

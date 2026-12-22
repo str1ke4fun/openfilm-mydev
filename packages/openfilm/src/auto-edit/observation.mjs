@@ -7,10 +7,10 @@
  * when an explicit time or range is requested.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import {
-  AutoEditError, FILM_FILE, canonicalJson, coveredSeconds, filmRevOf, hashCanonical, parseRange, roundSec, sha256Hex, uncoveredRanges,
+  AutoEditError, FILM_FILE, canonicalJson, contentRevOf, coveredSeconds, filmContentHashOf, filmRevOf, hashCanonical, parseRange, roundSec, sha256Hex, uncoveredRanges,
 } from './core.mjs';
 import { targetView } from './target.mjs';
 import { clipFade, clipKind, clipSpan, fittedFade, kindOf, readFilmFile, sourceAt } from '../film-doc.mjs';
@@ -41,7 +41,7 @@ function readJsonRaw(file) {
   } catch { return { status: 'corrupt', value: null }; }
 }
 
-/** Paths and hashes the project already recorded: cards index plus manifest. Never hashes files. */
+/** Paths and hashes the project already recorded: cards index plus manifest, media.json and library aliases. Never hashes files. */
 function projectFacts(root) {
   const cards = readJsonRaw(join(root, '.film', 'cards.json'));
   const manifest = readManifest(root);
@@ -49,22 +49,41 @@ function projectFacts(root) {
   const manifestStatus = manifestRaw.status === 'missing' ? 'missing'
     : manifestRaw.status === 'corrupt' || !manifest || !Array.isArray(manifest.assets) ? 'corrupt' : 'ok';
   const assets = manifestStatus === 'ok' ? manifest.assets.filter((a) => a && typeof a.path === 'string' && typeof a.id === 'string') : [];
-  /** @type {Map<string, { duration: number | null, sha256: string | null, assetId: string | null, role: string | null }>} */
+  const mediaRaw = readJsonRaw(join(root, '.film', 'media.json'));
+  const libraryRaw = readJsonRaw(join(root, 'assets', 'library.json'));
+  /** @type {Map<string, { duration: number | null, sha256: string | null, assetId: string | null, role: string | null, durationSource: string | null }>} */
   const byPath = new Map();
   /** @type {Map<string, string>} */
   const ids = new Map();
   /** @type {Map<string, string[]>} */
   const bySha = new Map();
-  const add = (path, entry) => {
-    const key = posix(String(path)).replace(/^\.\//, '');
-    const had = byPath.get(key) ?? { duration: null, sha256: null, assetId: null, role: null };
+  /** @type {Map<string, { duration: number | null, sha256: string | null }>} */
+  const mediaFiles = new Map();
+  /** @type {Map<string, Set<string>>} */
+  const libraryAliases = new Map();
+  /** @type {Map<string, Set<string>>} */
+  const libraryPaths = new Map();
+  const normKey = (path) => posix(String(path).trim()).replace(/\\/g, '/').replace(/^\.\//, '');
+  const safeRel = (path) => {
+    if (typeof path !== 'string' || !path.trim()) return null;
+    const clean = normKey(path).split(/[?#]/, 1)[0];
+    if (!clean || clean.startsWith('/') || /^[A-Za-z]:\//.test(clean)) return null;
+    if (clean.split('/').some((part) => part === '' || part === '.' || part === '..')) return null;
+    return clean;
+  };
+  const add = (/** @type {string} */ path, /** @type {any} */ entry) => {
+    const key = normKey(path);
+    const had = byPath.get(key) ?? { duration: null, sha256: null, assetId: null, role: null, durationSource: null, fps: null };
     const sha = entry.sha256 ? String(entry.sha256).toLowerCase() : null;
     const duration = Number.isFinite(entry.duration) && entry.duration > 0 ? Number(entry.duration) : null;
+    const fps = Number.isFinite(entry.fps) && entry.fps > 0 ? Number(entry.fps) : null;
     const next = {
       duration: had.duration ?? duration,
       sha256: had.sha256 ?? (sha && /^[0-9a-f]{64}$/.test(sha) ? sha : null),
       assetId: had.assetId ?? entry.assetId ?? null,
       role: had.role ?? entry.role ?? null,
+      durationSource: had.duration != null ? had.durationSource : (duration != null ? (entry.durationSource ?? 'cards') : null),
+      fps: had.fps ?? fps,
     };
     byPath.set(key, next);
     if (next.sha256) {
@@ -75,13 +94,187 @@ function projectFacts(root) {
   };
   for (const [path, card] of Object.entries(cards.value?.media ?? {})) {
     const c = /** @type {any} */ (card);
-    add(path, { sha256: c?.sha256, duration: c?.duration });
+    add(path, { sha256: c?.sha256, duration: c?.duration, fps: c?.fps, durationSource: 'cards' });
   }
   for (const asset of assets) {
     ids.set(asset.id, posix(asset.path));
-    add(asset.path, { sha256: asset.sha256, duration: asset.duration, assetId: asset.id, role: asset.role ?? null });
+    add(asset.path, { sha256: asset.sha256, duration: asset.duration, fps: asset.fps, assetId: asset.id, role: asset.role ?? null, durationSource: 'cards' });
   }
-  return { cards, manifest, manifestRaw, manifestStatus, assets, byPath, ids, bySha };
+  /* .film/media.json: files maps old/new relative paths to known media facts. */
+  const mediaFilesRaw = mediaRaw.value?.files && typeof mediaRaw.value.files === 'object' && !Array.isArray(mediaRaw.value.files)
+    ? mediaRaw.value.files : {};
+  for (const [path, rawEntry] of Object.entries(mediaFilesRaw)) {
+    const key = safeRel(path);
+    if (!key || !rawEntry || typeof rawEntry !== 'object') continue;
+    const e = /** @type {any} */ (rawEntry);
+    const duration = Number.isFinite(e.duration) && e.duration > 0 ? Number(e.duration) : null;
+    const sha = typeof e.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(e.sha256) ? e.sha256.toLowerCase() : null;
+    mediaFiles.set(key, { duration, sha256: sha });
+    add(key, { duration, sha256: sha, durationSource: 'media' });
+  }
+  /* assets/library.json: entries[] path <-> source aliases (only safe project paths become resolvable). */
+  const libraryEntries = libraryRaw.status === 'ok' && libraryRaw.value?.schema === 'openfilm.library/1' && Array.isArray(libraryRaw.value.entries)
+    ? libraryRaw.value.entries : [];
+  for (const rawEntry of libraryEntries) {
+    if (!rawEntry || typeof rawEntry !== 'object') continue;
+    const e = /** @type {any} */ (rawEntry);
+    const path = safeRel(e.path);
+    const source = typeof e.source === 'string' && e.source.trim() ? e.source.trim() : null;
+    if (!path || !source) continue;
+    const list = libraryAliases.get(source) ?? new Set();
+    list.add(path);
+    libraryAliases.set(source, list);
+    const reverse = libraryPaths.get(path) ?? new Set();
+    reverse.add(source);
+    libraryPaths.set(path, reverse);
+    add(path, { duration: e.duration, sha256: e.sha256, durationSource: 'media' });
+  }
+  return {
+    cards, manifest, manifestRaw, manifestStatus, assets, byPath, ids, bySha,
+    mediaRaw, mediaFiles, libraryRaw, libraryEntries, libraryAliases, libraryPaths,
+  };
+}
+
+/** Run ffprobe for one project file. Injectable runner returns `{status, stdout, stderr, error?}`. */
+export function probeMedia(/** @type {string} */ file, { timeoutMs = 5000, runner = null } = {}) {
+  const args = ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type,codec_name,width,height,r_frame_rate,duration', '-of', 'json', file];
+  let r;
+  try {
+    r = typeof runner === 'function'
+      ? runner(args, { timeoutMs, command: 'ffprobe', file })
+      : spawnSync('ffprobe', args, { encoding: 'utf8', timeout: timeoutMs, windowsHide: true });
+  } catch (error) {
+    return { ok: false, error: 'ffprobe-error', message: error instanceof Error ? error.message : String(error), duration: null, streams: [] };
+  }
+  if (!r || r.error || (typeof r.status === 'number' && r.status !== 0)) {
+    const message = r?.error ? (r.error.message ?? String(r.error)) : String(r?.stderr ?? '').trim();
+    return { ok: false, error: 'ffprobe-error', message: message || 'ffprobe failed', duration: null, streams: [] };
+  }
+  try {
+    const parsed = JSON.parse(String(r.stdout ?? '{}'));
+    const streams = Array.isArray(parsed?.streams) ? parsed.streams : [];
+    const durations = [Number(parsed?.format?.duration), ...streams.map((/** @type {any} */ st) => Number(st?.duration))].filter((n) => Number.isFinite(n) && n > 0);
+    const duration = durations.length ? Math.max(...durations) : null;
+    const codec = streams.map((/** @type {any} */ st) => String(st?.codec_type ?? '')).filter(Boolean);
+    return { ok: true, duration, streams: codec, video: codec.includes('video'), audio: codec.includes('audio') };
+  } catch (error) {
+    return { ok: false, error: 'ffprobe-error', message: error instanceof Error ? error.message : String(error), duration: null, streams: [] };
+  }
+}
+
+/**
+ * Resolve a source reference to a canonical project-relative path using SPEC-032 §5.5 order: recorded facts,
+ * media.json, library aliases, then ffprobe for an existing safe file. No basename guessing.
+ */
+export function resolveSourcePath(root, facts, ref, { usageKind = null, requireDuration = false, probe = null } = {}) {
+  /** @type {string[]} */
+  const attempted = [];
+  if (typeof ref !== 'string' || !ref.trim()) return { ok: false, reason: 'invalid-source', attempted };
+  const trimmed = ref.trim();
+  const cleanQuery = trimmed.split(/[?#]/, 1)[0];
+  const cleanRaw = posix(cleanQuery).replace(/\\/g, '/').replace(/^\.\//, '');
+  const relSafe = (/** @type {string} */ p) => p && !p.startsWith('/') && !/^[A-Za-z]:\//.test(p) && !p.split('/').some((part) => part === '' || part === '.' || part === '..');
+  let clean = cleanRaw;
+  const aliasTargets = facts.libraryAliases.get(trimmed) ?? facts.libraryAliases.get(clean) ?? null;
+  const hasAlias = Boolean(aliasTargets && aliasTargets.size);
+  if (!hasAlias) {
+    if (cleanRaw.startsWith('/') || /^[A-Za-z]:\//.test(cleanRaw)) {
+      const rel = refPath(root, cleanRaw);
+      if (!rel) return { ok: false, reason: 'path-outside-project', attempted: [trimmed] };
+      clean = rel;
+    } else if (/^[a-z][a-z0-9+.-]*:/i.test(cleanRaw)) {
+      return { ok: false, reason: 'external-path', attempted: [trimmed] };
+    }
+    if (!relSafe(clean)) return { ok: false, reason: 'invalid-path', attempted: [trimmed] };
+    attempted.push(clean);
+  }
+  const factsInfo = facts.byPath.get(clean) ?? null;
+  const mediaInfo = facts.mediaFiles.get(clean) ?? null;
+  const probeOnce = (/** @type {string} */ abs) => (typeof probe === 'function' ? probe(abs) : probeMedia(abs));
+  const durationOf = (/** @type {any} */ info) => (Number.isFinite(info?.duration) && info.duration > 0 ? Number(info.duration) : null);
+  const ok = (/** @type {string} */ path, /** @type {string | null} */ durationSource, /** @type {any} */ extra = {}) => ({
+    ok: true,
+    path,
+    sourcePath: path,
+    duration: extra.duration ?? facts.byPath.get(path)?.duration ?? facts.mediaFiles.get(path)?.duration ?? null,
+    sha256: extra.sha256 ?? facts.byPath.get(path)?.sha256 ?? facts.mediaFiles.get(path)?.sha256 ?? null,
+    provenance: {
+      duration: durationSource,
+      sha256: extra.sha256 ?? facts.byPath.get(path)?.sha256 ?? facts.mediaFiles.get(path)?.sha256 ?? null,
+      path,
+      ...(extra.aliasOf ? { aliasOf: extra.aliasOf } : {}),
+      ...(extra.attempted ? { attempted: extra.attempted } : {}),
+    },
+    attempted,
+  });
+  const knownOnline = (/** @type {string} */ path) => facts.byPath.has(path) || facts.mediaFiles.has(path);
+  /* (a) cards.json / manifest / assets.json exact key */
+  if (factsInfo) {
+    const dur = durationOf(factsInfo);
+    if (dur != null) return ok(clean, factsInfo.durationSource ?? 'cards');
+    if (!requireDuration) return ok(clean, null);
+  }
+  /* (b) .film/media.json files exact key */
+  if (mediaInfo) {
+    const dur = durationOf(mediaInfo);
+    if (dur != null) return ok(clean, 'media');
+    if (!requireDuration) return ok(clean, null);
+  }
+  /* (c) library.json source alias -> canonical path, then (a)/(b) lookup */
+  if (aliasTargets && aliasTargets.size) {
+    const compatible = [...aliasTargets].filter((path) => {
+      if (!usageKind) return true;
+      const entry = facts.libraryEntries.find((/** @type {any} */ e) => e && typeof e.path === 'string' && (posix(e.path) === path || posix(e.path).replace(/^\.\//, '') === path));
+      const kind = String(entry?.kind ?? entry?.type ?? entry?.mediaKind ?? '').toLowerCase();
+      if (!kind) return true;
+      if (usageKind === 'sound') return ['audio', 'sound', 'music', 'voice'].some((k) => kind.includes(k));
+      if (usageKind === 'still') return ['image', 'photo', 'picture', 'still'].some((k) => kind.includes(k));
+      return ['video', 'movie', 'footage', 'page'].some((k) => kind.includes(k));
+    });
+    const targets = compatible.length ? compatible : [...aliasTargets];
+    if (targets.length > 1) return { ok: false, reason: 'ambiguous-path', attempted: [...attempted, ...targets], candidates: targets };
+    const canonical = targets[0];
+    attempted.push(canonical);
+    const info = facts.byPath.get(canonical) ?? null;
+    const media = facts.mediaFiles.get(canonical) ?? null;
+    const dur = durationOf(info) ?? durationOf(media);
+    const sha = info?.sha256 ?? media?.sha256 ?? null;
+    if (dur != null || knownOnline(canonical)) {
+      const needsProbe = dur == null && requireDuration && existsSync(join(root, canonical));
+      if (needsProbe) {
+        const probed = probeOnce(join(root, canonical));
+        if (probed.ok && probed.duration != null) return ok(canonical, 'ffprobe', { duration: probed.duration, sha256: sha, aliasOf: trimmed });
+        return { ok: false, reason: 'ffprobe-error', attempted, message: probed.message ?? 'ffprobe failed', path: canonical };
+      }
+      return ok(canonical, dur != null ? 'library-alias' : null, { sha256: sha, aliasOf: trimmed });
+    }
+    const abs = join(root, canonical);
+    if (existsSync(abs)) {
+      const probed = probeOnce(abs);
+      if (probed.ok && probed.duration != null) return ok(canonical, 'ffprobe', { duration: probed.duration, sha256: sha, aliasOf: trimmed });
+      if (requireDuration) return { ok: false, reason: 'ffprobe-error', attempted, message: probed.message ?? 'ffprobe failed', path: canonical };
+      return ok(canonical, null, { sha256: sha, aliasOf: trimmed });
+    }
+    if (!requireDuration) return ok(canonical, null, { sha256: sha, aliasOf: trimmed });
+    return { ok: false, reason: 'unresolved-path', attempted, message: `source alias ${trimmed} maps to ${canonical}, which is missing` };
+  }
+  if (!relSafe(clean)) return { ok: false, reason: 'unresolved-path', attempted, message: `no recorded fact or file for ${trimmed}` };
+  /* physical file: stills/pages do not need ffprobe; ordinary media probes for duration when missing. */
+  const abs = join(root, clean);
+  if (existsSync(abs)) {
+    if (usageKind === 'still' || usageKind === 'page') {
+      let size = null;
+      try { size = statSync(abs).size; } catch { size = null; }
+      return ok(clean, null, { sha256: facts.byPath.get(clean)?.sha256 ?? null, ...(size != null ? { size } : {}) });
+    }
+    const probed = probeOnce(abs);
+    if (probed.ok && (probed.duration != null || !requireDuration)) return ok(clean, probed.duration != null ? 'ffprobe' : null, { duration: probed.duration ?? null });
+    if (requireDuration) return { ok: false, reason: 'ffprobe-error', attempted, message: probed.message ?? 'ffprobe failed' };
+    return ok(clean, null);
+  }
+  /* unknown direct path: keep historical path resolution when an explicit clip span makes duration unnecessary. */
+  if (!requireDuration) return ok(clean, null);
+  return { ok: false, reason: 'unresolved-path', attempted, message: `no recorded fact or file for ${trimmed}` };
 }
 
 /** All evidence sets of one source sha, newest version per capability key. */
@@ -152,37 +345,57 @@ function sourcePathOf(root, facts, ref) {
   }
   const id = facts.ids.get(ref.trim());
   if (id) return id;
-  const clean = ref.trim().replace(/^\.\//, '').split(/[?#]/, 1)[0];
-  if (/^[a-z][a-z0-9+.-]*:/i.test(clean)) {
-    throw new AutoEditError('invalid-source', `sourceRef must name a project file or asset id, not an address: ${ref}`, { where: 'sourceRef', actual: ref, exitCode: 2 });
-  }
-  const raw = clean.replace(/\\/g, '/');
-  if (raw.startsWith('/') || /^[A-Za-z]:\//.test(raw)) {
-    const rel = refPath(root, raw);
-    if (!rel) throw new AutoEditError('invalid-source', `sourceRef is outside the project: ${ref}`, { where: 'sourceRef', actual: ref, exitCode: 2 });
-    return rel;
-  }
-  if (raw.split('/').some((part) => part === '..' || part === '')) {
-    throw new AutoEditError('invalid-source', `sourceRef is not a safe project path: ${ref}`, { where: 'sourceRef', actual: ref, exitCode: 2 });
-  }
-  return raw;
+  const resolved = resolveSourcePath(root, facts, ref, { requireDuration: false });
+  if (resolved.ok) return resolved.path;
+  const message = resolved.reason === 'external-path'
+    ? `sourceRef must name a project file or asset id, not an address: ${ref}`
+    : resolved.reason === 'path-outside-project'
+      ? `sourceRef is outside the project: ${ref}`
+      : resolved.reason === 'invalid-path'
+        ? `sourceRef is not a safe project path: ${ref}`
+        : resolved.reason === 'ambiguous-path'
+          ? `sourceRef is ambiguous: ${ref} maps to ${(resolved.candidates ?? []).join(', ')}`
+          : `sourceRef cannot be resolved: ${ref}`;
+  throw new AutoEditError('invalid-source', message, { where: 'sourceRef', actual: ref, exitCode: 2 });
 }
 
 /**
  * Expand the film into tracks and clips with raw-precision spans. Unresolved clips (unknown duration, impossible
- * trim, external address) are kept separately with a reason; no media is probed.
+ * trim, external address) are kept separately with a reason and deduplicated; media is only probed with ffprobe
+ * when a recorded fact lacks a duration and the clip needs one.
  */
-function buildModel(root, target = 'main', taskId = null) {
+function buildModel(root, target = 'main', taskId = null, opts = {}) {
   const view = targetView(root, target, { taskId });
   const baseRoot = view.root;
   const facts = projectFacts(baseRoot);
   const parsed = readFilmFile(view.filmText);
   const doc = parsed.doc;
   const tracks = Array.isArray(doc?.tracks) ? doc.tracks : [];
-  /** @type {{ clipId: string, track: number, trackIndex: number, kind: string | null, src: any, path: string | null, sha256: string | null, at: number, from: number, to: number, speed: number, length: number, end: number, native: number | null, disabled: boolean, muted: boolean, volume: number, trackHidden: boolean, trackMuted: boolean, visibility: string, fade: [number, number] | null, independent: boolean, hasOwnAudio: boolean, audible: boolean, raw: any, nativeSpan: any }[]} */
+  const probeRaw = typeof opts.probeMedia === 'function' ? opts.probeMedia : null;
+  const probeRunner = opts.probeRunner ?? opts.ffprobeRunner ?? null;
+  const probeTimeout = Number.isFinite(opts.probeTimeout) ? Number(opts.probeTimeout) : 5000;
+  /** @type {Map<string, any>} */
+  const probeCache = new Map();
+  const probe = (/** @type {string} */ abs) => {
+    if (probeCache.has(abs)) return probeCache.get(abs);
+    const result = probeRaw
+      ? probeRaw(abs)
+      : probeMedia(abs, { timeoutMs: probeTimeout, runner: probeRunner });
+    probeCache.set(abs, result);
+    return result;
+  };
+  /** @type {{ clipId: string, track: number, trackIndex: number, kind: string | null, src: any, path: string | null, sourcePath: string | null, provenance: any, resolved: boolean, sha256: string | null, at: number, from: number, to: number, speed: number, length: number, end: number, native: number | null, disabled: boolean, muted: boolean, volume: number, trackHidden: boolean, trackMuted: boolean, visibility: string, fade: [number, number] | null, independent: boolean, hasOwnAudio: boolean, audible: boolean, stream: string | null, raw: any, nativeSpan: any }[]} */
   const clips = [];
-  /** @type {{ clipId: string, track: number, kind: string | null, src: any, path: string | null, at: number, reason: string, message: string }[]} */
+  /** @type {{ clipId: string, track: number, kind: string | null, src: any, path: string | null, attempted?: string[], at: number, reason: string, message: string, resolved: false, provenance?: any }[]} */
   const unresolved = [];
+  /** @type {Set<string>} */
+  const unresolvedSeen = new Set();
+  const addUnresolved = (/** @type {any} */ item) => {
+    const key = `${item.clipId}\0${item.path ?? ''}\0${item.reason}`;
+    if (unresolvedSeen.has(key)) return;
+    unresolvedSeen.add(key);
+    unresolved.push({ ...item, resolved: false });
+  };
   const trackRows = [];
   for (let ti = 0; ti < tracks.length; ti += 1) {
     const track = tracks[ti] ?? {};
@@ -196,9 +409,6 @@ function buildModel(root, target = 'main', taskId = null) {
       const kind = kindOf(clip);
       const clipId = typeof clip.id === 'string' && clip.id ? clip.id : `t${ti}c${ci}`;
       const src = clip.src;
-      const path = refPath(baseRoot, src);
-      const info = path ? facts.byPath.get(path) : null;
-      const sha256 = info?.sha256 ?? null;
       const at = Number.isFinite(clip.at) ? clip.at : 0;
       const disabled = clip.disabled === true;
       const volume = Number.isFinite(clip.volume) ? Number(clip.volume) : 1;
@@ -206,33 +416,58 @@ function buildModel(root, target = 'main', taskId = null) {
       const hasOwnAudio = isSound || kind === 'video';
       if (kind === 'sound') hasSound = true; else if (kind) hasPicture = true;
       if (kind && !['video', 'sound', 'still', 'page'].includes(kind)) {
-        unresolved.push({ clipId, track: ti, kind, src, path, at, reason: 'unknown-kind', message: `${clipId}: ${String(src)} is not a video, sound, still or page` });
+        addUnresolved({ clipId, track: ti, kind, src, path: null, at, reason: 'unknown-kind', message: `${clipId}: ${String(src)} is not a video, sound, still or page` });
         continue;
       }
-      const native = path && facts.byPath.get(path)?.duration != null ? Number(facts.byPath.get(path)?.duration) : null;
+      const hasExplicitSpan = Array.isArray(clip.time) && clip.time.length === 2;
+      const requireDuration = kind !== 'still' && kind !== 'page' && !hasExplicitSpan;
+      const resolved = resolveSourcePath(baseRoot, facts, src, { usageKind: kind, requireDuration, probe });
+      if (!resolved.ok) {
+        const where = resolved.attempted?.length ? ` (tried: ${resolved.attempted.join(', ')})` : '';
+        addUnresolved({
+          clipId, track: ti, kind, src, path: resolved.path ?? (resolved.attempted?.[resolved.attempted.length - 1] ?? null),
+          attempted: resolved.attempted ?? [], at, reason: resolved.reason,
+          message: `${clipId}: ${resolved.message ?? `source ${String(src)} is unresolved`}${where}`,
+          provenance: resolved.path ? { duration: null, path: resolved.path } : null,
+        });
+        continue;
+      }
+      const path = resolved.path;
+      const info = facts.byPath.get(path);
+      const native = info?.duration != null ? Number(info.duration)
+        : resolved.duration != null ? Number(resolved.duration) : null;
+      const sha256 = resolved.sha256 ?? info?.sha256 ?? null;
       let span;
       try {
         span = clipSpan(clip, native, `clip ${clipId}`);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         const reason = /no length to trim against|has no duration/.test(message) ? 'unknown-duration' : /past the file|starts past|starts below|end after it starts|still has no length/.test(message) ? 'invalid-span' : 'unresolved';
-        unresolved.push({ clipId, track: ti, kind, src, path, at, reason, message });
+        addUnresolved({ clipId, track: ti, kind, src, path, attempted: resolved.attempted, at, reason, message, provenance: resolved.provenance });
         continue;
       }
-      const muted = volume === 0 || track.muted === true || disabled;
+      const clipMuted = volume === 0 || track.muted === true || disabled;
       const visibility = track.hidden || disabled ? 'hidden' : 'unknown';
       const independent = isSound && clip.sound !== true;
       const audible = hasOwnAudio && !disabled && !(track.muted === true) && volume > 0;
       clips.push({
-        clipId, track: ti, trackIndex: ti, kind, src, path, sha256, at,
+        clipId, track: ti, trackIndex: ti, kind, src, path, sourcePath: path, provenance: resolved.provenance,
+        resolved: true, sha256, at,
         from: span.from, to: span.to, speed: span.speed, length: span.length, end: at + span.length, native,
-        disabled, muted, volume, trackHidden: hidden, trackMuted: muted, visibility,
-        fade: fittedFade(clipFade(clip), span.length), independent, hasOwnAudio, audible, raw: clip, nativeSpan: span,
+        disabled, muted: clipMuted, volume, trackHidden: hidden, trackMuted: muted, visibility,
+        fade: fittedFade(clipFade(clip), span.length), independent, hasOwnAudio, audible,
+        stream: hasOwnAudio ? 'audio' : (kind === 'video' ? 'video' : null), raw: clip, nativeSpan: span,
       });
     }
     const kind = track.captions ? 'captions' : hasPicture ? 'picture' : hasSound ? 'sound' : 'empty';
+    const trackClips = clips.filter((c) => c.track === ti);
+    const trackUnresolved = unresolved.filter((u) => u.track === ti);
     trackRows.push({
       index: ti, kind, locked: track.locked === true, hidden, muted,
+      stream: kind === 'captions' ? null : hasSound && !hasPicture ? 'audio' : 'video',
+      audible: trackClips.some((c) => c.audible) || trackUnresolved.some((u) => ['video', 'sound'].includes(String(u.kind))),
+      resolved: trackUnresolved.length === 0,
+      counts: { clips: trackClips.length + trackUnresolved.length, resolved: trackClips.length, unresolved: trackUnresolved.length },
       ...(track.captions ? { captions: { src: track.captions.src, kind: track.captions.kind ?? 'captions', srclang: track.captions.srclang ?? null, label: track.captions.label ?? null } } : {}),
       clips: list,
     });
@@ -418,8 +653,8 @@ function fileDigest(file) {
  * @param {string} root
  * @param {{ taskId?: string | null, target?: any }} [opts]
  */
-export async function readSnapshot(root, { taskId = null, target = 'main' } = {}) {
-  const model = buildModel(root, target, taskId);
+export async function readSnapshot(root, { taskId = null, target = 'main', probeMedia: probeMediaFn = null, probeRunner = null, probeTimeout = 5000 } = {}) {
+  const model = buildModel(root, target, taskId, { probeMedia: probeMediaFn, probeRunner, probeTimeout });
   const { view, facts } = model;
   const projectRoot = model.root;
   const filmProblems = model.parsed.problems ?? [];
@@ -485,25 +720,52 @@ export async function readSnapshot(root, { taskId = null, target = 'main' } = {}
     manifest: manifestDigest, cards: cardsDigest, evidence: evidenceDigest, captions: captionsDigest,
   }));
 
-  const filmClips = model.clips.map((c) => ({
+  const clipView = (/** @type {any} */ c) => ({
     id: c.clipId, track: c.track, kind: c.kind, src: c.src, path: c.path,
+    sourcePath: c.sourcePath ?? c.path ?? null,
+    provenance: c.provenance ?? null,
+    resolved: true,
+    stream: c.stream ?? null,
     sourceRange: c.kind === 'still' ? null : [roundSec(c.from), roundSec(c.to)],
     timeline: [roundSec(c.at), roundSec(c.end)], speed: c.speed, disabled: c.disabled,
-    visibility: c.visibility, muted: c.muted,
-  }));
-  const tracks = model.trackRows.map((track) => ({
-    index: track.index, kind: track.kind, locked: track.locked, hidden: track.hidden, muted: track.muted,
-    ...(track.captions ? { captions: track.captions } : {}),
-    clips: model.clips.filter((c) => c.track === track.index).map((c) => ({
-      id: c.clipId, kind: c.kind, src: c.src, path: c.path,
-      sourceRange: c.kind === 'still' ? null : [roundSec(c.from), roundSec(c.to)],
-      timeline: [roundSec(c.at), roundSec(c.end)], speed: c.speed, disabled: c.disabled,
-      visibility: c.visibility, muted: c.muted, volume: c.volume,
-    })),
-  }));
+    visibility: c.visibility, muted: c.muted, audible: c.audible, volume: c.volume,
+  });
+  const unresolvedView = (/** @type {any} */ u) => ({
+    id: u.clipId, clipId: u.clipId, track: u.track, kind: u.kind, src: u.src, path: u.path ?? null,
+    sourcePath: null, provenance: u.provenance ?? null, resolved: false,
+    stream: u.kind === 'sound' ? 'audio' : (u.kind === 'video' ? 'video' : null),
+    sourceRange: null, timeline: null, speed: null, disabled: false,
+    visibility: 'unknown', muted: false, audible: false, volume: null,
+    reason: u.reason, message: u.message, ...(u.attempted?.length ? { attempted: u.attempted } : {}),
+  });
+  const filmClips = [
+    ...model.clips.map(clipView),
+    ...model.unresolved.map(unresolvedView),
+  ];
+  const totalClips = filmClips.length;
+  const resolvedCount = model.clips.length;
+  const unresolvedCount = model.unresolved.length;
+  const tracks = model.trackRows.map((track) => {
+    const own = model.clips.filter((c) => c.track === track.index).map(clipView);
+    const missing = model.unresolved.filter((u) => u.track === track.index).map(unresolvedView);
+    return {
+      index: track.index, kind: track.kind, stream: track.stream ?? null,
+      locked: track.locked, hidden: track.hidden, muted: track.muted,
+      audible: track.audible === true, resolved: missing.length === 0,
+      counts: { clips: own.length + missing.length, resolved: own.length, unresolved: missing.length },
+      ...(track.captions ? { captions: track.captions } : {}),
+      clips: [...own, ...missing],
+    };
+  });
   const warnings = [];
   if (filmProblems.length) warnings.push({ code: 'film-invalid', message: `${filmProblems.length} film.html problem(s)` });
-  for (const u of model.unresolved) warnings.push({ code: 'clip-unresolved', clip: u.clipId, message: u.message });
+  if (unresolvedCount) {
+    /** @type {Record<string, number>} */
+    const reasons = {};
+    for (const u of model.unresolved) reasons[u.reason] = (reasons[u.reason] ?? 0) + 1;
+    const reasonText = Object.entries(reasons).map(([reason, n]) => `${reason}=${n}`).join(', ');
+    warnings.push({ code: 'clip-unresolved', count: unresolvedCount, reasons, message: `${unresolvedCount} clip(s) unresolved (${reasonText})` });
+  }
 
   return {
     schema: SNAPSHOT_SCHEMA,
@@ -517,9 +779,10 @@ export async function readSnapshot(root, { taskId = null, target = 'main' } = {}
       status: filmProblems.length ? 'invalid' : 'ok',
       hash: view.filmHash, rev: filmRevOf(view.filmHash),
       duration: duration ? roundSec(duration) : 0,
-      stage: docStage(model.doc), trackCount: tracks.length, clipCount: model.clips.length,
+      stage: docStage(model.doc), trackCount: tracks.length, clipCount: totalClips,
+      resolvedCount, unresolvedCount,
       clips: filmClips,
-      ...(model.unresolved.length ? { unresolved: model.unresolved } : {}),
+      ...(unresolvedCount ? { unresolved: model.unresolved } : {}),
     },
     tracks,
     manifest: {
@@ -528,7 +791,7 @@ export async function readSnapshot(root, { taskId = null, target = 'main' } = {}
     },
     coverage: {
       duration: duration ? roundSec(duration) : 0,
-      clips: { total: model.clips.length + model.unresolved.length, resolved: model.clips.length, unresolved: model.unresolved.length },
+      clips: { total: totalClips, resolved: resolvedCount, unresolved: unresolvedCount },
       sources: { used: usedPaths.length, withSha: usedShas.length, withoutSha: usedPaths.length - usedShas.length },
       cards: { analyzed: analyzedCount, total: media.length, unanalyzedUsed, counts, index: facts.cards.status },
       evidence: { sources: usedShas.length, measured: measured.length, notMeasured: usedShas.length - measured.length, records: evidencePart.records },
@@ -1092,41 +1355,68 @@ function ffmpegAvailable() {
   return !r.error && r.status === 0;
 }
 
-function runFfmpeg(args) {
-  const r = spawnSync('ffmpeg', ['-v', 'error', '-y', ...args], { encoding: 'utf8', windowsHide: true });
-  return { ok: !r.error && r.status === 0, error: r.error ? r.error.message : r.stderr ? String(r.stderr).trim() : null };
+function normalizeRun(r) {
+  if (!r) return { ok: false, error: 'runner returned nothing', stdout: '', stderr: '' };
+  const error = r.error ? (r.error.message ?? String(r.error)) : null;
+  const status = typeof r.status === 'number' ? r.status : 0;
+  const ok = !error && status === 0;
+  const stderr = String(r.stderr ?? '');
+  const stdout = String(r.stdout ?? '');
+  return { ok, error: error ?? (ok ? null : (stderr.trim() || `exit ${status}`)), stdout, stderr };
 }
 
-/** The displayed pts a decoder lands on near `sourceTime`, when ffprobe can tell us. */
-function probePts(file, sourceTime) {
-  const r = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-read_intervals', `${Math.max(0, sourceTime)}%+#1`,
-    '-show_entries', 'frame=pts_time,best_effort_timestamp_time,time_base', '-of', 'json', file], { encoding: 'utf8', windowsHide: true });
-  if (r.error || r.status !== 0) return null;
-  try {
-    const frame = JSON.parse(r.stdout)?.frames?.[0];
-    if (!frame) return null;
-    const pts = Number(frame.pts_time ?? frame.best_effort_timestamp_time);
-    if (!Number.isFinite(pts)) return null;
-    return { pts, timeBase: frame.time_base ?? null };
-  } catch { return null; }
+function runFfmpeg(args, runner = null, timeoutMs = 60000) {
+  if (typeof runner === 'function') {
+    try { return normalizeRun(runner(args, { command: 'ffmpeg', timeoutMs })); }
+    catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error), stdout: '', stderr: '' }; }
+  }
+  const r = spawnSync('ffmpeg', args, { encoding: 'utf8', timeout: timeoutMs, windowsHide: true });
+  return normalizeRun(r);
+}
+
+/** Parse `showinfo` output from the same decode that wrote the PNG: last `pts_time` wins. */
+export function parseShowinfo(stderr) {
+  const text = String(stderr ?? '');
+  const re = /pts_time:\s*(-?[0-9]+(?:\.[0-9]+)?)/g;
+  let last = null;
+  let m;
+  while ((m = re.exec(text)) !== null) last = m[1];
+  let timeBase = null;
+  const tb = text.match(/(?:time_base|tb):\s*([0-9]+\/[0-9]+)/);
+  if (tb) timeBase = tb[1];
+  const pts = last != null ? Number(last) : null;
+  return { pts: pts != null && Number.isFinite(pts) ? pts : null, timeBase };
+}
+
+function fileHashOf(file) {
+  try { return sha256Hex(readFileSync(file)); } catch { return null; }
 }
 
 /**
  * Decode frames or audio at explicitly requested times/range from the target's source clips. Real ffmpeg work,
  * cached under `.film/cache/auto-edit/<cacheKey>/`; when ffmpeg or a clip is unavailable it returns structured gaps
  * with `precision: 'unavailable'` rather than throwing or pretending. Frames are source-clip samples, not a
- * composited film render (no captions, overlays or fades are burned in).
+ * composited film render (no captions, overlays or fades are burned in). Video samples use a single ffmpeg decode
+ * whose `showinfo` stderr yields the decoded PTS; audio skips muted/disabled clips unless `includeMuted` is set and
+ * reports a `mix-unavailable` gap when no mix renderer runs.
  *
  * @param {string} root
- * @param {{ target?: any, taskId?: string | null, times?: number[] | string, range?: any, stream?: 'video' | 'audio', width?: number }} [opts]
+ * @param {{ target?: any, taskId?: string | null, times?: number[] | string, range?: any, stream?: 'video' | 'audio', width?: number, includeMuted?: boolean, probeMedia?: ((abs: string) => any) | null, probeRunner?: any, probeTimeout?: number, ffmpegRunner?: ((args: string[], meta: any) => any) | null, ffmpeg?: boolean | null, mixRenderer?: ((ctx: any) => any) | null }} [opts]
  */
-export async function sample(root, { target = 'main', taskId = null, times = null, range = null, stream = 'video', width = null } = {}) {
+export async function sample(root, {
+  target = 'main', taskId = null, times = null, range = null, stream = 'video', width = null,
+  includeMuted = false, probeMedia = null, probeRunner = null, probeTimeout = 5000,
+  ffmpegRunner = null, ffmpeg = null, mixRenderer = null,
+} = {}) {
   const started = Date.now();
   if (!['video', 'audio'].includes(stream)) {
     throw new AutoEditError('invalid-args', `stream must be video or audio, not ${JSON.stringify(stream)}`, { where: 'stream', expected: 'video|audio', actual: stream, exitCode: 2 });
   }
   if (times != null && range != null) throw new AutoEditError('invalid-args', 'pass either times or range, not both', { where: 'times', exitCode: 2 });
   if (times == null && range == null) throw new AutoEditError('invalid-args', 'sample needs times or range', { where: 'times', exitCode: 2 });
+  if (width != null && (!Number.isFinite(Number(width)) || Number(width) <= 0)) {
+    throw new AutoEditError('invalid-args', 'width must be a positive number', { where: 'width', expected: 'positive number', actual: width, exitCode: 2 });
+  }
   const query = range != null ? parseRange(range, 'range') : null;
   let requested;
   if (times != null) {
@@ -1139,141 +1429,251 @@ export async function sample(root, { target = 'main', taskId = null, times = nul
     const [t0, t1] = /** @type {[number, number]} */ (query);
     requested = t1 - t0 <= 1e-9 ? [t0] : [t0, (t0 + t1) / 2];
   }
-  const model = buildModel(root, target, taskId);
+  const model = buildModel(root, target, taskId, { probeMedia, probeRunner, probeTimeout });
   const rootDir = model.root;
+  const filmContentHash = filmContentHashOf(model.parsed.value);
+  const contentRev = contentRevOf(filmContentHash);
   const cacheKey = sha256Hex(canonicalJson({
-    version: 1, filmHash: model.view.filmHash, target: targetIdentity(model.view), stream,
-    times: requested, range: query, width: width ?? null, mode: 'source-clip',
+    version: 2, filmHash: model.view.filmHash, contentRev, target: targetIdentity(model.view), stream,
+    times: requested, range: query, width: width != null ? Number(width) : null, mode: 'source-clip',
+    includeMuted: includeMuted === true, sampler: 'sample/2',
   })).slice(0, 16);
   const cacheDir = join(rootDir, CACHE_DIR, cacheKey);
   const cacheRel = `${CACHE_DIR}/${cacheKey}`;
-  const hasFfmpeg = ffmpegAvailable();
+  const hasFfmpeg = ffmpeg === false ? false : (typeof ffmpegRunner === 'function' ? true : (ffmpeg === true ? true : ffmpegAvailable()));
   /** @type {any[]} */
   const items = [];
   /** @type {any[]} */
   const gaps = [];
-  /** @type {string[]} */
-  const limitations = [
-    'frames and audio are sampled from individual source clips, not composited from the film: captions, overlays, boxes, fades and crossfades are not applied',
-    'timeline time is computed from the clip span; actualTime is the nearest decoded frame when pts is available, otherwise an estimate at the requested position',
-  ];
   let wrote = false;
   const ensureDir = () => { if (!existsSync(cacheDir)) { mkdirSync(cacheDir, { recursive: true }); wrote = true; } };
   const outRel = (name) => `${cacheRel}/${name}`;
   const finishOutput = (tmp, final) => {
-    try { renameSync(tmp, final); return true; } catch { try { rmSync(tmp, { force: true }); } catch { /* ignore */ } return false; }
+    try { renameSync(tmp, final); return true; } catch {
+      try { rmSync(final, { force: true }); renameSync(tmp, final); return true; } catch {
+        try { rmSync(tmp, { force: true }); } catch { /* ignore */ }
+        return false;
+      }
+    }
   };
+  const targetId = targetIdentity(model.view);
+  const skipped = { muted: 0, disabled: 0 };
 
   if (stream === 'video') {
-    if (!hasFfmpeg) gaps.push({ code: 'sampler-unavailable', message: 'ffmpeg is not available in this environment; no frames were decoded' });
+    let samplerUnavailablePushed = false;
     for (const t of requested) {
+      const requestedTimelineTime = roundSec(t);
       const clip = pictureAt(model, t);
       if (!clip) {
-        items.push({ requestedTime: roundSec(t), actualTime: null, precision: 'none', output: null, clipId: null, track: null, source: null, sourceTime: null, pts: null, timeBase: null });
-        gaps.push({ code: 'no-clip-at-time', time: roundSec(t), message: `no picture clip covers timeline time ${roundSec(t)} s` });
+        items.push({
+          requestedTimelineTime, actualTimelineTime: null, sourceTargetTime: null, decodedPts: null, timeBase: null,
+          seekMethod: 'none', precision: 'unavailable', output: null, clipId: null, track: null, source: null,
+          sourceTime: null, actualRange: null,
+          requestedTime: requestedTimelineTime, actualTime: null, target: targetId,
+        });
+        gaps.push({ code: 'no-clip-at-time', time: requestedTimelineTime, message: `no picture clip covers timeline time ${requestedTimelineTime} s` });
         continue;
       }
-      const sourceTime = sourceAt(clip.nativeSpan, Math.max(0, Math.min(clip.length, t - clip.at)), clip.raw, clip.native);
+      const sourceTarget = sourceAt(clip.nativeSpan, Math.max(0, Math.min(clip.length, t - clip.at)), clip.raw, clip.native);
+      const sourceTargetTime = roundSec(Math.max(0, sourceTarget));
       if (clip.kind === 'still') {
         const abs = clip.path ? join(rootDir, clip.path) : null;
+        const sha256 = abs && existsSync(abs) ? fileHashOf(abs) : null;
         if (abs && existsSync(abs)) {
           items.push({
-            requestedTime: roundSec(t), actualTime: roundSec(t), precision: 'still-file',
-            output: { kind: 'file', path: clip.path, cached: true }, clipId: clip.clipId, track: clip.track, source: clip.path, sourceTime: null, pts: null, timeBase: null,
-            target: targetIdentity(model.view),
+            requestedTimelineTime, actualTimelineTime: requestedTimelineTime, sourceTargetTime: null, decodedPts: null, timeBase: null,
+            seekMethod: 'none', precision: 'still-file',
+            output: { kind: 'file', path: clip.path, cached: true, sha256 },
+            clipId: clip.clipId, track: clip.track, source: clip.path, sourceTime: null,
+            requestedTime: requestedTimelineTime, actualTime: requestedTimelineTime, target: targetId,
           });
         } else {
-          items.push({ requestedTime: roundSec(t), actualTime: null, precision: 'unavailable', output: null, clipId: clip.clipId, track: clip.track, source: clip.path ?? clip.src, sourceTime: null, pts: null, timeBase: null });
+          items.push({
+            requestedTimelineTime, actualTimelineTime: null, sourceTargetTime: null, decodedPts: null, timeBase: null,
+            seekMethod: 'none', precision: 'unavailable', output: null,
+            clipId: clip.clipId, track: clip.track, source: clip.path ?? clip.src, sourceTime: null,
+            requestedTime: requestedTimelineTime, actualTime: null, target: targetId,
+          });
           gaps.push({ code: 'source-missing', clipId: clip.clipId, message: `still file is missing: ${clip.path ?? clip.src}` });
         }
         continue;
       }
       if (clip.kind !== 'video') {
-        items.push({ requestedTime: roundSec(t), actualTime: null, precision: 'unavailable', output: null, clipId: clip.clipId, track: clip.track, source: clip.path ?? clip.src, sourceTime: roundSec(sourceTime), pts: null, timeBase: null });
+        items.push({
+          requestedTimelineTime, actualTimelineTime: null, sourceTargetTime, decodedPts: null, timeBase: null,
+          seekMethod: 'none', precision: 'unavailable', output: null,
+          clipId: clip.clipId, track: clip.track, source: clip.path ?? clip.src, sourceTime: sourceTargetTime,
+          requestedTime: requestedTimelineTime, actualTime: null, target: targetId,
+        });
         gaps.push({ code: 'unsupported-clip-kind', clipId: clip.clipId, kind: clip.kind, message: `${clip.kind} clips are not rasterized by sample; open the page or export the film` });
         continue;
       }
       const abs = clip.path ? join(rootDir, clip.path) : null;
       if (!abs || !existsSync(abs)) {
-        items.push({ requestedTime: roundSec(t), actualTime: null, precision: 'unavailable', output: null, clipId: clip.clipId, track: clip.track, source: clip.path ?? clip.src, sourceTime: roundSec(sourceTime), pts: null, timeBase: null });
+        items.push({
+          requestedTimelineTime, actualTimelineTime: null, sourceTargetTime, decodedPts: null, timeBase: null,
+          seekMethod: 'none', precision: 'unavailable', output: null,
+          clipId: clip.clipId, track: clip.track, source: clip.path ?? clip.src, sourceTime: sourceTargetTime,
+          requestedTime: requestedTimelineTime, actualTime: null, target: targetId,
+        });
         gaps.push({ code: 'source-missing', clipId: clip.clipId, message: `media file is missing: ${clip.path ?? clip.src}` });
         continue;
       }
       const name = `t${Math.round(t * 1000)}-${clip.clipId}.png`.replace(/[^A-Za-z0-9._-]/g, '_');
       const final = join(cacheDir, name);
-      const found = probePts(abs, sourceTime);
-      let pts = found?.pts ?? null;
-      let timeBase = found?.timeBase ?? null;
-      let precision = 'seek-estimate';
-      let actualTime = t;
-      let actualSource = sourceTime;
-      const fps = Number(model.facts.byPath.get(clip.path ?? '')?.fps);
-      if (pts != null) {
-        precision = 'pts';
-        actualSource = pts;
-        actualTime = clip.at + (pts - clip.from) / clip.speed;
-      } else if (Number.isFinite(fps) && fps > 0) {
-        precision = 'frame-estimate';
-        actualSource = Math.floor(sourceTime * fps + 1e-6) / fps;
-        actualTime = clip.at + (actualSource - clip.from) / clip.speed;
+      const metaPath = `${final}.meta.json`;
+      /** @type {any} */
+      let cachedMeta = null;
+      if (existsSync(final) && readFileSync(final).length > 0) {
+        const raw = readJsonRaw(metaPath);
+        if (raw.status === 'ok' && raw.value && raw.value.sha256 === fileHashOf(final) && raw.value.sampler === 'sample/2') cachedMeta = raw.value;
       }
-      const pre = existsSync(final) && readFileSync(final).length > 0;
-      let cached = pre;
-      if (!hasFfmpeg) {
-        items.push({ requestedTime: roundSec(t), actualTime: null, precision: 'unavailable', output: pre ? { kind: 'png', path: outRel(name), cached: true } : null, clipId: clip.clipId, track: clip.track, source: clip.path, sourceTime: roundSec(sourceTime), pts: null, timeBase: null });
+      const fps = Number(model.facts.byPath.get(clip.path ?? '')?.fps ?? clip.raw?.fps);
+      if (cachedMeta) {
+        items.push({
+          requestedTimelineTime, actualTimelineTime: cachedMeta.actualTimelineTime, sourceTargetTime: cachedMeta.sourceTargetTime,
+          decodedPts: cachedMeta.decodedPts ?? null, timeBase: cachedMeta.timeBase ?? null,
+          seekMethod: cachedMeta.seekMethod ?? 'input-seek', precision: cachedMeta.precision,
+          ...(cachedMeta.estimate ? { estimate: cachedMeta.estimate } : {}),
+          output: { kind: 'png', path: outRel(name), cached: true, sha256: cachedMeta.sha256 },
+          clipId: clip.clipId, track: clip.track, source: clip.path, sourceTime: cachedMeta.sourceTime,
+          requestedTime: requestedTimelineTime, actualTime: cachedMeta.actualTimelineTime, target: targetId,
+        });
         continue;
       }
-      if (!cached) {
-        ensureDir();
-        const tmp = `${final}.tmp-${process.pid}.png`;
-        const args = ['-ss', String(Math.max(0, sourceTime)), '-i', abs, '-frames:v', '1', '-an',
-          ...(Number.isFinite(Number(width)) && Number(width) > 0 ? ['-vf', `scale=${Math.floor(Number(width))}:-2`] : []), tmp];
-        const run = runFfmpeg(args);
-        if (!run.ok || !existsSync(tmp)) {
-          try { rmSync(tmp, { force: true }); } catch { /* ignore */ }
-          gaps.push({ code: 'sampler-failed', clipId: clip.clipId, time: roundSec(t), message: run.error ?? 'ffmpeg produced no frame' });
-          items.push({ requestedTime: roundSec(t), actualTime: null, precision: 'unavailable', output: null, clipId: clip.clipId, track: clip.track, source: clip.path, sourceTime: roundSec(sourceTime), pts: null, timeBase: null });
-          continue;
+      if (!hasFfmpeg) {
+        if (!samplerUnavailablePushed) {
+          gaps.push({ code: 'sampler-unavailable', message: 'ffmpeg is not available in this environment; no frames were decoded' });
+          samplerUnavailablePushed = true;
         }
-        cached = finishOutput(tmp, final);
-        if (cached) wrote = true;
+        items.push({
+          requestedTimelineTime, actualTimelineTime: null, sourceTargetTime, decodedPts: null, timeBase: null,
+          seekMethod: 'none', precision: 'unavailable', output: null,
+          clipId: clip.clipId, track: clip.track, source: clip.path, sourceTime: sourceTargetTime,
+          requestedTime: requestedTimelineTime, actualTime: null, target: targetId,
+        });
+        continue;
       }
+      ensureDir();
+      const tmp = `${final}.tmp-${process.pid}.png`;
+      const scale = width != null && Number.isFinite(Number(width)) && Number(width) > 0 ? `,scale=${Math.floor(Number(width))}:-2` : '';
+      const vf = `showinfo${scale}`;
+      const args = ['-hide_banner', '-nostats', '-y', '-ss', String(Math.max(0, sourceTarget)), '-i', abs,
+        '-frames:v', '1', '-an', '-vf', vf, '-f', 'image2', tmp];
+      const run = runFfmpeg(args, ffmpegRunner);
+      if (!run.ok || !existsSync(tmp)) {
+        try { rmSync(tmp, { force: true }); } catch { /* ignore */ }
+        gaps.push({ code: 'sampler-failed', clipId: clip.clipId, time: requestedTimelineTime, message: run.error ?? 'ffmpeg produced no frame' });
+        items.push({
+          requestedTimelineTime, actualTimelineTime: null, sourceTargetTime, decodedPts: null, timeBase: null,
+          seekMethod: 'none', precision: 'unavailable', output: null,
+          clipId: clip.clipId, track: clip.track, source: clip.path, sourceTime: sourceTargetTime,
+          requestedTime: requestedTimelineTime, actualTime: null, target: targetId,
+        });
+        continue;
+      }
+      const parsed = parseShowinfo(run.stderr);
+      const decodedPts = parsed.pts;
+      const timeBase = parsed.timeBase;
+      const speed = Number.isFinite(clip.speed) && clip.speed !== 0 ? clip.speed : 1;
+      let precision;
+      let actualTimelineTime = null;
+      let effectiveSource = sourceTarget;
+      /** @type {any} */
+      let estimate;
+      if (decodedPts != null) {
+        const mapped = clip.at + (decodedPts - clip.from) / speed;
+        if (Number.isFinite(mapped)) {
+          precision = 'decoded-pts';
+          actualTimelineTime = roundSec(mapped);
+          effectiveSource = decodedPts;
+        }
+      }
+      if (!precision) {
+        if (Number.isFinite(fps) && fps > 0) {
+          const snapped = Math.floor(sourceTarget * fps + 1e-6) / fps;
+          precision = 'frame-estimate';
+          effectiveSource = snapped;
+          actualTimelineTime = roundSec(clip.at + (snapped - clip.from) / speed);
+          estimate = { fps, errorBound: roundSec(1 / fps) };
+        } else {
+          precision = 'seek-estimate';
+          effectiveSource = sourceTarget;
+          actualTimelineTime = roundSec(clip.at + (sourceTarget - clip.from) / speed);
+          estimate = { sourceTargetTime };
+        }
+      }
+      const renamed = finishOutput(tmp, final);
+      if (!renamed) {
+        gaps.push({ code: 'sampler-failed', clipId: clip.clipId, time: requestedTimelineTime, message: 'could not move the decoded frame into the cache' });
+        items.push({
+          requestedTimelineTime, actualTimelineTime: null, sourceTargetTime, decodedPts: null, timeBase: null,
+          seekMethod: 'none', precision: 'unavailable', output: null,
+          clipId: clip.clipId, track: clip.track, source: clip.path, sourceTime: sourceTargetTime,
+          requestedTime: requestedTimelineTime, actualTime: null, target: targetId,
+        });
+        continue;
+      }
+      wrote = true;
+      const sha256 = fileHashOf(final);
+      const meta = {
+        sampler: 'sample/2', precision, sourceTargetTime, sourceTime: roundSec(effectiveSource),
+        decodedPts, timeBase, actualTimelineTime, seekMethod: 'input-seek', sha256,
+        ...(estimate ? { estimate } : {}),
+      };
+      try { writeFileSync(metaPath, JSON.stringify(meta)); } catch { /* cache metadata is best-effort */ }
       items.push({
-        requestedTime: roundSec(t), actualTime: roundSec(actualTime), precision,
-        output: cached ? { kind: 'png', path: outRel(name), cached: pre } : null,
-        clipId: clip.clipId, track: clip.track, source: clip.path, sourceTime: roundSec(actualSource),
-        pts, timeBase, ...(precision === 'frame-estimate' ? { estimate: 'snapped to the file fps recorded in the project' } : {}),
-        target: targetIdentity(model.view),
+        requestedTimelineTime, actualTimelineTime, sourceTargetTime, decodedPts, timeBase,
+        seekMethod: 'input-seek', precision, ...(estimate ? { estimate } : {}),
+        output: { kind: 'png', path: outRel(name), cached: false, sha256 },
+        clipId: clip.clipId, track: clip.track, source: clip.path, sourceTime: roundSec(effectiveSource),
+        requestedTime: requestedTimelineTime, actualTime: actualTimelineTime, target: targetId,
       });
     }
   } else {
-    /* audio: extract a segment per intersecting sound-bearing clip */
-    if (!hasFfmpeg) gaps.push({ code: 'sampler-unavailable', message: 'ffmpeg is not available in this environment; no audio was decoded' });
+    /* audio: extract a segment per intersecting sound-bearing clip; muted/disabled clips are filtered unless included */
+    let samplerUnavailablePushed = false;
+    if (!hasFfmpeg) {
+      gaps.push({ code: 'sampler-unavailable', message: 'ffmpeg is not available in this environment; no audio was decoded' });
+      samplerUnavailablePushed = true;
+    }
     const window = query ?? [requested[0], requested[0] + 0.25];
     const isRange = query != null;
-    /** @type {any[]} */
+    /** @type {{ clip: any, lo: number, hi: number, sLo: number, sHi: number, muteReason: string | null }[]} */
     const targets = [];
     for (const clip of model.clips) {
-      if (clip.disabled || !clip.hasOwnAudio) continue;
       const lo = Math.max(window[0], clip.at);
       const hi = Math.min(isRange ? window[1] : window[0] + 0.25, clip.end);
       if (!(lo < hi)) continue;
+      if (clip.disabled || !clip.hasOwnAudio) { skipped.disabled += 1; continue; }
+      let muteReason = null;
+      if (clip.trackHidden) muteReason = 'track-hidden';
+      else if (clip.trackMuted) muteReason = 'track-muted';
+      else if (clip.muted || clip.audible === false) muteReason = 'muted';
+      if (muteReason && !includeMuted) { skipped.muted += 1; continue; }
       const sLo = sourceAt(clip.nativeSpan, lo - clip.at, clip.raw, clip.native);
       const sHi = sourceAt(clip.nativeSpan, hi - clip.at, clip.raw, clip.native);
-      targets.push({ clip, lo, hi, sLo, sHi });
+      targets.push({ clip, lo, hi, sLo, sHi, muteReason });
     }
     if (!targets.length) gaps.push({ code: 'no-audio', message: 'no sound-bearing clip covers the requested window' });
-    for (const { clip, lo, hi, sLo, sHi } of targets) {
+    for (const { clip, lo, hi, sLo, sHi, muteReason } of targets) {
       const abs = clip.path ? join(rootDir, clip.path) : null;
+      const requestedTimelineTime = isRange ? null : roundSec(requested[0]);
       const base = {
-        requestedTime: isRange ? null : roundSec(requested[0]), requestedRange: isRange ? [roundSec(window[0]), roundSec(window[1])] : null,
+        requestedTimelineTime, requestedRange: isRange ? [roundSec(window[0]), roundSec(window[1])] : null,
+        sourceTargetTime: roundSec(sLo), decodedPts: null, timeBase: null,
         clipId: clip.clipId, track: clip.track, source: clip.path ?? clip.src, kind: clip.independent ? 'independent' : 'source-track',
-        volume: clip.volume, muted: clip.muted, audible: clip.audible, fade: clip.fade,
+        volume: clip.volume, muted: muteReason ? true : clip.muted === true, audible: muteReason ? false : clip.audible === true,
+        ...(muteReason ? { reason: muteReason } : {}),
+        fade: clip.fade,
         sourceRange: [sLo, sHi].map((v) => roundSec(v)), timeline: [roundSec(lo), roundSec(hi)],
-        target: targetIdentity(model.view),
+        target: targetId,
       };
       if (!abs || !existsSync(abs)) {
-        items.push({ ...base, actualTime: null, precision: 'unavailable', output: null, pts: null, timeBase: null });
+        items.push({
+          ...base, requestedTime: requestedTimelineTime, actualTime: null, actualTimelineTime: null,
+          precision: 'unavailable', seekMethod: 'none', output: null,
+        });
         gaps.push({ code: 'source-missing', clipId: clip.clipId, message: `media file is missing: ${clip.path ?? clip.src}` });
         continue;
       }
@@ -1284,57 +1684,119 @@ export async function sample(root, { target = 'main', taskId = null, times = nul
       if (hasFfmpeg && !cached) {
         ensureDir();
         const tmp = `${final}.tmp-${process.pid}.m4a`;
-        const run = runFfmpeg(['-ss', String(Math.max(0, sLo)), '-t', String(Math.max(0.01, sHi - sLo)), '-i', abs, '-vn', '-c:a', 'aac', '-b:a', '128k', tmp]);
+        const run = runFfmpeg(['-hide_banner', '-nostats', '-y', '-ss', String(Math.max(0, sLo)), '-t', String(Math.max(0.01, sHi - sLo)), '-i', abs, '-vn', '-c:a', 'aac', '-b:a', '128k', tmp], ffmpegRunner);
         if (!run.ok || !existsSync(tmp)) {
           try { rmSync(tmp, { force: true }); } catch { /* ignore */ }
           gaps.push({ code: 'sampler-failed', clipId: clip.clipId, range: base.timeline, message: run.error ?? 'ffmpeg produced no audio' });
-          items.push({ ...base, actualTime: null, precision: 'unavailable', output: null, pts: null, timeBase: null });
+          items.push({
+            ...base, requestedTime: requestedTimelineTime, actualTime: null, actualTimelineTime: null,
+            precision: 'unavailable', seekMethod: 'none', output: null,
+          });
           continue;
         }
         cached = finishOutput(tmp, final);
         if (cached) wrote = true;
       }
+      if (!cached && !hasFfmpeg && !samplerUnavailablePushed) {
+        gaps.push({ code: 'sampler-unavailable', message: 'ffmpeg is not available in this environment; no audio was decoded' });
+        samplerUnavailablePushed = true;
+      }
       /* No audio packet timestamp is decoded: a range has no single actualTime, and a point request keeps the
        * clip-span estimate at the requested position rather than claiming the segment's end time. */
+      const actualTimelineTime = cached && !isRange ? roundSec(lo) : null;
+      const sha256 = cached ? fileHashOf(final) : null;
       items.push({
         ...base,
-        requestedTime: isRange ? null : roundSec(requested[0]),
-        actualTime: cached && !isRange ? roundSec(lo) : null,
+        requestedTime: requestedTimelineTime,
+        actualTime: actualTimelineTime,
+        actualTimelineTime,
         requestedRange: isRange ? [roundSec(window[0]), roundSec(window[1])] : null,
         actualRange: cached ? [roundSec(sLo), roundSec(sHi)] : null,
         precision: cached ? 'source-audio-segment' : 'unavailable',
+        seekMethod: cached ? 'input-seek' : 'none',
         ...(cached ? { estimate: isRange ? 'range result: actualTime is null, see actualRange' : 'estimated from the clip timeline span; audio packet timestamps are not decoded' } : {}),
-        output: cached ? { kind: 'audio', path: outRel(name), cached: preAudio } : null,
-        pts: null, timeBase: null,
-        ...(hasFfmpeg ? {} : { output: null }),
+        output: cached ? { kind: 'audio', path: outRel(name), cached: preAudio, sha256 } : null,
       });
     }
-    items.push({
-      clipId: null, track: null, kind: 'mix', actualTime: null, precision: 'unavailable', output: null,
-      note: 'no composited mix is produced by sample; the per-clip audio segments above are the raw contributions',
-      target: targetIdentity(model.view),
-    });
+    let mixAvailable = false;
+    if (typeof mixRenderer === 'function') {
+      try {
+        const mix = await mixRenderer({ root: rootDir, model, window, requested, isRange, includeMuted: includeMuted === true, cacheDir, cacheRel, stream: 'mix', runFfmpeg: (args) => runFfmpeg(args, ffmpegRunner), hasFfmpeg });
+        if (mix && mix.ok !== false && (mix.path || mix.output?.path)) {
+          const mixPath = String(mix.path ?? mix.output.path);
+          const abs = /^[A-Za-z]:[\\/]|^\//.test(mixPath) ? mixPath : join(rootDir, mixPath);
+          const existing = existsSync(abs);
+          const sha = existing ? fileHashOf(abs) : (typeof (mix.sha256 ?? mix.output?.sha256) === 'string' ? (mix.sha256 ?? mix.output?.sha256) : null);
+          if (sha) {
+            const mixActual = mix.actualTime != null ? roundSec(Number(mix.actualTime)) : (isRange ? null : roundSec(requested[0]));
+            items.push({
+              kind: 'mix', clipId: null, track: null, source: mixPath,
+              requestedTimelineTime: isRange ? null : roundSec(requested[0]), actualTimelineTime: mixActual,
+              sourceTargetTime: null, decodedPts: null, timeBase: null,
+              seekMethod: mix.seekMethod ?? 'input-seek', precision: mix.precision ?? 'mix-render',
+              requestedRange: isRange ? [roundSec(window[0]), roundSec(window[1])] : null,
+              actualRange: Array.isArray(mix.actualRange) ? mix.actualRange : (isRange ? [roundSec(window[0]), roundSec(window[1])] : null),
+              muted: false, audible: true,
+              requestedTime: isRange ? null : roundSec(requested[0]), actualTime: mixActual,
+              output: { kind: 'mix', path: mixPath, cached: mix.cached === true, sha256: sha },
+              target: targetId,
+            });
+            mixAvailable = true;
+          }
+        }
+      } catch (error) {
+        gaps.push({ code: 'mix-unavailable', stream: 'mix', message: `mix renderer failed: ${error instanceof Error ? error.message : String(error)}` });
+      }
+    }
+    if (!mixAvailable) {
+      if (!gaps.some((g) => g.code === 'mix-unavailable')) {
+        gaps.push({ code: 'mix-unavailable', stream: 'mix', message: 'no composited mix was rendered; per-clip audio segments are the raw contributions' });
+      }
+    }
   }
 
   const precisions = items.map((i) => i.precision).filter((p) => p && p !== 'none');
-  const overall = !precisions.length ? 'unavailable'
-    : precisions.includes('pts') && precisions.every((p) => p === 'pts' || p === 'still-file') ? 'pts'
-      : precisions.includes('frame-estimate') ? 'frame-estimate'
-        : precisions.includes('source-audio-segment') ? 'source-audio-segment'
-          : precisions.includes('still-file') ? 'still-file'
-            : precisions.every((p) => p === 'unavailable') ? 'unavailable' : 'seek-estimate';
+  const exact = stream === 'video'
+    ? items.length > 0 && gaps.length === 0 && items.every((i) => i.precision === 'decoded-pts')
+    : false;
+  const overall = exact ? 'exact'
+    : items.some((i) => i.output != null) ? 'partial'
+      : 'unavailable';
+  /* Compatibility mapping for the pre-T8 overall `precision` vocabulary. */
+  let precision;
+  if (stream === 'video') {
+    const meaningful = precisions.filter((p) => p !== 'unavailable');
+    if (!meaningful.length) precision = 'unavailable';
+    else if (meaningful.every((p) => p === 'still-file')) precision = 'still-file';
+    else if (meaningful.every((p) => p === 'decoded-pts' || p === 'still-file')) precision = 'pts';
+    else if (meaningful.includes('frame-estimate')) precision = 'frame-estimate';
+    else if (meaningful.includes('seek-estimate')) precision = 'seek-estimate';
+    else precision = meaningful.includes('decoded-pts') ? 'pts' : 'unavailable';
+  } else {
+    if (items.some((i) => i.kind === 'mix' && i.output)) {
+      const onlyMix = items.every((i) => i.kind === 'mix');
+      precision = onlyMix ? (items.find((i) => i.kind === 'mix')?.precision ?? 'mix-render') : 'source-audio-segment';
+    } else if (items.some((i) => i.precision === 'source-audio-segment')) precision = 'source-audio-segment';
+    else precision = 'unavailable';
+  }
   return {
     schema: SAMPLE_SCHEMA,
-    target: targetIdentity(model.view),
+    target: targetId,
     filmHash: model.view.filmHash,
+    contentRev,
     stream,
     requested: { times: requested, range: query },
     mode: 'source-clip',
-    precision: overall,
+    overall,
+    precision,
     items,
-    cache: { dir: cacheRel, written: wrote },
+    cache: { dir: cacheRel, written: wrote, key: cacheKey },
     gaps,
-    limitations,
+    ...(stream === 'audio' ? { skipped, mixAvailable: items.some((i) => i.kind === 'mix' && i.output != null) } : {}),
+    limitations: [
+      'frames and audio are sampled from individual source clips, not composited from the film: captions, overlays, boxes, fades and crossfades are not applied',
+      'timeline time is computed from the clip span; actualTimelineTime is mapped from the decoded PTS when showinfo reports one, otherwise an estimate',
+    ],
     durationMs: Date.now() - started,
   };
 }

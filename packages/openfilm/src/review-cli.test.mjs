@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, mkdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { ACTIONS, renderHelp } from './auto-edit/command-registry.mjs';
 import { reviewCli, REVIEW_CLI_HELP } from './review-cli.mjs';
 import { REVIEW_SCHEMA, reviewPath } from './review.mjs';
 
@@ -47,6 +48,7 @@ test('help is English, lists every subcommand and flag, and exits 0 in text and 
   assert.equal(err.length, 0);
   assert.equal(out.length, 1);
   const help = out[0];
+  assert.equal(help, renderHelp('review'));
   assert.match(help, /openfilm review \[options\]/);
   assert.match(help, /review waive <itemId> --reason/);
   assert.match(help, /review unwaive <itemId>/);
@@ -65,9 +67,11 @@ test('help is English, lists every subcommand and flag, and exits 0 in text and 
   assert.equal(await reviewCli(['--json', '--help'], io), 0);
   assert.equal(out.length, 1);
   const parsed = JSON.parse(out[0]);
-  assert.equal(parsed.schema, REVIEW_SCHEMA);
+  assert.equal(parsed.schema, 'openfilm.cli-result/2');
+  assert.equal(parsed.command, 'review');
   assert.equal(parsed.ok, true);
-  assert.equal(parsed.help, REVIEW_CLI_HELP);
+  assert.equal(parsed.data.usage, REVIEW_CLI_HELP);
+  assert.equal(parsed.data.familySchema, REVIEW_SCHEMA);
 });
 
 /* ── run / status ────────────────────────────────────────────────────────── */
@@ -81,20 +85,23 @@ test('review --json prints one JSON line with schema openfilm.review/0 and exits
   assert.equal(out.length, 1, 'single line');
   assert.ok(!out[0].includes('\n'));
   const r = JSON.parse(out[0]);
-  assert.equal(r.schema, REVIEW_SCHEMA);
+  assert.equal(r.schema, 'openfilm.cli-result/2');
   assert.equal(r.ok, true);
   assert.equal(r.command, 'review');
-  assert.equal(r.status, 'failing');
-  assert.equal(r.done.status, 'failing');
-  assert.deepEqual(r.targets['duration.total'], { value: 10, from: 'cli' });
-  assert.deepEqual(r.targets['format.ratio'], { value: '9:16', from: 'cli' });
-  const dur = r.items.find((it) => it.id === 'duration.total');
+  assert.equal(r.status, 'ok');
+  assert.deepEqual(Object.keys(r).sort(), ['command', 'data', 'nextActions', 'ok', 'schema', 'status', 'warnings']);
+  assert.equal(r.data.familySchema, REVIEW_SCHEMA);
+  assert.equal(r.data.status, 'failing');
+  assert.equal(r.data.done.status, 'failing');
+  assert.deepEqual(r.data.targets['duration.total'], { value: 10, from: 'cli' });
+  assert.deepEqual(r.data.targets['format.ratio'], { value: '9:16', from: 'cli' });
+  const dur = r.data.items.find((it) => it.id === 'duration.total');
   assert.equal(dur.status, 'pass');
-  const ratio = r.items.find((it) => it.id === 'format.ratio');
+  const ratio = r.data.items.find((it) => it.id === 'format.ratio');
   assert.equal(ratio.status, 'fail');
   assert.equal(ratio.blocking, true);
   // --no-probe skips the probe-dependent items and writes no analysis cache
-  const loud = r.items.find((it) => it.id === 'sound.loudness');
+  const loud = r.data.items.find((it) => it.id === 'sound.loudness');
   assert.equal(loud.status, 'skip');
   assert.equal(loud.reason, 'no-probe');
   // the CLI wrote .film/review.json
@@ -112,8 +119,9 @@ test('review without a render still exits 0 and reports no-render; the project f
   assert.equal(out.length, 1);
   const r = JSON.parse(out[0]);
   assert.equal(r.ok, true);
-  assert.equal(r.status, 'no-render');
-  assert.equal(r.done.status, 'no-render');
+  assert.equal(r.status, 'ok');
+  assert.equal(r.data.status, 'no-render');
+  assert.equal(r.data.done.status, 'no-render');
   assert.equal(await readFile(join(root, 'film.html'), 'utf8'), before);
 });
 
@@ -132,14 +140,14 @@ test('review text mode prints a readable summary ending in a done line; targets 
   out.length = 0;
   await reviewCli(['--json', '--no-probe'], io);
   const second = JSON.parse(out[0]);
-  assert.deepEqual(second.targets['duration.total'], { value: 10, from: 'cli' });
-  assert.equal(second.items.find((it) => it.id === 'duration.total').targetFrom, 'cli');
+  assert.deepEqual(second.data.targets['duration.total'], { value: 10, from: 'cli' });
+  assert.equal(second.data.items.find((it) => it.id === 'duration.total').targetFrom, 'cli');
   // `--target item=` deletes the CLI target
   out.length = 0;
   await reviewCli(['--json', '--no-probe', '--target', 'duration.total='], io);
   const third = JSON.parse(out[0]);
-  assert.equal(third.targets['duration.total'], undefined);
-  assert.equal(third.items.find((it) => it.id === 'duration.total').status, 'skip');
+  assert.equal(third.data.targets['duration.total'], undefined);
+  assert.equal(third.data.items.find((it) => it.id === 'duration.total').status, 'skip');
 });
 
 test('review status --json re-derives done.status from disk and works before any review', async () => {
@@ -147,24 +155,27 @@ test('review status --json re-derives done.status from disk and works before any
   let { out, io } = ioFor(root);
   assert.equal(await reviewCli(['status', '--json'], io), 0);
   let st = JSON.parse(out[0]);
-  assert.equal(st.schema, REVIEW_SCHEMA);
+  assert.equal(st.schema, 'openfilm.cli-result/2');
   assert.equal(st.ok, true);
   assert.equal(st.command, 'review status');
-  assert.equal(st.status, 'not-reviewed');
-  assert.equal(st.review, null);
-  assert.deepEqual(st.waivers, []);
-  assert.equal(st.reviewedFilmRev, null);
+  assert.equal(st.status, 'ok');
+  assert.equal(st.data.familySchema, REVIEW_SCHEMA);
+  assert.equal(st.data.status, 'not-reviewed');
+  assert.equal(st.data.review, null);
+  assert.deepEqual(st.data.waivers, []);
+  assert.equal(st.data.reviewedFilmRev, null);
 
   out.length = 0;
   await reviewCli(['--json', '--no-probe'], io);
   out.length = 0;
   assert.equal(await reviewCli(['status', '--json'], io), 0);
   st = JSON.parse(out[0]);
-  assert.equal(st.status, 'needs-signoff');
-  assert.equal(st.mode, 'copilot');
-  assert.ok(st.filmRev);
-  assert.equal(st.reviewedFilmRev, st.filmRev);
-  assert.ok(st.review && Array.isArray(st.review.items));
+  assert.equal(st.status, 'ok');
+  assert.equal(st.data.status, 'needs-signoff');
+  assert.equal(st.data.mode, 'copilot');
+  assert.ok(st.data.filmRev);
+  assert.equal(st.data.reviewedFilmRev, st.data.filmRev);
+  assert.ok(st.data.review && Array.isArray(st.data.review.items));
 
   // text mode status
   out.length = 0;
@@ -190,11 +201,12 @@ test('review waive records an agent proposal and unwaive removes it; both print 
   const w = JSON.parse(out[0]);
   assert.equal(w.ok, true);
   assert.equal(w.command, 'review waive');
-  assert.equal(w.status, 'failing', 'in copilot an agent waiver is only a proposal');
-  assert.equal(w.waiver.item, 'duration.total');
-  assert.equal(w.waiver.reason, 'client approved 10 s');
-  assert.equal(w.waiver.by, 'agent');
-  assert.equal(w.waiver.confirmedBy, null);
+  assert.equal(w.status, 'ok');
+  assert.equal(w.data.status, 'failing', 'in copilot an agent waiver is only a proposal');
+  assert.equal(w.data.waiver.item, 'duration.total');
+  assert.equal(w.data.waiver.reason, 'client approved 10 s');
+  assert.equal(w.data.waiver.by, 'agent');
+  assert.equal(w.data.waiver.confirmedBy, null);
   const disk = JSON.parse(await readFile(reviewPath(root), 'utf8'));
   assert.equal(disk.waivers.length, 1);
   assert.equal(disk.waivers[0].confirmedBy, null);
@@ -203,8 +215,8 @@ test('review waive records an agent proposal and unwaive removes it; both print 
   out.length = 0;
   await reviewCli(['status', '--json'], io);
   const st = JSON.parse(out[0]);
-  assert.equal(st.waivers.length, 1);
-  assert.equal(st.status, 'failing');
+  assert.equal(st.data.waivers.length, 1);
+  assert.equal(st.data.status, 'failing');
 
   // unwaive
   out.length = 0;
@@ -212,8 +224,8 @@ test('review waive records an agent proposal and unwaive removes it; both print 
   const u = JSON.parse(out[0]);
   assert.equal(u.ok, true);
   assert.equal(u.command, 'review unwaive');
-  assert.equal(u.removed, true);
-  assert.equal(u.done.status, 'failing');
+  assert.equal(u.data.removed, true);
+  assert.equal(u.data.done.status, 'failing');
   assert.equal(JSON.parse(await readFile(reviewPath(root), 'utf8')).waivers.length, 0);
 
   // text mode waive and unwaive
@@ -236,9 +248,13 @@ test('usage errors exit 2 with ok:false JSON; non-waivable items and missing rev
   assert.equal(await reviewCli(['--json', '--nope'], io), 2);
   assert.equal(out.length, 1);
   let e = JSON.parse(out[0]);
-  assert.equal(e.schema, REVIEW_SCHEMA);
+  assert.equal(e.schema, 'openfilm.cli-result/2');
   assert.equal(e.ok, false);
+  assert.equal(e.status, 'error');
+  assert.equal(e.data, null);
   assert.equal(e.error.code, 'invalid-arguments');
+  assert.equal(e.error.exitCode, 2);
+  assert.ok(e.nextActions.length > 0 && e.nextActions.every((a) => a && ACTIONS[a.id]));
   assert.match(e.error.message, /unknown option --nope/);
 
   // unknown target item

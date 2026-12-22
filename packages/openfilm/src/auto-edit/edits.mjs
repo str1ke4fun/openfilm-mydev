@@ -135,12 +135,12 @@ function trackView(/** @type {any} */ track, /** @type {number} */ index) {
 }
 
 /**
- * Compare two readback FilmValues by clip id, track, caption, stage and keyframes (SPEC-031 §6.2, SPEC-024 §5.5).
- * @param {FilmValue} beforeValue
- * @param {FilmValue} afterValue
- * @returns {{ changed: any[], classes: { removed: any[], replaced: any[], muted: any[], shortened: any[], moved: any[], added: any[], retimed: any[], kept: any[] }, affectedRanges: [number, number][], unchangedBindings: string[], noChange: boolean, reasons: any[] }}
+ * Raw diff used internally to build the unified `changed[]` entries. Returns raw field pairs keyed by clip id plus
+ * class summaries (SPEC-031 §6.2, SPEC-024 §5.5).
+ * @param {any} beforeValue
+ * @param {any} afterValue
  */
-export function diffFilm(beforeValue, afterValue) {
+function rawDiffFilm(beforeValue, afterValue) {
   const before = normalizeValue(beforeValue);
   const after = normalizeValue(afterValue);
   const b = flatten(before);
@@ -363,12 +363,233 @@ export function diffFilm(beforeValue, afterValue) {
 
   const noChange = changed.length === 0;
   return {
-    changed,
+    rawChanged: changed,
     classes,
     affectedRanges: noChange ? [] : affectedRanges,
     unchangedBindings,
     noChange,
     reasons,
+  };
+}
+
+/** Timeline range of one clip as `[start, end]`, or null when its duration is unknown. */
+function spanRange(/** @type {any} */ clip) {
+  const span = spanOf(clip);
+  return span ? /** @type {[number, number]} */ ([roundSec(span.at, 6), roundSec(span.end, 6)]) : null;
+}
+
+/** Union timeline range of all clips on one track, or null when empty/unbounded. */
+function trackRange(/** @type {any} */ value, /** @type {number} */ index) {
+  const track = normalizeValue(value).tracks[index];
+  const spans = (Array.isArray(track?.clips) ? track.clips : []).map((/** @type {any} */ clip) => spanOf(clip)).filter(Boolean);
+  if (!spans.length) return null;
+  return /** @type {[number, number]} */ ([
+    roundSec(Math.min(...spans.map((s) => s.at)), 6),
+    roundSec(Math.max(...spans.map((s) => s.end)), 6),
+  ]);
+}
+
+/** Overrides with the clip's own fade removed, for comparing non-fade override differences. */
+function overridesWithoutFade(/** @type {any} */ overrides) {
+  if (!Array.isArray(overrides)) return overrides == null ? [] : overrides;
+  /** @type {any[]} */
+  const out = [];
+  for (const item of overrides) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) { out.push(clone(item)); continue; }
+    if (item.at !== undefined) { out.push(clone(item)); continue; }
+    const { fade: _fade, ...rest } = item;
+    if (Object.keys(rest).length) out.push(clone(rest));
+  }
+  return out;
+}
+
+/** Map a raw clip field key to the unified `class` value (SPEC-032 §5.7). */
+function clipFieldClass(/** @type {string} */ key, /** @type {unknown} */ before, /** @type {unknown} */ after) {
+  switch (key) {
+    case 'src': return 'replaced';
+    case 'volume': return before !== 0 && after === 0 ? 'muted' : 'volume';
+    case 'fade': return 'fade';
+    case 'speed': return 'speed';
+    case 'sourceStart':
+    case 'sourceEnd':
+    case 'time': return 'source-range';
+    case 'at':
+    case 'track': return 'moved';
+    default: return 'field';
+  }
+}
+
+/** Caption track changes derived from before/after caption tracks by source reference. */
+function captionChangedEntries(/** @type {any} */ before, /** @type {any} */ after) {
+  /** @type {{ i: number, src: string, captions: any }[]} */
+  const bCaps = [];
+  /** @type {{ i: number, src: string, captions: any }[]} */
+  const aCaps = [];
+  before.tracks.forEach((/** @type {any} */ t, /** @type {number} */ i) => {
+    if (t?.captions?.src) bCaps.push({ i, src: String(t.captions.src), captions: clean(t.captions) });
+  });
+  after.tracks.forEach((/** @type {any} */ t, /** @type {number} */ i) => {
+    if (t?.captions?.src) aCaps.push({ i, src: String(t.captions.src), captions: clean(t.captions) });
+  });
+  const bBySrc = new Map(bCaps.map((c) => [c.src, c]));
+  const used = new Set();
+  /** @type {any[]} */
+  const out = [];
+  for (const a of aCaps) {
+    const b = bBySrc.get(a.src);
+    if (!b) {
+      const sameIndex = bCaps.find((x) => x.i === a.i && !used.has(x.src));
+      if (sameIndex) {
+        used.add(sameIndex.src);
+        out.push({ clipId: null, track: a.i, property: 'captions.src', before: sameIndex.src, after: a.src, class: 'captions', range: null });
+      } else {
+        out.push({ clipId: null, track: a.i, property: 'captions.src', before: null, after: a.src, class: 'captions', range: null });
+      }
+      continue;
+    }
+    used.add(b.src);
+    if (b.i !== a.i) {
+      out.push({ clipId: null, track: a.i, property: 'track', before: b.i, after: a.i, class: 'captions', range: null });
+    }
+    if (!same(b.captions, a.captions)) {
+      out.push({ clipId: null, track: a.i, property: 'captions', before: b.captions, after: a.captions, class: 'captions', range: null });
+    }
+  }
+  for (const b of bCaps) {
+    if (used.has(b.src)) continue;
+    out.push({ clipId: null, track: b.i, property: 'captions.src', before: b.src, after: null, class: 'captions', range: null });
+  }
+  return out;
+}
+
+/** Normalize raw diff entries into the unified `changed[]` schema (SPEC-032 §5.7). */
+function unifyChanged(/** @type {any[]} */ rawChanged, /** @type {any} */ beforeValue, /** @type {any} */ afterValue) {
+  const before = normalizeValue(beforeValue);
+  const after = normalizeValue(afterValue);
+  const b = flatten(before);
+  const a = flatten(after);
+  /** @type {any[]} */
+  const out = [];
+  for (const entry of rawChanged ?? []) {
+    if (!entry || typeof entry !== 'object') continue;
+    if ('removed' in entry && Array.isArray(entry.removed)) {
+      const old = entry.removed[0];
+      const oldEntry = b.map.get(entry.clipId);
+      out.push({
+        clipId: entry.clipId ?? null,
+        track: oldEntry ? oldEntry.track : null,
+        property: 'clip',
+        before: clean(old),
+        after: null,
+        class: 'removed',
+        range: spanRange(old),
+      });
+      continue;
+    }
+    if ('added' in entry && Array.isArray(entry.added)) {
+      const cur = entry.added[1];
+      const curEntry = a.map.get(entry.clipId);
+      out.push({
+        clipId: entry.clipId ?? null,
+        track: curEntry ? curEntry.track : null,
+        property: 'clip',
+        before: null,
+        after: clean(cur),
+        class: 'added',
+        range: spanRange(cur),
+      });
+      continue;
+    }
+    if (typeof entry.clipId === 'string') {
+      const oldEntry = b.map.get(entry.clipId);
+      const curEntry = a.map.get(entry.clipId);
+      const oldClip = oldEntry?.clip ?? null;
+      const newClip = curEntry?.clip ?? oldClip;
+      const track = curEntry ? curEntry.track : oldEntry ? oldEntry.track : null;
+      const range = spanRange(newClip) ?? spanRange(oldClip);
+      const hasFade = Array.isArray(entry.fade);
+      for (const [key, pair] of Object.entries(entry)) {
+        if (key === 'clipId' || !Array.isArray(pair) || pair.length !== 2) continue;
+        if (key === 'overrides' && hasFade) {
+          if (same(overridesWithoutFade(pair[0]), overridesWithoutFade(pair[1]))) continue;
+        }
+        out.push({
+          clipId: entry.clipId,
+          track,
+          property: key,
+          before: clean(pair[0]),
+          after: clean(pair[1]),
+          class: clipFieldClass(key, pair[0], pair[1]),
+          range,
+        });
+      }
+      continue;
+    }
+    /* track-level entries: stage, keyframes, track flags/attrs; caption raw entries rebuild below */
+    if ('stage' in entry && Array.isArray(entry.stage)) {
+      out.push({
+        clipId: null, track: null, property: 'stage',
+        before: clean(entry.stage[0]), after: clean(entry.stage[1]), class: 'stage', range: null,
+      });
+    }
+    if (entry.keyframes && typeof entry.keyframes === 'object') {
+      for (const [name, pair] of Object.entries(entry.keyframes)) {
+        if (!Array.isArray(pair) || pair.length !== 2) continue;
+        out.push({
+          clipId: null, track: null, property: `keyframes.${name}`,
+          before: clean(pair[0]), after: clean(pair[1]), class: 'keyframes', range: null,
+        });
+      }
+    }
+    const trackIndex = typeof entry.track === 'number' ? entry.track : null;
+    for (const key of ['locked', 'hidden', 'muted']) {
+      if (!Array.isArray(entry[key]) || entry[key].length !== 2) continue;
+      const cls = key === 'muted' ? 'muted' : 'track';
+      const range = key === 'locked' ? null : (trackRange(after, trackIndex ?? -1) ?? trackRange(before, trackIndex ?? -1));
+      out.push({
+        clipId: null, track: trackIndex, property: key,
+        before: clean(entry[key][0]), after: clean(entry[key][1]), class: cls, range,
+      });
+    }
+    if (Array.isArray(entry.attrs) && entry.attrs.length === 2) {
+      out.push({
+        clipId: null, track: trackIndex, property: 'attrs',
+        before: clean(entry.attrs[0]), after: clean(entry.attrs[1]), class: 'track', range: null,
+      });
+    }
+  }
+  out.push(...captionChangedEntries(before, after));
+  return out;
+}
+
+/**
+ * Unified changed-entry list for one before/after pair (SPEC-032 §5.7). `ops` is accepted for call-site symmetry.
+ * Each item: `{ clipId, track, property, before, after, class, range }`.
+ * @param {any} beforeValue
+ * @param {any} afterValue
+ * @param {any[]} [ops]
+ */
+export function changedEntries(beforeValue, afterValue, ops = []) {
+  void ops;
+  const raw = rawDiffFilm(beforeValue, afterValue);
+  return unifyChanged(raw.rawChanged, beforeValue, afterValue);
+}
+
+/**
+ * Compare two readback FilmValues by clip id, track, caption, stage and keyframes (SPEC-031 §6.2, SPEC-024 §5.5,
+ * SPEC-032 §5.7). `changed` is the unified property-level entry list.
+ * @param {FilmValue} beforeValue
+ * @param {FilmValue} afterValue
+ */
+export function diffFilm(beforeValue, afterValue) {
+  const raw = rawDiffFilm(beforeValue, afterValue);
+  return {
+    changed: unifyChanged(raw.rawChanged, beforeValue, afterValue),
+    classes: raw.classes,
+    affectedRanges: raw.noChange ? [] : raw.affectedRanges,
+    unchangedBindings: raw.unchangedBindings,
+    noChange: raw.noChange,
+    reasons: raw.reasons,
   };
 }
 
@@ -752,6 +973,9 @@ export function opsHashOf(/** @type {unknown} */ ops) {
  * @param {string} baseHash @param {unknown} ops
  */
 export function confirmToken(baseHash, ops) {
+  if (ops === undefined && baseHash && typeof baseHash === 'object') {
+    return sha256Hex(`openfilm.confirm/v1:${canonicalJson(baseHash)}`).slice(0, 12);
+  }
   const base = String(baseHash ?? '');
   return sha256Hex(`${base}${opsHashOf(ops)}`).slice(0, 12);
 }
@@ -967,7 +1191,7 @@ export function planUndo(args) {
   const skipped = [];
   /** @type {any[]} */
   const blocked = [];
-  const block = (/** @type {any} */ b) => blocked.push({ code: 'undo-blocked', ...b });
+  const block = (/** @type {any} */ b) => blocked.push({ code: 'undo-blocked', property: b.property ?? b.field ?? null, ...b });
 
   /* Specialized guard for a layout-only batch: nothing but the track-layout slices may change. */
   if (ops.length && ops.every((op) => op?.op === 'track-layout')) {
@@ -994,7 +1218,7 @@ export function planUndo(args) {
   for (const [id, item] of model.common) {
     const cur = cf.map.get(id);
     if (!cur) {
-      block({ reason: 'clip-missing', clipId: id, field: 'clip', expected: item.cur.clip, message: `clip "${id}" was removed after the commit` });
+      block({ reason: 'clip-missing', clipId: id, field: 'clip', property: 'clip', expected: item.cur.clip, actual: null, message: `clip "${id}" was removed after the commit` });
       continue;
     }
     /** @type {Record<string, unknown>} */
@@ -1011,23 +1235,23 @@ export function planUndo(args) {
       } else if (same(curVal, oldVal)) {
         skipped.push({ clipId: id, field, reason: 'already-before' });
       } else {
-        block({ clipId: id, field, reason: `"${field}" was modified after commit`, expected: clean(newVal), actual: clean(curVal) });
+        block({ clipId: id, track: cur.track, field, property: field, reason: `"${field}" was modified after commit`, expected: clean(newVal), actual: clean(curVal) });
       }
     }
     /* clip-level fade lives in overrides; ensure canonical fade restored when only it changed */
     if (item.keys.includes('at') || item.keys.includes('track')) {
       const exp = expectedTrackOf(current, after, id, item.cur.track);
       if (!exp) {
-        block({ clipId: id, field: 'track', reason: 'track identity is ambiguous after later edits', expectedTrack: item.cur.track, actualTrack: cur.track });
+        block({ clipId: id, track: cur.track, field: 'track', property: 'track', reason: 'track identity is ambiguous after later edits', expectedTrack: item.cur.track, actualTrack: cur.track, expected: item.cur.track, actual: cur.track });
       } else {
         if (cur.track !== exp.index) {
-          block({ clipId: id, field: 'track', reason: 'clip was moved to another track after commit', expectedTrack: exp.index, actualTrack: cur.track });
+          block({ clipId: id, track: cur.track, field: 'track', property: 'track', reason: 'clip was moved to another track after commit', expectedTrack: exp.index, actualTrack: cur.track, expected: exp.index, actual: cur.track });
         } else {
           const curAt = atOf(cur.clip);
           const oldAt = atOf(item.old.clip);
           const afterAt = atOf(item.cur.clip);
           if (curAt !== afterAt) {
-            block({ clipId: id, field: 'at', reason: 'clip position was modified after commit', expected: afterAt, actual: curAt });
+            block({ clipId: id, track: cur.track, field: 'at', property: 'at', reason: 'clip position was modified after commit', expected: afterAt, actual: curAt });
           } else if (item.keys.includes('at') || cur.track !== item.old.track || curAt !== oldAt) {
             if (item.keys.includes('at') && curAt === oldAt) {
               skipped.push({ clipId: id, field: 'at', reason: 'already-before' });
@@ -1035,7 +1259,8 @@ export function planUndo(args) {
               /* locate the old track (or recreate it) */
               const target = locateBeforeTrack(current, after, before, item.old.track, cf);
               if (!target) {
-                block({ clipId: id, field: 'track', reason: 'the original track cannot be identified after later edits', expectedTrack: item.old.track, actualTrack: cur.track });
+                block({ clipId: id, track: cur.track, field: 'track', property: 'track', reason: 'the original track cannot be identified after later edits', expectedTrack: item.old.track, actualTrack: cur.track, expected: item.old.track, actual: cur.track });
+
               } else {
                 if ('newTrack' in target) {
                   const attrs = before.tracks[item.old.track]?.attrs;
@@ -1067,7 +1292,8 @@ export function planUndo(args) {
     const diffs = [...new Set([...Object.keys(oc), ...Object.keys(cc)])].filter((k) => k !== 'id' && !same(oc[k], cc[k]));
     const expTrack = expectedTrackOf(current, after, id, target.track);
     if (diffs.length || atOf(oc) !== atOf(cc) || !expTrack || expTrack.index !== cur.track) {
-      block({ clipId: id, field: diffs[0] ?? (atOf(oc) !== atOf(cc) ? 'at' : 'track'), reason: 'added clip was modified after commit', expected: { clip: clean(oc), track: target.track }, actual: { clip: clean(cc), track: cur.track } });
+      const property = diffs[0] ?? (atOf(oc) !== atOf(cc) ? 'at' : 'track');
+      block({ clipId: id, track: cur.track, field: property, property, reason: 'added clip was modified after commit', expected: { clip: clean(oc), track: target.track }, actual: { clip: clean(cc), track: cur.track } });
     } else {
       planned.push({ op: 'remove', clip: id });
     }
@@ -1083,12 +1309,12 @@ export function planUndo(args) {
       const cc = /** @type {Record<string, unknown>} */ (cur.clip);
       const sameClip = Object.keys(oc).every((k) => k === 'id' || same(oc[k], cc[k])) && same(cc, oc);
       if (sameClip) skipped.push({ clipId: id, field: 'clip', reason: 'already-before' });
-      else block({ clipId: id, field: 'clip', reason: 'the clip id was reused by a different clip', expected: clean(oc), actual: clean(cc) });
+      else block({ clipId: id, track: cur.track, field: 'clip', property: 'clip', reason: 'the clip id was reused by a different clip', expected: clean(oc), actual: clean(cc) });
       continue;
     }
     const home = locateBeforeTrack(current, after, before, old.track, cf);
     if (!home) {
-      block({ clipId: id, field: 'track', reason: 'the track this clip was on cannot be identified after later edits', expectedTrack: old.track });
+      block({ clipId: id, track: null, field: 'track', property: 'track', reason: 'the track this clip was on cannot be identified after later edits', expectedTrack: old.track, expected: old.track, actual: null });
       continue;
     }
     const row = structuredClone(old.clip);
@@ -1190,7 +1416,7 @@ export function planUndo(args) {
       if (curVal === newVal) {
         if (oldVal !== newVal) planned.push({ op: 'track', track: curIdx, field: f, value: oldVal });
       } else if (curVal === oldVal) skipped.push({ field: `track.${f}`, track: entry.afterIndex, reason: 'already-before' });
-      else block({ field: `track.${f}`, track: entry.afterIndex, reason: 'track flag was modified after commit', expected: newVal, actual: curVal });
+      else block({ field: `track.${f}`, property: f, track: entry.afterIndex, reason: 'track flag was modified after commit', expected: newVal, actual: curVal });
     }
   }
 
@@ -1314,7 +1540,7 @@ export function applyInverse(currentValue, plan) {
     return { value: applyOps(structuredClone(currentValue), ops), skipped };
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
-    return { value: currentValue, skipped, blocked: [{ code: 'undo-blocked', reason: 'inverse-failed', message }] };
+    return { value: currentValue, skipped, blocked: [{ code: 'undo-blocked', reason: 'inverse-failed', property: 'affected', clipId: null, track: null, expected: null, actual: null, message }] };
   }
 }
 

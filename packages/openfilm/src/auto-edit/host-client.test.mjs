@@ -2,7 +2,7 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AutoEditError } from './core.mjs';
@@ -88,6 +88,7 @@ async function startStudio({ home = '', health = {}, projects = [], handler = nu
         if (typeof health === 'function') { await health(req, res, entry, send); return; }
         return send(200, {
           product: 'openfilm-studio',
+          protocol: HOST_PROTOCOL,
           version: cliPackageVersion(),
           home: sha256(home),
           filmOrigin: 'http://127.0.0.1:1',
@@ -239,7 +240,7 @@ test('missing run.json falls back to an integer OPENFILM_STUDIO_PORT; invalid va
   }
 });
 
-test('discovery rejects wrong home, non-loopback origins, stale/corrupt run.json, and version mismatches', async (t) => {
+test('discovery rejects wrong home, non-loopback origins, and stale/corrupt run.json', async (t) => {
   const home = tempDir(t, 'home');
 
   // Wrong home tag.
@@ -302,30 +303,109 @@ test('discovery rejects wrong home, non-loopback origins, stale/corrupt run.json
   });
   assert.equal(calls, 0, 'stale pid must be rejected before fetch');
 
-  // Version incompatibility: major mismatch without protocol marker; compatible via protocol marker.
+  // Product version is descriptive only: a different major version is still compatible when the protocol matches.
   const major = Number(cliPackageVersion().split('.')[0]);
-  const incompatibleStudio = await startStudio({ home, health: { version: `${major + 1}.0.0` } });
-  t.after(() => incompatibleStudio.close());
-  prepareHome(home, incompatibleStudio.origin);
-  await assert.rejects(() => discoverHost({ home, env: {} }), (err) => {
-    assertHostUnavailable(err, 'version-incompatible');
-    assert.equal(err.actual, `${major + 1}.0.0`);
-    assert.equal(err.expected, major);
-    return true;
-  });
-
   const protocolStudio = await startStudio({ home, health: { version: `${major + 1}.0.0`, protocol: HOST_PROTOCOL } });
   t.after(() => protocolStudio.close());
   prepareHome(home, protocolStudio.origin);
   const viaProtocol = await discoverHost({ home, env: {} });
   assert.equal(viaProtocol.origin, protocolStudio.origin);
   assert.equal(viaProtocol.protocol, HOST_PROTOCOL);
+  assert.equal(viaProtocol.protocolStatus, 'compatible');
 
   const compatibleStudio = await startStudio({ home, health: { version: `${major}.99.0` } });
   t.after(() => compatibleStudio.close());
   prepareHome(home, compatibleStudio.origin);
   const sameMajor = await discoverHost({ home, env: {} });
   assert.equal(sameMajor.version, `${major}.99.0`);
+  assert.equal(sameMajor.protocolStatus, 'compatible');
+});
+
+test('health protocol negotiation: missing/invalid/incompatible are distinguishable, reads continue and writes fail closed', async (t) => {
+  const home = tempDir(t, 'home');
+  const project = tempProject(t, 'project');
+  const major = Number(cliPackageVersion().split('.')[0]);
+
+  for (const [label, health, expectedStatus, expectedReason] of [
+    ['missing', { protocol: undefined, version: `${major}.0.0` }, 'missing', 'protocol-missing'],
+    ['invalid', { protocol: 'not a protocol', version: cliPackageVersion() }, 'invalid', 'protocol-invalid'],
+    ['incompatible', { protocol: 'openfilm.auto-edit/2', version: cliPackageVersion() }, 'incompatible', 'protocol-incompatible'],
+  ]) {
+    const studio = await startStudio({
+      home,
+      health: typeof health.protocol === 'undefined' ? { protocol: null, ...health } : health,
+      projects: [{ id: 'p1', path: project }],
+      handler: ({ req, send }) => {
+        if (req.url === '/api/projects') { send(200, { ok: true, projects: [{ id: 'p1', path: project }] }); return true; }
+        if (req.url.endsWith('/auto-edit/edit/apply')) { send(200, { ok: true, status: 'ok', data: { applied: true } }); return true; }
+        if (req.url.endsWith('/auto-edit/edit/undo')) { send(200, { ok: true, status: 'ok', data: { undone: true } }); return true; }
+        return false;
+      },
+    });
+    t.after(() => studio.close());
+    prepareHome(home, studio.origin);
+    const client = await createHostClient({ home, projectRoot: project, env: {} });
+    assert.ok(client.host, label);
+    assert.equal(client.host.protocolStatus, expectedStatus, label);
+    assert.equal(client.host.protocolReason, expectedReason, label);
+    const report = await client.report();
+    assert.equal(report.available, true, label);
+    assert.equal(report.protocolSupported, false, label);
+    assert.equal(report.protocolStatus, expectedStatus, label);
+    assert.equal(report.protocolReason, expectedReason, label);
+    assert.equal(report.protocolError.reason, expectedReason, label);
+    assert.equal(report.projectBound, true, label);
+    // Read-only GET continues.
+    const read = await client.request('auto-edit/operations', undefined, { method: 'GET' }).catch((e) => e);
+    assert.equal(read.code === 'host-protocol-incompatible', false, `${label} read must not be blocked: ${read.message}`);
+    // Dry-run continues too.
+    const dry = await client.request('auto-edit/edit/apply', { ops: [], dryRun: true }).catch((e) => e);
+    assert.notEqual(dry.code, 'host-protocol-incompatible', label);
+    // Writes fail closed before any HTTP request.
+    const before = studio.requests.filter((r) => r.method !== 'GET').length;
+    await assert.rejects(() => client.request('auto-edit/edit/apply', { ops: [{ op: 'volume', id: 'c1', value: 0.5 }] }), (err) => {
+      assert.equal(err.code, 'host-protocol-incompatible', label);
+      assert.equal(err.exitCode, 4, label);
+      assert.equal(err.retryable, false, label);
+      assert.equal(err.data.reason, expectedReason, label);
+      assert.equal(err.data.protocolStatus, expectedStatus, label);
+      assert.deepEqual(err.data.nextActions, ['upgrade-studio', 'upgrade-cli', 'run-auto-edit-doctor'], label);
+      return true;
+    });
+    await assert.rejects(() => client.request('auto-edit/edit/undo', { undoOf: 'op1' }), (err) => err.code === 'host-protocol-incompatible');
+    assert.equal(studio.requests.filter((r) => r.method !== 'GET').length, before, `${label} writes must not reach HTTP`);
+  }
+});
+
+test('app:false is still a valid HTTP host; app is optional and descriptive', async (t) => {
+  const home = tempDir(t, 'home');
+  const project = tempProject(t, 'project');
+  const studio = await startStudio({ home, health: { app: false }, projects: [{ id: 'p1', path: project }] });
+  t.after(() => studio.close());
+  prepareHome(home, studio.origin);
+  const host = await discoverHost({ home, env: {} });
+  assert.equal(host.protocolStatus, 'compatible');
+  assert.equal(host.app, false);
+  const client = await createHostClient({ home, projectRoot: project, env: {} });
+  const report = await client.report();
+  assert.equal(report.available, true);
+  assert.equal(report.app, false);
+  assert.equal(report.protocolSupported, true);
+  assert.equal(report.projectId, 'p1');
+});
+
+test('readOnly discovery never creates <home>/key', async (t) => {
+  const home = tempDir(t, 'home');
+  const studio = await startStudio({ home });
+  t.after(() => studio.close());
+  prepareHome(home, studio.origin, { fileKey: null, runKey: null });
+  const host = await discoverHost({ home, env: {}, readOnly: true });
+  assert.equal(host.protocolStatus, 'compatible');
+  assert.equal(existsSync(join(home, 'key')), false);
+  const client = await createHostClient({ home, env: {}, readOnly: true });
+  const report = await client.report();
+  assert.equal(report.available, true);
+  assert.equal(existsSync(join(home, 'key')), false);
 });
 
 test('health 502, timeout, wrong product, and unreachable fallback map to documented reasons', async (t) => {

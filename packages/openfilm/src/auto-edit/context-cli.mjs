@@ -1,29 +1,17 @@
 // @ts-check
 /**
- * `openfilm context` CLI handler (SPEC-031 §5.1-5.2).
+ * `openfilm context` CLI handler (SPEC-031 §5.1-5.2, SPEC-032 §5.8-5.9).
  *
  * Subcommands: `project` and `material`. Both are read-only: no implicit analysis, cards, index or uploads. JSON
- * envelopes use schema `openfilm.context/1`; a partial read keeps `ok: true` with `status: 'partial'`. A stale
- * paging cursor surfaces as the typed `cursor-stale` error with exit code 1.
+ * output is one `openfilm.cli-result/2` line whose `data` carries the `openfilm.context/1` payload plus
+ * `data.familySchema`; a partial read keeps `ok: true` with `status: 'partial'`. A stale paging cursor surfaces as
+ * the typed `cursor-stale` error with exit code 3.
  */
-import { AutoEditError, asAutoEditError, errorEnvelope, envelope, findProjectRoot } from './core.mjs';
+import { AutoEditError, asAutoEditError, cliError, cliResult, findProjectRoot } from './core.mjs';
+import { renderHelp } from './command-registry.mjs';
 import { CONTEXT_ENVELOPE_SCHEMA, materialContext, projectContext } from './context.mjs';
 
-export const CONTEXT_CLI_HELP = `openfilm context — bounded, read-only project and material context
-
-usage:
-  openfilm context project [--task <id>] [--since <cursor>] [--cursor <cursor>]
-          [--fields f1,f2] [--budget n] [--since-budget n] [--target <t>] [--session <id>] [--neighbors n] [--json]
-  openfilm context material --source <ref> --range a:b [--neighbors n] [--task <id>] [--fields f1,f2] [--json]
-  openfilm context material --timeline a:b [--target <t>] [--fields f1,f2] [--neighbors n] [--task <id>] [--json]
-  openfilm context material --query <text> [--limit n] [--cursor <cursor>] [--fields f1,f2] [--task <id>] [--json]
-
-  project   project, task, inventory, changes, materials and coverage in a bounded summary
-  material  one source window, one timeline window, or a search over registered fields
-            (file name, human description, transcript, generation prompt, model description)
-
-  Summaries are bounded (4 KiB initial, 2 KiB incremental, at most two images); omitted items are recoverable
-  by cursor. Read-only: no implicit analysis, cards, index or uploads.`;
+export const CONTEXT_CLI_HELP = renderHelp('context');
 
 /** @param {any} io */
 function outLine(io, line) {
@@ -104,7 +92,15 @@ function humanMaterial(data) {
   const lines = [];
   const q = data.query ?? {};
   if (data.mode === 'query') {
-    lines.push(`material query ${JSON.stringify(q.text ?? '')}: ${data.materials.length} shown, ${data.page?.total ?? data.materials.length} matched, ${q.totalFiles ?? 0} registered files`);
+    lines.push(`material query ${JSON.stringify(q.text ?? '')}: ${data.materials.length} shown, ${data.page?.total ?? data.materials.length} matched, ${q.totalFiles ?? 0} registered files, ${q.searchableFields ?? 0} searchable fields, index=${q.indexStatus ?? 'unknown'}`);
+    lines.push(`categories: ${(q.categories ?? []).join(', ')}`);
+    if (q.zeroHits) lines.push('zero hits: the query is valid; results only cover registered fields');
+    if (Array.isArray(q.skipped) && q.skipped.length) {
+      for (const skip of q.skipped.slice(0, 20)) lines.push(`skipped: ${skip.source}${skip.ref ? ` ${skip.ref}` : ''}${skip.field ? ` ${skip.field}` : ''} (${skip.reason})`);
+      if (q.skipped.length > 20) lines.push(`skipped: ... ${q.skipped.length - 20} more`);
+    } else {
+      lines.push('skipped: none');
+    }
   } else {
     const range = data.mode === 'source' ? q.sourceRange : q.range;
     const label = data.mode === 'source' ? `${q.sourceRef} [${Array.isArray(range) ? `${range[0]}:${range[1]}` : ''}]` : `[${Array.isArray(range) ? `${range[0]}:${range[1]}` : ''}]`;
@@ -139,6 +135,34 @@ function humanMaterial(data) {
 }
 
 /**
+ * Parse `openfilm context` arguments without reading the project. Exposed for the registry parser smoke test
+ * (SPEC-032 §5.8); value ranges are validated by `contextCli`.
+ * @param {string[]} argv
+ * @returns {{ sub: string, command: string, help: 'top' | 'sub' | false, json: boolean, opts: Record<string, any> }}
+ */
+export function parseContextArgs(argv = []) {
+  const raw = Array.isArray(argv) ? argv.map(String) : [];
+  const json = raw.includes('--json');
+  const args = raw.filter((a) => a !== '--json');
+  const sub = args[0] ?? '';
+  const rest = args.slice(1);
+  if (!sub || sub === '--help' || sub === '-h' || sub === 'help') {
+    return { sub: 'context', command: 'context', help: 'top', json, opts: { _: [] } };
+  }
+  if (rest.includes('--help') || rest.includes('-h')) {
+    return { sub, command: `context ${sub}`, help: 'sub', json, opts: { _: [] } };
+  }
+  if (sub !== 'project' && sub !== 'material') {
+    throw argError(`unknown context subcommand "${sub}"; expected project or material`, 'subcommand', sub);
+  }
+  const opts = sub === 'project'
+    ? parseArgs(rest, { values: ['task', 'since', 'cursor', 'fields', 'budget', 'since-budget', 'target', 'session', 'neighbors'] })
+    : parseArgs(rest, { values: ['task', 'source', 'range', 'neighbors', 'timeline', 'target', 'query', 'limit', 'fields', 'cursor', 'budget'] });
+  if (opts._.length) throw argError(`unexpected argument ${opts._[0]}`, opts._[0]);
+  return { sub, command: `context ${sub}`, help: false, json, opts };
+}
+
+/**
  * Run one `openfilm context` invocation.
  * @param {string[]} argv
  * @param {{ cwd?: string, out?: ((line: string) => void) | NodeJS.WritableStream, err?: ((line: string) => void) | NodeJS.WritableStream }} [io]
@@ -148,32 +172,29 @@ export async function contextCli(argv = [], io = {}) {
   const raw = Array.isArray(argv) ? argv.map(String) : [];
   const json = raw.includes('--json');
   const args = raw.filter((a) => a !== '--json');
-  const sub = args[0] ?? '';
-  const rest = args.slice(1);
-  const command = sub ? `context ${sub}` : 'context';
+  const sub0 = args[0] ?? '';
+  let command = sub0 ? `context ${sub0}` : 'context';
   const cwd = /** @type {any} */ (io)?.cwd ?? process.cwd();
 
   try {
-    if (!sub || sub === '--help' || sub === '-h' || sub === 'help') {
-      if (json) outLine(io, JSON.stringify(envelope({ schema: CONTEXT_ENVELOPE_SCHEMA, command: 'context', data: { usage: CONTEXT_CLI_HELP } })));
-      else outLine(io, CONTEXT_CLI_HELP);
+    const parsed = parseContextArgs(raw);
+    command = parsed.command;
+    if (parsed.help) {
+      if (parsed.help === 'top' && json) {
+        outLine(io, JSON.stringify(cliResult({ command: 'context', data: { usage: CONTEXT_CLI_HELP, familySchema: CONTEXT_ENVELOPE_SCHEMA } })));
+      } else {
+        outLine(io, CONTEXT_CLI_HELP);
+      }
       return 0;
     }
-    if (rest.includes('--help') || rest.includes('-h')) {
-      outLine(io, CONTEXT_CLI_HELP);
-      return 0;
-    }
-    if (sub !== 'project' && sub !== 'material') {
-      throw argError(`unknown context subcommand "${sub}"; expected project or material`, 'subcommand', sub);
-    }
+    const sub = parsed.sub;
+    const opts = parsed.opts;
 
     const root = findProjectRoot(cwd);
     /** @type {any} */
     let data;
 
     if (sub === 'project') {
-      const opts = parseArgs(rest, { values: ['task', 'since', 'cursor', 'fields', 'budget', 'since-budget', 'target', 'session', 'neighbors'] });
-      if (opts._.length) throw argError(`unexpected argument ${opts._[0]}`, opts._[0]);
       const budget = parseIntegerOption(opts.budget, 'budget', { min: 1 });
       const sinceBudget = parseIntegerOption(opts['since-budget'], 'since-budget', { min: 1 });
       const neighbors = parseIntegerOption(opts.neighbors, 'neighbors', { min: 0 });
@@ -189,13 +210,14 @@ export async function contextCli(argv = [], io = {}) {
         neighbors,
       });
       const status = data.status === 'partial' ? 'partial' : 'ok';
-      if (json) outLine(io, JSON.stringify(envelope({ schema: CONTEXT_ENVELOPE_SCHEMA, command, status, data, warnings: data.warnings ?? [], nextActions: data.nextActions ?? [] })));
-      else outLine(io, data.summary ?? '');
+      if (json) {
+        outLine(io, JSON.stringify(cliResult({
+          command, status, data: { ...data, familySchema: CONTEXT_ENVELOPE_SCHEMA }, warnings: data.warnings ?? [], nextActions: data.nextActions ?? [],
+        })));
+      } else outLine(io, data.summary ?? '');
       return 0;
     }
 
-    const opts = parseArgs(rest, { values: ['task', 'source', 'range', 'neighbors', 'timeline', 'target', 'query', 'limit', 'fields', 'cursor', 'budget'] });
-    if (opts._.length) throw argError(`unexpected argument ${opts._[0]}`, opts._[0]);
     const neighbors = parseIntegerOption(opts.neighbors, 'neighbors', { min: 0 });
     const limit = parseIntegerOption(opts.limit, 'limit', { min: 1 });
     const budget = parseIntegerOption(opts.budget, 'budget', { min: 1 });
@@ -214,14 +236,16 @@ export async function contextCli(argv = [], io = {}) {
     });
     const status = data.status === 'partial' ? 'partial' : 'ok';
     if (json) {
-      outLine(io, JSON.stringify(envelope({ schema: CONTEXT_ENVELOPE_SCHEMA, command, status, data, warnings: data.warnings ?? [], nextActions: data.nextActions ?? [] })));
+      outLine(io, JSON.stringify(cliResult({
+        command, status, data: { ...data, familySchema: CONTEXT_ENVELOPE_SCHEMA }, warnings: data.warnings ?? [], nextActions: data.nextActions ?? [],
+      })));
     } else {
       outLine(io, humanMaterial(data));
     }
     return 0;
   } catch (e) {
     const err = asAutoEditError(e);
-    if (json) outLine(io, JSON.stringify(errorEnvelope({ schema: CONTEXT_ENVELOPE_SCHEMA, command, error: err })));
+    if (json) outLine(io, JSON.stringify(cliError({ command, error: err })));
     else errLine(io, `openfilm context: ${err.code}: ${err.message}`);
     return typeof err.exitCode === 'number' ? err.exitCode : 1;
   }

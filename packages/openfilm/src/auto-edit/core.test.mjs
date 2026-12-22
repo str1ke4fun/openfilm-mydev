@@ -7,6 +7,7 @@ import {
   AutoEditError, envelope, errorEnvelope, partialEnvelope, filmHashOf, filmRevOf, normalizeHash, requireHash,
   canonicalJson, hashCanonical, parseRange, intersectRange, coveredSeconds, uncoveredRanges,
   writeAtomic, appendLineDurable, findProjectRoot, safeProjectPath, dependencySummary, depsKeyOf,
+  normalizeOpsInput, normalizeTaskFlags,
 } from './core.mjs';
 
 test('envelope success, partial and typed error', () => {
@@ -104,4 +105,75 @@ test('dependency summary hashes sorted path+role and reports complete/partial/un
   assert.equal(partial.depsStatus, 'partial');
   assert.equal((await dependencySummary(dir, null)).depsStatus, 'unverified');
   assert.equal(depsKeyOf(null), 'unverified');
+});
+
+test('cli-result/2 envelope: fixed keys, status only ok/partial/error, error exitCode and details', async () => {
+  const { CLI_RESULT_SCHEMA, cliResult, cliError } = await import('./core.mjs');
+  const ok = cliResult({ command: 'edit diff', data: { a: 1 }, nextActions: ['observe-project'] });
+  assert.deepEqual(Object.keys(ok), ['schema', 'command', 'ok', 'status', 'data', 'warnings', 'nextActions']);
+  assert.equal(ok.schema, CLI_RESULT_SCHEMA);
+  assert.equal(CLI_RESULT_SCHEMA, 'openfilm.cli-result/2');
+  assert.equal(ok.ok, true);
+  assert.equal(ok.status, 'ok');
+  assert.equal(ok.nextActions[0].id, 'observe-project');
+  assert.equal(typeof ok.nextActions[0].summary, 'string');
+  assert.equal(typeof ok.nextActions[0].command, 'string');
+  const part = cliResult({ command: 'observe snapshot', status: 'partial', data: { x: 1 } });
+  assert.equal(part.ok, true);
+  assert.equal(part.status, 'partial');
+  const err = new AutoEditError('base-stale', 'changed', { exitCode: 3, where: 'baseHash', expected: 'a', actual: 'b', data: { requestedBaseHash: 'a', currentBaseHash: 'b', contentMatch: false } });
+  const bad = cliError({ command: 'edit apply', error: err });
+  assert.deepEqual(Object.keys(bad), ['schema', 'command', 'ok', 'status', 'data', 'error', 'warnings', 'nextActions']);
+  assert.equal(bad.ok, false);
+  assert.equal(bad.status, 'error');
+  assert.equal(bad.error.exitCode, 3);
+  assert.deepEqual(bad.error.details, { requestedBaseHash: 'a', currentBaseHash: 'b', contentMatch: false });
+  assert.deepEqual(bad.nextActions.map((x) => x.id), ['observe-project', 'refresh-candidate']);
+  assert.equal('error' in ok, false);
+  const unknown = cliError({ command: 'x', error: new AutoEditError('mystery-code', 'nope') });
+  assert.ok(unknown.nextActions.length > 0);
+  assert.deepEqual(unknown.nextActions.map((x) => x.id), ['inspect-error', 'report-issue']);
+  assert.ok(unknown.nextActions.every((x) => x.summary.includes('mystery-code')));
+  const own = cliError({ command: 'x', error: new AutoEditError('host-unavailable', 'no', { data: { nextActions: ['start-studio'] } }) });
+  assert.deepEqual(own.nextActions.map((x) => x.id), ['start-studio']);
+});
+
+test('normalizeOpsInput accepts bare arrays and {ops:[]} and rejects other structures as invalid-input', () => {
+  const ops = [{ op: 'volume', id: 'a', value: 0.5 }];
+  assert.deepEqual(normalizeOpsInput(ops, { what: 'ops' }), ops);
+  assert.deepEqual(normalizeOpsInput({ ops }, { what: 'ops' }), ops);
+  for (const [bad, actual] of [[42, 'number'], [{ ops: 1 }, 'object'], [{ foo: 1 }, 'object'], [null, 'null'], ['x', 'string'], [[], 'array']]) {
+    assert.throws(() => normalizeOpsInput(bad, { what: 'ops' }), (e) => e.code === 'invalid-input' && e.exitCode === 2 && e.where === 'ops'
+      && e.expected === 'ops[] | {ops:[]}' && e.data?.expected === 'ops[] | {ops:[]}'
+      && (actual === 'array' ? e.data?.reason === 'empty-ops' : e.data?.actual === actual && e.data?.reason === 'invalid-structure'), JSON.stringify(bad));
+  }
+  assert.throws(() => normalizeOpsInput([1], { what: 'ops' }), (e) => e.code === 'invalid-input' && e.data?.reason === 'invalid-op');
+});
+
+test('normalizeTaskFlags: --task canonical, --task-id alias, conflict is exit 2', () => {
+  assert.equal(normalizeTaskFlags({ task: 't1' }), 't1');
+  assert.equal(normalizeTaskFlags({ 'task-id': 't1' }), 't1');
+  assert.equal(normalizeTaskFlags({ task: 't1', 'task-id': 't1' }), 't1');
+  assert.equal(normalizeTaskFlags({}), null);
+  assert.throws(() => normalizeTaskFlags({ task: 't1', 'task-id': 't2' }), (e) => e.code === 'conflicting-options' && e.exitCode === 2 && e.data?.options.includes('--task'));
+});
+
+test('semantic film value and content hash ignore formatting, filmHashOf does not', async () => {
+  const { readFilmFile } = await import('../film-doc.mjs');
+  const { filmContentHashOf, semanticFilmValue, contentRevOf } = await import('./core.mjs');
+  const a = '<html><head><meta name="viewport" content="width=1280, height=720"></head><body>\n<section><img id="c1" src="a.png" at="0" style="left: 0px; top: 0px">\n</section>\n</body></html>';
+  const b = '<html><head><meta name="viewport" content="width=1280, height=720"></head><body>\n<section>\n  <img id="c1" src="a.png" at="0.000" style="left:0px;top:0px">\n</section>\n</body></html>';
+  const ra = readFilmFile(a);
+  const rb = readFilmFile(b);
+  assert.equal(ra.problems.length, 0);
+  assert.equal(rb.problems.length, 0);
+  assert.notEqual(filmHashOf(a), filmHashOf(b));
+  assert.equal(filmContentHashOf(ra.value), filmContentHashOf(rb.value));
+  const ch = filmContentHashOf(ra.value);
+  assert.match(ch, /^sha256:[0-9a-f]{64}$/);
+  assert.equal(contentRevOf(ch), `rev:${ch.slice(7, 23)}`);
+  const changed = JSON.parse(JSON.stringify(ra.value));
+  changed.tracks[0].clips[0].volume = 0.5;
+  assert.notEqual(filmContentHashOf(changed), ch);
+  assert.equal(semanticFilmValue(ra.value).tracks[0].clips[0].volume, 1);
 });

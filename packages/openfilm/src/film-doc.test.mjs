@@ -432,3 +432,61 @@ test('a video clip\'s LUTs are its style\'s --of-lut url()s, in order, as writte
   assert.deepEqual(lutsOf({ src: 'a.mov', style: "--of-lut: url( 'a.cube' )   url(b.cube); --of-lut: url(c.cube)" }), ['c.cube'], 'the last one written');
   assert.deepEqual(lutsOf({ src: 'a.mov', style: '--of-lut: none' }), []);
 });
+
+test('T5 field patch: only changed attributes move; exact bytes, order and quotes stay', () => {
+  const text = page([[
+    '<video id="talk"   src="a.mp4#t=1.0,2.5"  at="0" volume="1.50" data-note=\'keep me\' style="left: 0px; top: 0px"></video>',
+    '<img id="pic" src="pic.png#t=0,2" at="24.200" data-note=\'still keep\' />',
+  ]]);
+  const { value, problems: found } = readFilmFile(text);
+  assert.deepEqual(found, []);
+  value.tracks[0].clips.find((c) => c.id === 'talk').volume = 0.5;
+  const out = filmHtml(value, text);
+  assert.ok(out.includes('<video id="talk"   src="a.mp4#t=1.0,2.5"  at="0" volume="0.5" data-note=\'keep me\' style="left: 0px; top: 0px"></video>'));
+  assert.ok(out.includes('<img id="pic" src="pic.png#t=0,2" at="24.200" data-note=\'still keep\' />'), 'unchanged clip keeps every byte');
+  assert.deepEqual(readFilmFile(out).problems, []);
+
+  /* add and remove attributes: each changes only its own span, new attrs go at the end */
+  const text2 = page([['<video id="v" src="a.mp4" at="0" speed="2" class="card"></video>']]);
+  const v2 = readFilmFile(text2).value;
+  v2.tracks[0].clips[0].speed = 1;
+  v2.tracks[0].clips[0].volume = 0.5;
+  const out2 = filmHtml(v2, text2);
+  assert.match(out2, /<video id="v" src="a\.mp4" at="0" class="card" volume="0\.5"><\/video>/);
+
+  /* self-closing tag keeps its spacing when one attribute changes */
+  const text3 = page([['<img id="p" src="p.png" at="0" />']]);
+  const v3 = readFilmFile(text3).value;
+  v3.tracks[0].clips[0].at = 3;
+  assert.match(filmHtml(v3, text3), /<img id="p" src="p\.png" at="3" \/>/);
+});
+
+test('T5 field patch refuses multiline or template old tags with serialize-unsafe and writes no file', async () => {
+  const { patchClipTag } = await import('./film-doc.mjs');
+  const multi = page([['<video id="multi" src="a.mp4" at="0"\n         volume="1.00"></video>']]);
+  const vMulti = readFilmFile(multi).value;
+  vMulti.tracks[0].clips[0].volume = 0.5;
+  assert.throws(() => filmHtml(vMulti, multi), (e) => {
+    assert.equal(e.code, 'serialize-unsafe');
+    assert.equal(e.exitCode, 1);
+    assert.equal(e.where, 'film.html');
+    assert.equal(e.details.clipId, 'multi');
+    return true;
+  });
+  const tpl = page([['<video id="tpl" src="a.mp4" at="0" data-template="{{clip}}"></video>']]);
+  const vTpl = readFilmFile(tpl).value;
+  vTpl.tracks[0].clips[0].volume = 0.5;
+  assert.throws(() => filmHtml(vTpl, tpl), (e) => e.code === 'serialize-unsafe' && e.details.clipId === 'tpl');
+  assert.throws(() => patchClipTag('<video id="x" src="a.mp4" volume="1">', { id: 'x', src: 'a.mp4' }, { id: 'x', src: 'a.mp4', volume: 0.5 }),
+    (e) => e.code === 'serialize-unsafe' && e.where === 'film.html');
+  assert.throws(() => patchClipTag('<video id="x"\n src="a.mp4"></video>', { id: 'x', src: 'a.mp4' }, { id: 'x', src: 'a.mp4', volume: 0.5 }),
+    (e) => e.code === 'serialize-unsafe' && e.details.clipId === 'x');
+});
+
+test('T5 semantic no-op leaves raw bytes alone even after external formatting drift', () => {
+  const text = page([['<img id="a" src="a.png#t=0,2" at="1"></img>']]).replace('</img>', '');
+  const drifted = text.replace('at="1"', 'at="1.000"');
+  const { value } = readFilmFile(drifted);
+  const out = filmHtml(value, drifted);
+  assert.equal(out, drifted);
+});

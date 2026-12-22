@@ -4,8 +4,10 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { filmHtml } from '../film-doc.mjs';
 import { filmHashOf } from './core.mjs';
+import { ACTIONS, renderHelp } from './command-registry.mjs';
 import { taskCli } from './task-cli.mjs';
 
 const FILM = filmHtml({ stage: { w: 320, h: 180 }, tracks: [] });
@@ -49,10 +51,15 @@ test('task create --json emits one openfilm.task/1 envelope and writes the task 
     assert.equal(code, 0);
     assert.deepEqual(err, []);
     const env = parseEnvelope(out);
-    assert.equal(env.schema, 'openfilm.task/1');
+    assert.equal(env.schema, 'openfilm.cli-result/2');
     assert.equal(env.command, 'task create');
     assert.equal(env.ok, true);
     assert.equal(env.status, 'ok');
+    assert.deepEqual(Object.keys(env).sort(), ['command', 'data', 'nextActions', 'ok', 'schema', 'status', 'warnings']);
+    assert.equal(env.data.familySchema, 'openfilm.task/1');
+    assert.ok(env.nextActions.every((a) => a && ACTIONS[a.id]), 'nextActions are registered');
+    assert.ok(env.nextActions.some((a) => a.id === 'observe-project'));
+    assert.ok(env.nextActions.some((a) => a.id === 'propose-candidate'));
     assert.match(env.data.taskId, /^t[0-9a-f]{8}$/);
     assert.equal(env.data.taskRev, 1);
     assert.equal(env.data.task.goal, TASK_INPUT.goal);
@@ -106,20 +113,23 @@ test('task status/amend/resume/cancel round-trip through envelopes and exit code
     assert.equal(amendEnv.data.task.goal, 'Trim the opening more');
     assert.deepEqual(amendEnv.data.task.preferences, ['shorter']);
 
-    // stale amend: exit 1 with task-stale in the envelope
+    // stale amend: exit 3 with task-stale in the envelope
     const stale = capture(root);
-    assert.equal(await taskCli(['amend', taskId, '--expected-rev', '1', '--input', 'amend.json', '--json'], stale.io), 1);
+    assert.equal(await taskCli(['amend', taskId, '--expected-rev', '1', '--input', 'amend.json', '--json'], stale.io), 3);
     const staleEnv = parseEnvelope(stale.out);
     assert.equal(staleEnv.ok, false);
-    assert.equal(staleEnv.schema, 'openfilm.task/1');
+    assert.equal(staleEnv.schema, 'openfilm.cli-result/2');
+    assert.equal(staleEnv.status, 'error');
     assert.equal(staleEnv.command, 'task amend');
     assert.equal(staleEnv.error.code, 'task-stale');
+    assert.equal(staleEnv.error.exitCode, 3);
     assert.equal(staleEnv.error.expected, 1);
     assert.equal(staleEnv.error.actual, 2);
+    assert.ok(staleEnv.nextActions.length > 0 && staleEnv.nextActions.every((a) => a && ACTIONS[a.id]));
 
     // human stale output goes to err
     const staleHuman = capture(root);
-    assert.equal(await taskCli(['amend', taskId, '--expected-rev', '1', '--input', 'amend.json'], staleHuman.io), 1);
+    assert.equal(await taskCli(['amend', taskId, '--expected-rev', '1', '--input', 'amend.json'], staleHuman.io), 3);
     assert.match(staleHuman.err[0], /task-stale/);
 
     // resume
@@ -182,10 +192,12 @@ test('argument and input errors map to exit 2 envelopes', async () => {
       const code = await taskCli(argv, c.io);
       assert.equal(code, 2, `exit code for ${argv.join(' ')}`);
       const env = parseEnvelope(c.out);
-      assert.equal(env.schema, 'openfilm.task/1');
+      assert.equal(env.schema, 'openfilm.cli-result/2');
       assert.equal(env.ok, false);
-      assert.equal(env.status, 'failed');
+      assert.equal(env.status, 'error');
       assert.equal(env.error.code, expected, `error code for ${argv.join(' ')}`);
+      assert.equal(env.error.exitCode, code, `error.exitCode equals the process exit for ${argv.join(' ')}`);
+      assert.ok(env.nextActions.length > 0 && env.nextActions.every((a) => a && ACTIONS[a.id]), `error nextActions registered for ${argv.join(' ')}`);
       assert.equal(c.err.length, 0);
     }
     // no task directory was created by any failing create
@@ -200,10 +212,14 @@ test('argument and input errors map to exit 2 envelopes', async () => {
     // help
     const help = capture(root);
     assert.equal(await taskCli(['--help'], help.io), 0);
-    assert.match(help.out[0], /openfilm task/);
+    assert.equal(help.out[0], renderHelp('task'));
     const helpJson = capture(root);
     assert.equal(await taskCli(['--json', '--help'], helpJson.io), 0);
-    assert.equal(parseEnvelope(helpJson.out).ok, true);
+    const helpEnv = parseEnvelope(helpJson.out);
+    assert.equal(helpEnv.schema, 'openfilm.cli-result/2');
+    assert.equal(helpEnv.ok, true);
+    assert.equal(helpEnv.data.usage, renderHelp('task'));
+    assert.equal(helpEnv.data.familySchema, 'openfilm.task/1');
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -232,5 +248,63 @@ test('task review / deliver delegate to ./review.mjs or report not-available', a
         if (env && env.ok === false) assert.notEqual(env.error?.code, 'not-available');
       }
     }
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('T4 task bind-file CLI needs-confirm, binds, replays and reports stale and file-changed', async () => {
+  const root = await project();
+  try {
+    await writeFile(join(root, 'notes.txt'), 'notes');
+    const input = { ...TASK_INPUT, requirements: [{ id: 'notes', kind: 'preserve-file', path: 'notes.txt' }] };
+    await writeFile(join(root, 'bind-input.json'), JSON.stringify(input));
+    let c = capture(root);
+    assert.equal(await taskCli(['create', '--input', 'bind-input.json', '--json'], c.io), 0);
+    const taskId = JSON.parse(c.out[0]).data.taskId;
+    c = capture(root);
+    let code = await taskCli(['bind-file', '--task', taskId, '--requirement', 'notes', '--expected-rev', '1', '--json'], c.io);
+    assert.equal(code, 4);
+    let env = JSON.parse(c.out[0]);
+    assert.equal(env.schema, 'openfilm.cli-result/2');
+    assert.equal(env.data, null);
+    assert.equal(env.ok, false);
+    assert.equal(env.status, 'error');
+    assert.equal(env.error.exitCode, code);
+    assert.ok(env.nextActions.length > 0 && env.nextActions.every((a) => a && ACTIONS[a.id]));
+    assert.equal(env.error.code, 'needs-confirm');
+    assert.equal(env.error.details.confirm.required, true);
+    assert.match(env.error.details.confirm.token, /^[0-9a-f]{12}$/);
+    const token = env.error.details.confirm.token;
+    assert.deepEqual(env.error.details.confirm.summary, {
+      taskId, requirementId: 'notes', path: 'notes.txt',
+      sha256: createHash('sha256').update('notes').digest('hex'), size: 5, expectedRev: 1,
+    });
+    c = capture(root);
+    code = await taskCli(['bind-file', '--task', taskId, '--requirement', 'notes', '--expected-rev', '1', '--confirm', token, '--json'], c.io);
+    assert.equal(code, 0);
+    env = JSON.parse(c.out[0]);
+    assert.equal(env.ok, true);
+    assert.equal(env.data.familySchema, 'openfilm.task/1');
+    assert.equal(env.data.replayed, false);
+    assert.equal(env.data.taskRev, 2);
+    assert.equal(env.data.seq, 1);
+    c = capture(root);
+    code = await taskCli(['bind-file', '--task', taskId, '--requirement', 'notes', '--expected-rev', '1', '--confirm', token, '--json'], c.io);
+    assert.equal(code, 0);
+    env = JSON.parse(c.out[0]);
+    assert.equal(env.data.replayed, true);
+    assert.equal(env.data.taskRev, 2);
+    c = capture(root);
+    code = await taskCli(['bind-file', '--task', taskId, '--requirement', 'notes', '--expected-rev', '2', '--sha256', 'b'.repeat(64), '--json'], c.io);
+    assert.equal(code, 4);
+    env = JSON.parse(c.out[0]);
+    assert.equal(env.error.code, 'file-changed');
+    c = capture(root);
+    code = await taskCli(['bind-file', '--task', taskId, '--requirement', 'notes', '--expected-rev', '1', '--json'], c.io);
+    assert.equal(code, 3);
+    env = JSON.parse(c.out[0]);
+    assert.equal(env.error.code, 'task-stale');
+    c = capture(root);
+    assert.equal(await taskCli(['--help'], c.io), 0);
+    assert.match(c.out[0], /bind-file/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

@@ -8,7 +8,7 @@ import { AutoEditError, filmHashOf, sha256Hex } from './core.mjs';
 import { createTask } from './tasks.mjs';
 import { readSnapshot } from './observation.mjs';
 import {
-  DEFAULT_BUDGET, INCREMENTAL_BUDGET, formatContext, projectContext, materialContext, encodeCursor,
+  DEFAULT_BUDGET, INCREMENTAL_BUDGET, FIELDS, formatContext, projectContext, materialContext, encodeCursor, projectProjection,
 } from './context.mjs';
 
 const TAKE_SHA = 'a'.repeat(64);
@@ -250,7 +250,7 @@ test('projectContext pages materials by cursor and rejects a stale paging cursor
   await writeFile(join(root, 'film.html'), filmHtml({ ...FILM_VALUE, stage: { w: 640, h: 360 } }));
   await assert.rejects(
     () => projectContext(root, { selection: { axis: 'timeline', range: [0, 10] }, cursor: first.page.nextCursor }),
-    (e) => e instanceof AutoEditError && e.code === 'cursor-stale' && e.exitCode === 1,
+    (e) => e instanceof AutoEditError && e.code === 'cursor-stale' && e.exitCode === 3,
   );
   /* an incompatible cursor resets to a full short summary */
   const foreign = encodeCursor({ v: 1, k: 'c', w: 'project', p: 'other-project', t: null, g: 'main', f: 'f', s: 's', o: 1 });
@@ -337,7 +337,7 @@ test('projectContext surfaces task and target errors with exit code 2', async (t
   const { root } = await richProject(t);
   await assert.rejects(() => projectContext(root, { taskId: 'tmissing' }), (e) => e instanceof AutoEditError && e.code === 'task-missing' && e.exitCode === 2);
   await assert.rejects(() => projectContext(root, { target: 'candidate:missing' }), (e) => e instanceof AutoEditError && e.exitCode === 2 && /target|invalid/.test(e.code));
-  await assert.rejects(() => projectContext(root, { fields: 'bogus' }), (e) => e instanceof AutoEditError && e.code === 'invalid-args' && e.exitCode === 2);
+  await assert.rejects(() => projectContext(root, { fields: 'bogus' }), (e) => e instanceof AutoEditError && e.code === 'invalid-arguments' && e.exitCode === 2 && /clipCount/.test(e.message));
 });
 
 /* ── materialContext ──────────────────────────────────────────────────────── */
@@ -357,10 +357,10 @@ test('materialContext validates its mutually exclusive entry modes and arguments
   }
   await assert.rejects(() => call({ timeline: '9:2' }), (e) => e instanceof AutoEditError && e.exitCode === 2 && /range/.test(e.code));
   await assert.rejects(() => call({ source: 'assets/take.mp4', range: 'bad' }), (e) => e instanceof AutoEditError && e.exitCode === 2 && /range/.test(e.code));
-  await assert.rejects(() => call({ timeline: [0, 2], neighbors: -1 }), (e) => e instanceof AutoEditError && e.code === 'invalid-args' && e.exitCode === 2);
-  await assert.rejects(() => call({ query: 'door', limit: 0 }), (e) => e instanceof AutoEditError && e.code === 'invalid-args' && e.exitCode === 2);
-  await assert.rejects(() => call({ query: 'door', fields: 'nonsense' }), (e) => e instanceof AutoEditError && e.code === 'invalid-args' && e.exitCode === 2);
-  await assert.rejects(() => call({ timeline: [0, 2], fields: 'transcript' }), (e) => e instanceof AutoEditError && e.code === 'invalid-args' && e.exitCode === 2);
+  await assert.rejects(() => call({ timeline: [0, 2], neighbors: -1 }), (e) => e instanceof AutoEditError && e.code === 'invalid-arguments' && e.exitCode === 2);
+  await assert.rejects(() => call({ query: 'door', limit: 0 }), (e) => e instanceof AutoEditError && e.code === 'invalid-arguments' && e.exitCode === 2);
+  await assert.rejects(() => call({ query: 'door', fields: 'nonsense' }), (e) => e instanceof AutoEditError && e.code === 'invalid-arguments' && e.exitCode === 2);
+  await assert.rejects(() => call({ timeline: [0, 2], fields: 'transcript' }), (e) => e instanceof AutoEditError && e.code === 'invalid-arguments' && e.exitCode === 2);
 });
 
 test('materialContext source and timeline modes return usage, frames, captions and coverage', async (t) => {
@@ -510,7 +510,7 @@ test('materialContext query pages with cursor, resets incompatible cursors and r
   await writeFile(join(root, 'film.html'), filmHtml({ ...FILM_VALUE, stage: { w: 640, h: 360 } }));
   await assert.rejects(
     () => materialContext(root, { query: 'door', explicitRefs: ['assets/other.mp4'], limit: 1, cursor: first.page.nextCursor }),
-    (e) => e instanceof AutoEditError && e.code === 'cursor-stale' && e.exitCode === 1,
+    (e) => e instanceof AutoEditError && e.code === 'cursor-stale' && e.exitCode === 3,
   );
 });
 
@@ -530,4 +530,319 @@ test('materialContext re-reads once when the snapshot changed and reports snapsh
   assert.ok(result.warnings.some((w) => w.code === 'snapshot-unstable'));
   assert.equal(result.nextActions.includes('retry-context'), true);
   assert.equal(result.materials.length, 1);
+});
+
+test('material query: Chinese names and descriptions hit; zero hits vs unsupported fields and unreadable indexes are distinguished (44-file Wingman fixture)', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'openfilm-context-wingman-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const entries = Array.from({ length: 44 }, (_, i) => ({
+    id: `e${i}`,
+    path: i === 0 ? 'assets/library/01_takeoff/起飞甲板.mp4' : `assets/library/01_takeoff/shot-${String(i).padStart(2, '0')}.mp4`,
+    kind: 'video',
+    role: i === 0 ? '甲板待发' : '画面',
+    beat: i === 0 ? '起飞' : '飞行',
+    note: i === 0 ? '航母甲板晨光' : '普通素材描述',
+    ...(i === 0 ? { internalMemo: '只存在于未注册字段的暗号' } : {}),
+  }));
+  await writeFiles(root, {
+    'film.html': filmHtml({ stage: { w: 320, h: 180 }, tracks: [] }),
+    'assets/library.json': JSON.stringify({ schema: 'openfilm.library/1', entries }),
+  });
+
+  // Chinese filename hits through the registered file-name category (library.path).
+  const byName = await materialContext(root, { query: '起飞甲板' });
+  assert.equal(byName.status, 'ok');
+  assert.equal(byName.materials.length, 1);
+  assert.equal(byName.materials[0].ref, 'assets/library/01_takeoff/起飞甲板.mp4');
+  assert.ok(byName.materials[0].hits.some((h) => h.category === 'file-name' && h.field === 'library.path' && /起飞甲板/.test(h.matchedText)));
+  assert.equal(byName.query.totalFiles, 44);
+  assert.deepEqual(byName.query.categories, ['file-name', 'human-description', 'transcript', 'generation-prompt', 'model-description']);
+  assert.ok(byName.query.searchableFields > 0);
+  assert.equal(byName.query.zeroHits, false);
+  assert.equal(byName.query.indexStatus, 'ok');
+  assert.equal(byName.query.indexComplete, true);
+  assert.equal(byName.query.skipped.some((s) => s.reason === 'unsupported-field' && s.field === 'assets/library.json.internalMemo'), true);
+
+  // Chinese human description hits through Wingman's registered note/role/beat keys.
+  const byNote = await materialContext(root, { query: '晨光' });
+  assert.equal(byNote.materials.length, 1);
+  assert.ok(byNote.materials[0].hits.some((h) => h.category === 'human-description' && h.field === 'library.note'));
+  const byRole = await materialContext(root, { query: '甲板待发' });
+  assert.ok(byRole.materials[0].hits.some((h) => h.category === 'human-description' && h.field === 'library.role'));
+
+  // Chinese text only in an unsupported field does not match; the skip is explicit with a reason.
+  const hidden = await materialContext(root, { query: '暗号' });
+  assert.equal(hidden.status, 'ok');
+  assert.equal(hidden.materials.length, 0);
+  assert.equal(hidden.query.zeroHits, true);
+  assert.equal(hidden.query.indexStatus, 'ok');
+  assert.equal(hidden.query.totalFiles, 44);
+  assert.ok(hidden.query.skipped.length >= 1);
+  assert.deepEqual(
+    hidden.query.skipped.find((s) => s.field === 'assets/library.json.internalMemo'),
+    { source: 'assets/library.json', ref: 'assets/library/01_takeoff/起飞甲板.mp4', field: 'assets/library.json.internalMemo', reason: 'unsupported-field' },
+  );
+  assert.equal(hidden.coverage.complete, false, 'zero hits never claim full coverage');
+  assert.equal(hidden.coverage.negativeInference, false);
+  assert.ok(hidden.nextActions.includes('widen-query'));
+
+  // A plain zero-hit query still reports searched categories, registered and searchable counts and skip reasons.
+  const none = await materialContext(root, { query: '没有这个词' });
+  assert.equal(none.status, 'ok');
+  assert.equal(none.materials.length, 0);
+  assert.equal(none.query.zeroHits, true);
+  assert.equal(none.query.totalFiles, 44);
+  assert.equal(none.query.searchableFields, hidden.query.searchableFields);
+  assert.equal(none.query.indexStatus, 'ok');
+  assert.ok(none.query.skipped.some((s) => s.reason === 'unsupported-field'));
+
+  // Restricting fields narrows the reported categories but keeps the same diagnostics shape.
+  const onlyName = await materialContext(root, { query: '晨光', fields: 'file-name' });
+  assert.equal(onlyName.materials.length, 0);
+  assert.deepEqual(onlyName.query.categories, ['file-name']);
+  assert.equal(onlyName.query.zeroHits, true);
+  assert.ok(onlyName.query.skipped.some((s) => s.reason === 'unsupported-field' && s.field === 'assets/library.json.internalMemo'));
+
+  assert.equal(byName.coverage.searchableFields, byName.query.searchableFields);
+  assert.equal(byName.coverage.indexStatus, 'ok');
+});
+
+test('material query: an unreadable index is partial and distinguishable from a clean zero-hit search', async (t) => {
+  const { root } = await richProject(t);
+  const corrupt = `.film/analysis/${TAKE_SHA}/look/desc.v1.json`;
+  await writeFile(join(root, corrupt), '{not json');
+
+  // Existing hits are still returned, but the search reports that part of the index was unreadable.
+  const hit = await materialContext(root, { query: 'door' });
+  assert.equal(hit.status, 'partial');
+  assert.equal(hit.query.indexStatus, 'partial');
+  assert.equal(hit.query.indexComplete, false);
+  assert.ok(hit.query.skipped.some((s) => s.reason === 'unreadable-analysis' && s.field === corrupt));
+  assert.ok(hit.coverage.limitations.some((l) => l.includes('unreadable')));
+  assert.ok(hit.materials.some((m) => m.ref === 'assets/take.mp4'));
+
+  // Zero hits on a broken index is not the same as a clean zero-hit search.
+  const zero = await materialContext(root, { query: 'zzzznotfound' });
+  assert.equal(zero.status, 'partial');
+  assert.equal(zero.query.zeroHits, true);
+  assert.equal(zero.query.indexStatus, 'partial');
+  assert.ok(zero.query.skipped.some((s) => s.reason === 'unreadable-analysis'));
+  assert.ok(zero.nextActions.includes('retry-context'));
+});
+
+
+/* ── T16 context contracts ────────────────────────────────────────────────── */
+
+test('projectContext since returns an empty change report with source none/human and no unknown lines', async (t) => {
+  const { root, taskId } = await richProject(t, { withTask: true });
+  const first = await projectContext(root, { taskId });
+
+  const same = await projectContext(root, { taskId, since: first.cursor });
+  assert.ok(same.changes, 'same-snapshot since keeps a change report object');
+  assert.deepEqual(same.changes.items, []);
+  assert.equal(same.changes.source, 'none');
+  assert.equal(same.changes.keptNote, null);
+  assert.equal(same.changes.from.filmHash, same.changes.to.filmHash);
+  assert.equal(same.summary.includes('[unknown]'), false);
+  assert.equal(same.summary.includes('change:'), false);
+
+  const human = await projectContext(root, { taskId, since: first.cursor, keptNote: 'kept the opening shot' });
+  assert.deepEqual(human.changes.items, []);
+  assert.equal(human.changes.source, 'human');
+  assert.equal(human.changes.keptNote, 'kept the opening shot');
+  assert.ok(human.summary.includes('human-note: kept the opening shot'));
+  assert.equal(human.summary.includes('[unknown]'), false);
+  assert.equal(human.summary.includes('change:'), false);
+
+  /* filterHash covers fields and selection: both reset an otherwise compatible since cursor */
+  const fieldsReset = await projectContext(root, { taskId, since: first.cursor, fields: 'clipCount,tracks' });
+  assert.equal(fieldsReset.resetReason, 'filter-changed');
+  assert.equal(fieldsReset.changes ?? null, null);
+  assert.ok(fieldsReset.warnings.some((w) => w.code === 'cursor-reset' && w.resetReason === 'filter-changed'));
+
+  const { root: r2 } = await richProject(t);
+  const base = await projectContext(r2);
+  const selectionReset = await projectContext(r2, { since: base.cursor, selection: { axis: 'timeline', range: [0, 10] } });
+  assert.equal(selectionReset.resetReason, 'filter-changed');
+  assert.equal(selectionReset.changes ?? null, null);
+
+  /* canonical field order does not change filterHash */
+  const orderedA = await projectContext(r2, { fields: 'clipCount,changes' });
+  const orderedB = await projectContext(r2, { fields: 'changes,clipCount', since: orderedA.cursor });
+  assert.equal(orderedB.resetReason, undefined);
+  assert.ok(orderedB.changes && Array.isArray(orderedB.changes.items));
+});
+
+test('projectContext reports UTF-8 byte budgets and resumable or non-resumable truncation', async (t) => {
+  const { root, taskId } = await richProject(t, { withTask: true });
+  const result = await projectContext(root, { taskId, budget: 1200 });
+  assert.deepEqual(result.budget, { bytes: 1200, unit: 'utf8-bytes', used: result.bytes });
+  assert.equal(result.budgetUnit, 'utf8-bytes');
+  assert.ok(result.bytes <= 1200);
+  assert.equal(result.bytes, Buffer.byteLength(result.summary, 'utf8'));
+
+  const formatted = formatContext({ task: { taskId: 't1', goal: 'g' } }, { budget: 200 });
+  assert.deepEqual(formatted.budget, { bytes: 200, unit: 'utf8-bytes', used: formatted.bytes });
+  assert.equal(formatted.budgetUnit, 'utf8-bytes');
+
+  const { root: r2 } = await richProject(t);
+  let firstBudget = null;
+  let first = null;
+  for (const budget of [250, 300, 350, 400, 450, 500, 600, 700, 800, 900, 1000, 1200]) {
+    const attempt = await projectContext(r2, { selection: { axis: 'timeline', range: [0, 10] }, budget });
+    if (attempt.materials.length === 1 && attempt.page.nextCursor && attempt.resumable) {
+      first = attempt;
+      firstBudget = budget;
+      break;
+    }
+  }
+  assert.ok(first, 'expected a budget that includes one material and offers a next cursor');
+  assert.equal(first.truncated, true);
+  assert.equal(first.resumable, true);
+  assert.equal(first.page.resumable, true);
+  assert.equal(first.page.complete, false);
+  assert.ok(first.page.omitted >= 1);
+  assert.ok(first.nextActions.includes('page-context'));
+
+  const refs = [];
+  const offsets = [];
+  let current = first;
+  for (let i = 0; i < 8; i += 1) {
+    offsets.push(current.page.offset);
+    refs.push(...current.materials.map((m) => m.ref));
+    if (!current.page.nextCursor) break;
+    current = await projectContext(r2, { selection: { axis: 'timeline', range: [0, 10] }, budget: firstBudget, cursor: current.page.nextCursor });
+  }
+  assert.deepEqual(refs.sort(), ['assets/other.mp4', 'assets/take.mp4']);
+  assert.equal(offsets[0], 0);
+  assert.ok(offsets.length >= 2 && offsets[1] > offsets[0], `offsets advance: ${offsets}`);
+  assert.equal(current.page.complete, true);
+  assert.equal(current.page.resumable, false);
+  assert.equal(current.resumable, false);
+
+  /* a single material larger than the budget cannot resume and offers the recovery action */
+  const tiny = await projectContext(r2, { selection: { axis: 'timeline', range: [0, 10] }, budget: 120 });
+  assert.equal(tiny.materials.length, 0);
+  assert.equal(tiny.truncated, true);
+  assert.equal(tiny.resumable, false);
+  assert.equal(tiny.page.resumable, false);
+  assert.equal(tiny.page.nextCursor, null);
+  assert.equal(tiny.page.complete, false);
+  assert.ok(tiny.page.omitted > 0);
+  assert.ok(tiny.nextActions.includes('reduce-fields-or-raise-budget'), `nextActions: ${tiny.nextActions}`);
+  assert.ok(tiny.bytes <= 120);
+});
+
+test('projectContext validates --fields per resource and returns only the requested projection', async (t) => {
+  const { root, taskId } = await richProject(t, { withTask: true });
+  assert.ok(FIELDS.project.includes('clipCount') && FIELDS.project.includes('tracks'));
+  assert.ok(FIELDS.material.includes('provenance'));
+  assert.deepEqual(projectProjection({ a: 1, b: 2, c: 3 }, ['c', 'a', 'missing']), { c: 3, a: 1 });
+
+  const projected = await projectContext(root, { fields: 'clipCount,tracks' });
+  assert.equal(projected.clipCount, 2);
+  assert.ok(Array.isArray(projected.tracks) && projected.tracks.length === 1);
+  assert.equal('project' in projected, false);
+  assert.equal('inventory' in projected, false);
+  assert.equal('clips' in projected, false);
+  assert.equal('materials' in projected, false);
+  assert.deepEqual(projected.queriedFields, ['clipCount', 'tracks']);
+  const present = Object.keys(projected).filter((k) => FIELDS.project.includes(k)).sort();
+  assert.deepEqual(present, projected.queriedFields);
+
+  /* changes can be projected without losing it */
+  const first = await projectContext(root, { taskId, fields: 'changes' });
+  const taskFile = join(root, '.film', 'auto-edit', 'tasks', taskId, 'task.json');
+  const task = JSON.parse(await readFile(taskFile, 'utf8'));
+  task.goal = 'Projected goal';
+  task.taskRev = Number(task.taskRev) + 1;
+  await writeFile(taskFile, JSON.stringify(task));
+  const delta = await projectContext(root, { taskId, fields: 'changes', since: first.cursor });
+  assert.ok(delta.changes && delta.changes.items.some((i) => i.object === 'task' && i.fields.includes('goal')));
+  assert.equal('project' in delta, false);
+  assert.equal('inventory' in delta, false);
+
+  await assert.rejects(
+    () => projectContext(root, { fields: 'clipCount,bogus' }),
+    (err) => err instanceof AutoEditError && err.code === 'invalid-arguments' && err.exitCode === 2
+      && /clipCount/.test(err.message) && /changes/.test(err.message)
+      && Array.isArray(err.data?.allowed) && err.data.allowed.includes('tracks'),
+  );
+});
+
+test('materialContext projects FIELDS.material, unifies page metadata and honours budget resumability', async (t) => {
+  const { root } = await richProject(t);
+  const projected = await materialContext(root, { source: 'assets/take.mp4', range: [0, 2], fields: 'id,path,role' });
+  assert.deepEqual(projected.queriedFields, ['id', 'path', 'role']);
+  assert.equal(projected.materials.length, 1);
+  assert.deepEqual(Object.keys(projected.materials[0]).sort(), ['id', 'path', 'role']);
+  assert.equal(projected.materials[0].id, 'assets/take.mp4');
+  assert.equal(projected.materials[0].path, 'assets/take.mp4');
+  assert.equal(projected.materials[0].role, 'reference');
+
+  const projectedQuery = await materialContext(root, { query: 'door', fields: 'id,path,transcript' });
+  assert.deepEqual(projectedQuery.query.categories, ['transcript']);
+  assert.deepEqual(projectedQuery.queriedFields, ['id', 'path']);
+  for (const m of projectedQuery.materials) assert.deepEqual(Object.keys(m).sort(), ['id', 'path']);
+
+  await assert.rejects(
+    () => materialContext(root, { timeline: [0, 2], fields: 'id,nonsense' }),
+    (err) => err instanceof AutoEditError && err.code === 'invalid-arguments' && err.exitCode === 2
+      && /id, path/.test(err.message) && Array.isArray(err.data?.allowed),
+  );
+
+  const paged = await materialContext(root, { query: 'door', explicitRefs: ['assets/other.mp4'], limit: 1 });
+  assert.deepEqual(
+    Object.keys(paged.page).sort(),
+    ['complete', 'limit', 'nextCursor', 'offset', 'omitted', 'resumable', 'total'],
+  );
+  assert.equal(paged.page.limit, 1);
+  assert.equal(paged.page.offset, 0);
+  assert.equal(paged.page.total, 2);
+  assert.equal(paged.page.omitted, 1);
+  assert.equal(paged.page.resumable, true);
+  assert.equal(paged.resumable, true);
+  assert.ok(paged.page.nextCursor);
+
+  /* fields are part of filterHash: changing them resets an old paging cursor */
+  const fieldsReset = await materialContext(root, { query: 'door', explicitRefs: ['assets/other.mp4'], limit: 1, fields: 'id,path', cursor: paged.page.nextCursor });
+  assert.equal(fieldsReset.resetReason, 'filter-changed');
+  assert.ok(fieldsReset.warnings.some((w) => w.code === 'cursor-reset' && w.resetReason === 'filter-changed'));
+
+  /* budget truncation yields a resumable cursor that advances offset to complete */
+  let first = null;
+  let firstBudget = null;
+  for (const budget of [80, 100, 120, 140, 160, 180, 200, 220, 250, 300, 350, 400, 500, 600, 800, 1000, 1500, 2000]) {
+    const attempt = await materialContext(root, { query: 'door', explicitRefs: ['assets/other.mp4'], limit: 10, fields: 'id,path', budget });
+    if (attempt.materials.length === 1 && attempt.page.nextCursor && attempt.resumable) {
+      first = attempt;
+      firstBudget = budget;
+      break;
+    }
+  }
+  assert.ok(first, 'expected a material budget that includes one item and offers a next cursor');
+  assert.equal(first.truncated, true);
+  assert.deepEqual(first.budget, { bytes: firstBudget, unit: 'utf8-bytes', used: first.bytes });
+  assert.equal(first.budgetUnit, 'utf8-bytes');
+  assert.equal(first.page.complete, false);
+  assert.equal(first.page.offset, 0);
+
+  const second = await materialContext(root, { query: 'door', explicitRefs: ['assets/other.mp4'], limit: 10, fields: 'id,path', budget: firstBudget, cursor: first.page.nextCursor });
+  assert.equal(second.resetReason, undefined);
+  assert.equal(second.page.offset, 1);
+  assert.equal(second.page.complete, true, JSON.stringify({ page: second.page, mats: second.materials.map((m) => m.ref), truncated: second.truncated, resumable: second.resumable, nextActions: second.nextActions, budget: second.budget, bytes: second.bytes }));
+  assert.equal(second.page.resumable, false);
+  assert.deepEqual([...new Set([...first.materials, ...second.materials].map((m) => m.ref))].sort(), ['assets/other.mp4', 'assets/take.mp4']);
+
+  /* a single material over budget cannot resume and asks to reduce fields or raise the budget */
+  const tiny = await materialContext(root, { query: 'door', explicitRefs: ['assets/other.mp4'], limit: 10, budget: 80 });
+  assert.equal(tiny.materials.length, 0);
+  assert.equal(tiny.truncated, true);
+  assert.equal(tiny.resumable, false);
+  assert.equal(tiny.page.resumable, false);
+  assert.equal(tiny.page.nextCursor, null);
+  assert.equal(tiny.page.complete, false);
+  assert.equal(tiny.page.omitted, 2);
+  assert.ok(tiny.nextActions.includes('reduce-fields-or-raise-budget'), `nextActions: ${tiny.nextActions}`);
+  assert.ok(tiny.bytes <= 80);
 });

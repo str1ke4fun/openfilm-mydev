@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { filmHtml, readFilmFile } from '../film-doc.mjs';
-import { filmHashOf } from './core.mjs';
+import { filmHashOf, sha256Hex } from './core.mjs';
 import {
   acquireLease, leaseActive, preview, previewCacheDir, previewCacheRoot, previewCandidate, previewCapability,
   previewKey, previewTarget, pruneCache, readLease, releaseLease, targetDependencyRefs,
@@ -304,8 +304,17 @@ test('previewCandidate writes only cache, never the main film, and reports parti
     const mainStatBefore = await stat(join(root, 'film.html'));
     const out = await previewCandidate(root, { candidateId: 'cA', timelineRange: '7.5:9.5', mode: 'sheet,mix', now: 1000 });
     assert.equal(out.ok, true);
-    assert.equal(out.status, 'partial');
+    assert.equal(out.status, 'unavailable');
+    assert.equal(out.capabilityOverall, 'unavailable');
+    assert.equal(out.effectiveCapability.overall, 'unavailable');
     assert.equal(out.capability.overall, 'exact');
+    assert.deepEqual(out.files, []);
+    assert.deepEqual(out.outputs, { files: 0, hashes: 0, verified: false });
+    assert.equal(out.renderer.executed, false);
+    assert.ok(out.reasons.some((r) => r.code === 'render-unavailable' && r.dimension === 'renderer'));
+    assert.ok(out.warnings.some((w) => w.code === 'render-unavailable'));
+    assert.ok(out.nextActions.some((a) => a.action === 'provide-renderer'));
+    assert.ok(out.nextActions.some((a) => a.action === 'inspect-structural-diff'));
     assert.equal(out.target, 'candidate:cA');
     assert.deepEqual(out.requestedRange, [7.5, 9.5]);
     assert.deepEqual(out.actualRange, [7.5, 9.5]);
@@ -341,6 +350,14 @@ test('preview accepts an injected renderer and the preview alias routes candidat
     assert.equal(seen.target, 'candidate:cA');
     assert.equal(out.previews.sheet.precision, 'frame-exact');
     assert.equal(out.previews.sheet.files.length, 1);
+    assert.equal(out.status, 'exact');
+    assert.equal(out.capabilityOverall, 'exact');
+    assert.deepEqual(out.renderer, { id: 'injected', version: '1', executed: true });
+    assert.equal(out.outputs.files, 1);
+    assert.equal(out.outputs.hashes, 1);
+    assert.equal(out.outputs.verified, true);
+    assert.equal(out.files.length, 1);
+    assert.match(out.files[0].sha256, /^[0-9a-f]{64}$/);
     const main = await preview(root, { target: 'main', timelineRange: '0:2', mode: 'sheet', render, now: 2001 });
     assert.equal(main.origin.kind, 'main');
     assert.equal(main.status, 'exact');
@@ -358,7 +375,8 @@ test('preview normalized changes the cache key, is passed to the renderer and is
     assert.notEqual(plain.cacheDir, requested.cacheDir);
     assert.equal(plain.capability.dimensions.mix.normalizedRequested, false);
     assert.equal(plain.capability.dimensions.mix.normalized, false);
-    assert.equal(requested.status, 'partial');
+    assert.equal(requested.status, 'unavailable');
+    assert.equal(requested.capabilityOverall, 'unavailable');
     assert.equal(requested.capability.overall, 'exact');
     assert.equal(requested.capability.dimensions.mix.normalizedRequested, true);
     assert.equal(requested.capability.dimensions.mix.normalized, false, 'no renderer means no normalized output');
@@ -402,5 +420,160 @@ test('preview normalized changes the cache key, is passed to the renderer and is
     assert.equal(sheet.status, 'exact');
     assert.equal(sheet.capability.dimensions.mix.normalized, false);
     assert.equal(sheet.capability.dimensions.mix.comparableToExport, false);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+
+test('previewKey binds renderer identity, candidate/base hashes, contentRev, window and includeMuted', () => {
+  const a = { targetHash: 'sha256:aa', candidateHash: 'sha256:cc', baseHash: 'sha256:bb', contentRev: 'rev:1234', depsHash: 'd1|complete', actualRange: [0, 2], mode: ['sheet'], renderer: { id: 'r1', version: '1' } };
+  assert.equal(previewKey(a), previewKey({ ...a }));
+  assert.notEqual(previewKey(a), previewKey({ ...a, renderer: { id: 'r2', version: '1' } }));
+  assert.notEqual(previewKey(a), previewKey({ ...a, renderer: { id: 'r1', version: '2' } }));
+  assert.notEqual(previewKey(a), previewKey({ ...a, candidateHash: 'sha256:dd' }));
+  assert.notEqual(previewKey(a), previewKey({ ...a, baseHash: 'sha256:ee' }));
+  assert.notEqual(previewKey(a), previewKey({ ...a, contentRev: 'rev:5678' }));
+  assert.notEqual(previewKey(a), previewKey({ ...a, window: [0, 3] }));
+  assert.notEqual(previewKey(a), previewKey({ ...a, includeMuted: true }));
+  assert.notEqual(previewKey(a), previewKey({ ...a, subtitleMode: 'burn' }));
+  assert.notEqual(previewKey(a), previewKey({ ...a, mixMode: 'full-mix' }));
+});
+
+test('preview effective capability degrades on renderer error, empty outputs, target/range mismatch and partial deps', async () => {
+  const root = await project();
+  try {
+    await makeCandidate(root, 'cA', sampleHtml);
+    const writeFileFor = async (ctx, body = 'out') => {
+      const file = join(ctx.cacheDir, ctx.mode, `${ctx.mode}.bin`);
+      await mkdir(join(ctx.cacheDir, ctx.mode), { recursive: true });
+      await writeFile(file, body, 'utf8');
+      return file;
+    };
+
+    const errored = await previewCandidate(root, { candidateId: 'cA', mode: 'sheet', now: 4000, render: async () => { throw new Error('boom'); } });
+    assert.equal(errored.status, 'partial');
+    assert.equal(errored.capabilityOverall, 'partial');
+    assert.ok(errored.reasons.some((r) => r.dimension === 'renderer' && r.code === 'render-failed'));
+    assert.equal(errored.renderer.executed, false);
+    assert.equal(errored.renderer.error, 'boom');
+
+    const empty = await previewCandidate(root, { candidateId: 'cA', mode: 'sheet', now: 4001, render: async () => ({ files: [], precision: 'frame-exact' }) });
+    assert.equal(empty.status, 'partial');
+    assert.equal(empty.capabilityOverall, 'partial');
+    assert.equal(empty.outputs.files, 0);
+    assert.ok(empty.reasons.some((r) => r.dimension === 'outputs' && r.code === 'no-output-files'));
+    assert.ok(empty.warnings.some((w) => w.code === 'render-unavailable'));
+
+    const missing = await previewCandidate(root, { candidateId: 'cA', mode: 'sheet', now: 4002, render: async (ctx) => ({ files: [join(ctx.cacheDir, 'sheet', 'absent.png')] }) });
+    assert.equal(missing.status, 'partial');
+    assert.ok(missing.reasons.some((r) => r.dimension === 'outputs' && r.code === 'output-missing'));
+    assert.equal(missing.outputs.verified, false);
+
+    const badHash = await previewCandidate(root, {
+      candidateId: 'cA', mode: 'sheet', now: 4003,
+      render: async (ctx) => {
+        const file = await writeFileFor(ctx);
+        return { files: [{ path: file, sha256: '0'.repeat(64), mime: 'image/png' }] };
+      },
+    });
+    assert.equal(badHash.status, 'partial');
+    assert.ok(badHash.reasons.some((r) => r.dimension === 'outputs' && r.code === 'output-hash-mismatch'));
+
+    const good = await previewCandidate(root, {
+      candidateId: 'cA', mode: 'sheet', now: 4004,
+      render: async (ctx) => {
+        const file = await writeFileFor(ctx, 'good');
+        return { files: [{ path: file, sha256: sha256Hex('good'), mime: 'image/png', width: 320, height: 180 }], actualRange: ctx.actualRange };
+      },
+    });
+    assert.equal(good.status, 'exact');
+    assert.equal(good.files[0].mime, 'image/png');
+    assert.equal(good.files[0].width, 320);
+    assert.equal(good.files[0].sha256, sha256Hex('good'));
+
+    const wrongTarget = await previewCandidate(root, {
+      candidateId: 'cA', mode: 'sheet', now: 4005,
+      render: async (ctx) => ({ files: [await writeFileFor(ctx, 't')], targetHash: 'sha256:' + '1'.repeat(64) }),
+    });
+    assert.equal(wrongTarget.status, 'partial');
+    assert.ok(wrongTarget.reasons.some((r) => r.dimension === 'target' && r.code === 'target-hash-mismatch'));
+
+    const wrongRange = await previewCandidate(root, {
+      candidateId: 'cA', mode: 'sheet', now: 4006, timelineRange: '0:2',
+      render: async (ctx) => ({ files: [await writeFileFor(ctx, 'r')], actualRange: [0, 1] }),
+    });
+    assert.equal(wrongRange.status, 'partial');
+    assert.ok(wrongRange.reasons.some((r) => r.dimension === 'range' && r.code === 'range-mismatch'));
+
+    const badMeta = await previewCandidate(root, {
+      candidateId: 'cA', mode: 'sheet', now: 4007,
+      render: async (ctx) => ({ files: [await writeFileFor(ctx, 'm')], mime: 'not-a-mime', width: 0 }),
+    });
+    assert.equal(badMeta.status, 'partial');
+    assert.ok(badMeta.reasons.some((r) => r.code === 'invalid-mime'));
+    assert.ok(badMeta.reasons.some((r) => r.code === 'invalid-dimensions'));
+
+    const partialDeps = await previewCandidate(root, {
+      candidateId: 'cA', mode: 'sheet', now: 4008,
+      deps: { depsStatus: 'partial', dependencies: [], depsHash: 'd|partial' },
+      render: async (ctx) => ({ files: [await writeFileFor(ctx, 'd')] }),
+    });
+    assert.equal(partialDeps.capabilityOverall, 'partial');
+    assert.notEqual(partialDeps.status, 'exact');
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('preview caches renderer metadata, reuses verified hits, rejects mismatched metadata and keys on actual renderer id', async () => {
+  const root = await project();
+  try {
+    await makeCandidate(root, 'cA', sampleHtml);
+    let calls = 0;
+    const render = async (ctx) => {
+      calls += 1;
+      const file = join(ctx.cacheDir, ctx.mode, `${ctx.mode}.png`);
+      await mkdir(join(ctx.cacheDir, ctx.mode), { recursive: true });
+      await writeFile(file, `png-${ctx.key}`, 'utf8');
+      return { files: [file], precision: 'frame-exact' };
+    };
+    render.renderer = { id: 'fake-render', version: '1.0' };
+    const first = await previewCandidate(root, { candidateId: 'cA', mode: 'sheet', now: 5000, render });
+    assert.equal(first.status, 'exact');
+    assert.equal(calls, 1);
+    assert.deepEqual(first.renderer, { id: 'fake-render', version: '1.0', executed: true });
+    const second = await previewCandidate(root, { candidateId: 'cA', mode: 'sheet', now: 5001, render });
+    assert.equal(second.status, 'exact');
+    assert.equal(second.cacheKey, first.cacheKey);
+    assert.equal(second.previews.sheet.cached, true);
+    assert.equal(calls, 1, 'verified cache hit does not invoke the renderer again');
+
+    /* a cache entry whose recorded renderer metadata does not match is not served */
+    const resultPath = join(root, first.previews.sheet.resultFile);
+    const stored = JSON.parse(await readFile(resultPath, 'utf8'));
+    stored.cacheMeta.renderer = { id: 'other-render', version: '9' };
+    await writeFile(resultPath, JSON.stringify(stored), 'utf8');
+    const third = await previewCandidate(root, { candidateId: 'cA', mode: 'sheet', now: 5002, render });
+    assert.equal(third.status, 'exact');
+    assert.equal(calls, 2, 'metadata mismatch forces a fresh render');
+    assert.equal(third.previews.sheet.cached, undefined);
+
+    /* rendered bytes tampered: stored sha256 no longer matches, so the cache is not served */
+    await writeFile(third.previews.sheet.files[0], 'tampered', 'utf8');
+    const fourth = await previewCandidate(root, { candidateId: 'cA', mode: 'sheet', now: 5003, render });
+    assert.equal(calls, 3);
+    assert.equal(fourth.status, 'exact');
+
+    /* runtime renderer id/version returned by the renderer enters the cache key */
+    const makeRuntime = (id, version) => async (ctx) => {
+      const file = join(ctx.cacheDir, ctx.mode, `${ctx.mode}.png`);
+      await mkdir(join(ctx.cacheDir, ctx.mode), { recursive: true });
+      await writeFile(file, `png-${ctx.key}`, 'utf8');
+      return { files: [file], precision: 'frame-exact', renderer: { id, version } };
+    };
+    const a = await previewCandidate(root, { candidateId: 'cA', mode: 'sheet', now: 5100, render: makeRuntime('runtime-a', '1') });
+    const b = await previewCandidate(root, { candidateId: 'cA', mode: 'sheet', now: 5101, render: makeRuntime('runtime-b', '1') });
+    const b2 = await previewCandidate(root, { candidateId: 'cA', mode: 'sheet', now: 5102, render: makeRuntime('runtime-b', '2') });
+    assert.equal(a.status, 'exact');
+    assert.deepEqual(a.renderer, { id: 'runtime-a', version: '1', executed: true });
+    assert.notEqual(a.cacheKey, b.cacheKey);
+    assert.notEqual(b.cacheKey, b2.cacheKey);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

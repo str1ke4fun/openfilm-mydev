@@ -7,18 +7,21 @@
  * `io.err`. `planCommandLegacy(argv, options)` keeps the R-525 programmatic shape (`{code, lines, stderr}`) with the
  * legacy host/person default for decisions.
  *
- * Exit status: 0 done, 1 the plan refuses / is out of date / draft or candidate failure, 2 wrong arguments or not a
- * project, 4 not used here (gates map over-budget themselves).
+ * Exit status: 0 done, 1 the plan has errors / is expired / draft or candidate failure, 2 wrong arguments or not a
+ * project, 3 an approved plan is stale (plan-stale), 4 an approve was ignored in copilot mode (approval-ignored).
  */
 import { parseArgs } from 'node:util';
 import { resolve } from 'node:path';
 import {
-  PLAN_HELP, PlanError, answerQuestion, coverageOk, decidePlan, formatPlan, locateProject, planCoverage, planView,
-  readPlan, writePlan,
+  PLAN_HELP, PlanError, answerQuestion, coverageOk, decidePlan, filmRevision, formatPlan, locateProject, planCoverage,
+  planView, readPlan, writePlan,
 } from './plan.mjs';
 import { draftPlan, candidatesForSlot } from './plan-ref.mjs';
 import { inferDecidedBy } from './auto-edit/autonomy.mjs';
-import { AutoEditError, ENVELOPE_SCHEMA, errorEnvelope, findProjectRoot } from './auto-edit/core.mjs';
+import {
+  AutoEditError, ENVELOPE_SCHEMA, cliError, cliResult, errorEnvelope, findProjectRoot, nextActionsFor,
+} from './auto-edit/core.mjs';
+import { renderHelp } from './auto-edit/command-registry.mjs';
 
 /** All flags any plan subcommand accepts; each subcommand is checked against its own list below. */
 const OPTIONS = {
@@ -121,7 +124,8 @@ export async function runPlan(argv = [], io = {}) {
   const cwd = resolve(io.cwd ?? process.cwd());
   const env = io.env ?? process.env;
   const named = (text) => text.replace(/^( {2})?openfilm(?= )/gm, `$1${run}`);
-  if (!argv.length || argv[0] === '--help' || argv[0] === '-h' || argv[0] === 'help') return { code: 0, lines: [named(PLAN_HELP)] };
+  const helpText = named(renderHelp('plan', { run }) || PLAN_HELP);
+  if (!argv.length || argv[0] === '--help' || argv[0] === '-h' || argv[0] === 'help') return { code: 0, lines: [helpText] };
 
   let parsed;
   try {
@@ -131,9 +135,10 @@ export async function runPlan(argv = [], io = {}) {
   }
   const { values: o, positionals } = parsed;
   const [sub, ...rest] = positionals;
-  if (o.help || !sub) return { code: 0, lines: [named(PLAN_HELP)] };
-  if (!ALLOWED[sub]) return { code: 2, lines: [], stderr: [`${run} plan: no such command "${sub}"`, named(PLAN_HELP)] };
+  if (o.help || !sub) return { code: 0, lines: [helpText] };
+  if (!ALLOWED[sub]) return { code: 2, lines: [], stderr: [`${run} plan: no such command "${sub}"`, helpText] };
   const json = o.json === true;
+  const cliJson = !io.legacyHost;
   const allowed = ALLOWED[sub];
   const used = Object.keys(o);
   const badFlag = used.find((key) => key !== 'help' && !allowed.includes(key));
@@ -149,7 +154,14 @@ export async function runPlan(argv = [], io = {}) {
   try {
     if (sub === 'show') {
       const view = await planView(project(rest[0]), { env });
-      return { code: view.status === 'invalid' ? 1 : 0, lines: [json ? JSON.stringify({ ok: view.status !== 'invalid', ...view }, null, 2) : formatPlan(view).join('\n')] };
+      if (!json) return { code: view.status === 'invalid' ? 1 : 0, lines: [formatPlan(view).join('\n')] };
+      const data = { familySchema: 'openfilm.plan-view/1', ...view };
+      if (view.status === 'invalid') {
+        const message = view.problems.find((entry) => entry.level === 'error')?.message ?? 'the plan has errors';
+        const err = new AutoEditError('plan-invalid', message, { exitCode: 1, where: 'plan', data: { code: 'plan-invalid', nextActions: ['read-command-help'] } });
+        return { code: 1, lines: [JSON.stringify(cliJson ? cliError({ command: 'plan show', error: err, data }) : { ok: false, ...view })], json: true };
+      }
+      return { code: 0, lines: [JSON.stringify(cliJson ? cliResult({ command: 'plan show', data }) : { ok: true, ...view })], json: true };
     }
 
     if (sub === 'check' && o.coverage) {
@@ -164,8 +176,55 @@ export async function runPlan(argv = [], io = {}) {
 
     if (sub === 'check') {
       const view = await planView(project(rest[0]), { env });
-      const bad = view.status === 'invalid' || view.status === 'expired';
-      return { code: bad ? 1 : 0, lines: [json ? JSON.stringify({ ok: !bad, ...view }, null, 2) : formatPlan(view).join('\n')] };
+      const data = { familySchema: 'openfilm.plan-view/1', ...view };
+      // SPEC-032 §5.11: an approved plan whose baseline went stale is an error (plan-stale, exit 3), never a pass.
+      if (view.status === 'approved' && view.freshness?.stale) {
+        const currentBaseline = filmRevision(view.project, view.plan) ?? null;
+        const planBaseline = view.freshness.baseRev ?? null;
+        const changed = Array.isArray(view.freshness.changed) ? view.freshness.changed : [];
+        const baseline = {
+          plan: { baseRev: planBaseline, revision: view.revision, planHash: view.planHash, updatedAt: view.updatedAt,
+            approvedAt: view.effectiveDecision?.at ?? null, approvedBy: view.effectiveDecision?.decidedBy ?? null },
+          current: { baseRev: currentBaseline, changed, reason: view.freshness.reason ?? 'base-rev-mismatch' },
+        };
+        const message = `the approved plan is stale: plan baseline ${planBaseline ?? '(none)'} does not match current film revision ${currentBaseline ?? '(unknown)'}${changed.length ? ` (changed: ${changed.join(', ')})` : ''}; re-observe and have the plan re-approved`;
+        const err = new AutoEditError('plan-stale', message, {
+          exitCode: 3, retryable: false, where: 'plan', expected: currentBaseline ?? undefined, actual: planBaseline ?? undefined,
+          data: { code: 'plan-stale', baseline, planBaseline: baseline.plan, currentBaseline: baseline.current,
+            nextActions: ['observe-project', 'request-studio-approval'] },
+        });
+        if (json) {
+          return { code: 3, lines: [JSON.stringify(cliJson ? cliError({ command: 'plan check', error: err, data: { ...data, baseline } }) : { ok: false, error: err.toJSON(), ...view, baseline })], json: true };
+        }
+        const next = nextActionsFor('plan-stale');
+        const planLines = formatPlan(view);
+        if (planLines[0] === 'plan: approved') planLines[0] = 'plan: stale (approved, baseline mismatch)';
+        return {
+          code: 3,
+          lines: [
+            planLines.join('\n'),
+            `baseline: plan ${planBaseline ?? '(none)'} -> current ${currentBaseline ?? '(unknown)'}${changed.length ? ` (changed: ${changed.join(', ')})` : ''}`,
+            ...next.map((action) => `next: ${action.summary}${action.command ? ` (${action.command})` : action.studio ? ` (${action.studio})` : ''}`),
+          ],
+        };
+      }
+      if (view.status === 'invalid') {
+        const message = view.problems.find((entry) => entry.level === 'error')?.message ?? 'the plan has errors';
+        if (json) {
+          const err = new AutoEditError('plan-invalid', message, { exitCode: 1, where: 'plan', data: { code: 'plan-invalid', nextActions: ['read-command-help'] } });
+          return { code: 1, lines: [JSON.stringify(cliJson ? cliError({ command: 'plan check', error: err, data }) : { ok: false, ...view })], json: true };
+        }
+        return { code: 1, lines: [formatPlan(view).join('\n')] };
+      }
+      if (view.status === 'expired') {
+        const message = `the plan is expired: ${view.freshness?.reason ?? 'film-changed'}${view.freshness?.changed?.length ? ` (${view.freshness.changed.join(', ')})` : ''}`;
+        if (json) {
+          const err = new AutoEditError('plan-expired', message, { exitCode: 1, where: 'plan', data: { code: 'plan-expired', nextActions: ['observe-project', 'amend-task-requirement'] } });
+          return { code: 1, lines: [JSON.stringify(cliJson ? cliError({ command: 'plan check', error: err, data }) : { ok: false, ...view })], json: true };
+        }
+        return { code: 1, lines: [formatPlan(view).join('\n')] };
+      }
+      return { code: 0, lines: [json ? JSON.stringify(cliJson ? cliResult({ command: 'plan check', data }) : { ok: true, ...view }) : formatPlan(view).join('\n')], ...(json ? { json: true } : {}) };
     }
 
     if (sub === 'answer') {
@@ -177,7 +236,8 @@ export async function runPlan(argv = [], io = {}) {
       if (view.status === 'invalid' || view.status === 'absent') throw new PlanError('plan-invalid', formatPlan(view).join('\n'));
       const answer = o.multi !== undefined ? o.multi.split(',').map((part) => part.trim()).filter(Boolean) : value;
       const next = await answerQuestion(view.project, { questionId, answer, expectedRevision: view.revision, env, ...actorOptions(io, env) });
-      return { code: 0, lines: [json ? JSON.stringify({ ok: true, ...next }, null, 2) : formatPlan(next).join('\n')] };
+      const data = { familySchema: 'openfilm.plan-view/1', ...next };
+      return { code: 0, lines: [json ? JSON.stringify(cliJson ? cliResult({ command: 'plan answer', data }) : { ok: true, ...next }) : formatPlan(next).join('\n')], ...(json ? { json: true } : {}) };
     }
 
     if (sub === 'approve' || sub === 'reject') {
@@ -187,7 +247,34 @@ export async function runPlan(argv = [], io = {}) {
       const view = await planView(dir, { env });
       if (view.status === 'absent') throw new PlanError('no-plan', 'no plan');
       const next = await decidePlan(view.project, { action, note, expectedRevision: view.revision, env, ...actorOptions(io, env) });
-      return { code: 0, lines: [json ? JSON.stringify({ ok: true, ...next }, null, 2) : formatPlan(next).join('\n')] };
+      // SPEC-032 §5.12: an ignored approve is an error (approval-ignored, exit 4), never formatted as approved.
+      if (next?.approvalOutcome === 'ignored') {
+        const reason = next.reason ?? 'copilot-mode';
+        const message = `plan approve was ignored (${reason}): ${next.guidance ?? 'the plan is still pending'}`;
+        const err = new AutoEditError('approval-ignored', message, {
+          exitCode: 4, retryable: false, where: 'plan',
+          data: { code: 'approval-ignored', approvalOutcome: 'ignored', reason, status: 'pending', effectiveDecision: null,
+            decisionRecorded: false, revision: next.revision, planHash: next.planHash,
+            nextActions: Array.isArray(next.nextActions) && next.nextActions.length ? next.nextActions : ['request-studio-approval'] },
+        });
+        const ignoredData = { familySchema: 'openfilm.plan-view/1', approvalOutcome: 'ignored', reason, status: 'pending',
+          effectiveDecision: null, decisionRecorded: false, revision: next.revision, planHash: next.planHash };
+        if (json) {
+          return { code: 4, lines: [JSON.stringify(cliJson ? cliError({ command: 'plan approve', error: err, data: ignoredData }) : { ok: false, error: err.toJSON(), ...ignoredData })], json: true };
+        }
+        const actions = nextActionsFor('approval-ignored');
+        return {
+          code: 4,
+          lines: [
+            'plan: pending',
+            `approval: ignored (${reason})`,
+            `guidance: ${next.guidance ?? 'a person must approve the plan in Studio'}`,
+            ...actions.map((item) => `next: ${item.summary}${item.studio ? ` (${item.studio})` : item.command ? ` (${item.command})` : ''}`),
+          ],
+        };
+      }
+      const data = { familySchema: 'openfilm.plan-view/1', ...next };
+      return { code: 0, lines: [json ? JSON.stringify(cliJson ? cliResult({ command: `plan ${sub}`, data }) : { ok: true, ...next }) : formatPlan(next).join('\n')], ...(json ? { json: true } : {}) };
     }
 
     if (sub === 'draft') {
@@ -248,10 +335,15 @@ export async function runPlan(argv = [], io = {}) {
     return { code: 2, lines: [], stderr: [`${run} plan: no such command "${sub}"`, named(PLAN_HELP)] };
   } catch (e) {
     const coverage = sub === 'check' && o.coverage === true;
-    const legacy = sub === 'show' || sub === 'answer' || sub === 'approve' || sub === 'reject' || (sub === 'check' && !coverage);
     const code = codeOf(e);
     const message = e instanceof Error ? e.message : String(e);
     const exitCode = exitCodeOf(sub, coverage, e);
+    if (json && sub !== 'draft' && sub !== 'candidates') {
+      const shaped = new AutoEditError(code, message, { exitCode, where: 'plan', retryable: false });
+      if (cliJson) return { code: exitCode, lines: [JSON.stringify(cliError({ command: `plan ${sub}`, error: shaped }))], json: true };
+      return { code: exitCode, lines: [JSON.stringify(errorEnvelope({ schema: ENVELOPE_SCHEMA, command: `plan ${sub}`, error: shaped }))], json: true };
+    }
+    const legacy = sub === 'show' || sub === 'answer' || sub === 'approve' || sub === 'reject' || (sub === 'check' && !coverage);
     if (legacy) return { code: exitCode, lines: [], stderr: [`${run} plan ${sub}: ${message}`] };
     const shaped = new AutoEditError(code, message, { exitCode });
     if (json || sub === 'draft') {
@@ -259,6 +351,37 @@ export async function runPlan(argv = [], io = {}) {
     }
     return { code: exitCode, lines: [], stderr: [`${run} plan ${sub}: ${message}`] };
   }
+}
+
+/**
+ * Parse `openfilm plan` arguments without touching the project. Exposed for the registry parser smoke test
+ * (SPEC-032 §5.8); value semantics are validated by `runPlan`.
+ * @param {string[]} argv
+ * @returns {{ sub: string, command: string, help: 'top' | 'sub' | false, json: boolean, opts: Record<string, any> }}
+ */
+export function parsePlanArgs(argv = []) {
+  const raw = Array.isArray(argv) ? argv.map(String) : [];
+  const json = raw.includes('--json');
+  if (!raw.length || raw[0] === '--help' || raw[0] === '-h' || raw[0] === 'help') {
+    return { sub: '', command: 'plan', help: 'top', json, opts: { _: [] } };
+  }
+  let parsed;
+  try {
+    parsed = parseArgs({ args: raw, allowPositionals: true, options: OPTIONS });
+  } catch (e) {
+    throw new AutoEditError('invalid-arguments', e instanceof Error ? e.message : String(e), { exitCode: 2, where: 'arguments' });
+  }
+  const { values: o, positionals } = parsed;
+  const [sub, ...rest] = positionals;
+  if (o.help || !sub || sub === 'help') return { sub: sub ?? '', command: 'plan', help: 'top', json, opts: { ...o, _: rest } };
+  if (!ALLOWED[sub]) {
+    throw new AutoEditError('invalid-arguments', `openfilm plan: no such command "${sub}"`, { exitCode: 2, where: 'subcommand', actual: sub });
+  }
+  const badFlag = Object.keys(o).find((key) => key !== 'help' && !ALLOWED[sub].includes(key));
+  if (badFlag) {
+    throw new AutoEditError('invalid-arguments', `openfilm plan ${sub}: unknown option --${badFlag}`, { exitCode: 2, where: `--${badFlag}`, actual: badFlag });
+  }
+  return { sub, command: `plan ${sub}`, help: false, json, opts: { ...o, _: rest } };
 }
 
 /**

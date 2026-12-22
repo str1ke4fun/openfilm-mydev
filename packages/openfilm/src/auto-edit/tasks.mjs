@@ -12,9 +12,10 @@ import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, stat } from 'node:fs/promises';
 import { join, relative, resolve, sep } from 'node:path';
 import {
-  AUTO_EDIT_DIR, AutoEditError, FILM_FILE, OPS_FILE, filmHashOf, filmRevOf, isoNow, normalizeHash, parseRange,
-  readJsonFile, shortId, writeJsonAtomic,
+  AUTO_EDIT_DIR, AutoEditError, FILM_FILE, OPS_FILE, canonicalJson, filmHashOf, filmRevOf, hashCanonical, isoNow,
+  normalizeHash, parseRange, readJsonFile, safeProjectPath, sha256File, shortId, writeJsonAtomic,
 } from './core.mjs';
+import { confirmToken } from './edits.mjs';
 
 export const TASKS_DIR = '.film/auto-edit/tasks';
 export const OPERATIONS_DIR = '.film/auto-edit/operations';
@@ -93,6 +94,38 @@ export function normalizeScope(raw, { partial = false } = {}) {
   return out;
 }
 
+function argInvalid(message, where, actual = null) {
+  return new AutoEditError('invalid-arguments', message, { where, actual, exitCode: 2, data: { code: 'invalid-arguments' } });
+}
+
+function taskStale(taskId, expected, actual) {
+  return new AutoEditError('task-stale', `task ${taskId} is at rev ${actual}, not ${expected}`, {
+    where: 'expectedRev', expected, actual, exitCode: 3, retryable: false,
+    data: { code: 'task-stale', taskId, expected, actual },
+  });
+}
+
+function expectedRevOption(options) {
+  const raw = options?.expectedRev ?? options?.expectedTaskRev ?? null;
+  if (raw == null) return null;
+  if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 1) {
+    throw argInvalid('expectedRev must be a positive integer', 'expectedRev', raw);
+  }
+  return raw;
+}
+
+const HEX64 = /^[0-9a-f]{64}$/;
+
+/** Normalize a preserve-file expected sha256 to 64 lowercase hex characters (accepts an optional sha256: prefix). */
+function normalizeReqSha(value, where) {
+  if (typeof value !== 'string') throw argInvalid(`${where} must be a 64-character hex sha256`, where, value ?? null);
+  const s = value.trim().toLowerCase().replace(/^sha256:/, '');
+  if (!HEX64.test(s)) throw argInvalid(`${where} must be a 64-character hex sha256`, where, value);
+  return s;
+}
+
+const normReqPath = (value) => String(value ?? '').trim().replace(/\\/g, '/').replace(/^\.\//, '');
+
 function normalizeRequirements(raw) {
   if (!Array.isArray(raw)) throw failInput('requirements must be an array', { where: 'requirements', actual: raw });
   const seen = new Set();
@@ -111,6 +144,21 @@ function normalizeRequirements(raw) {
       if (key in out && out[key] !== null && typeof out[key] !== 'string') {
         throw failInput(`${where}.${key} must be a string`, { where: `${where}.${key}`, actual: out[key] });
       }
+    }
+    if (out.kind === 'preserve-file') {
+      const path = typeof out.path === 'string' ? out.path.trim() : '';
+      if (!path) throw argInvalid(`${where}.path is required for preserve-file`, `${where}.path`, out.path ?? null);
+      out.path = path;
+      const aliases = ['sha256', 'hash', 'expectedHash'].filter((k) => item[k] !== undefined && item[k] !== null);
+      if (aliases.length) {
+        const values = aliases.map((k) => normalizeReqSha(item[k], `${where}.${k}`));
+        if (new Set(values).size > 1) throw argInvalid(`${where} has conflicting sha256 aliases`, `${where}.sha256`, values);
+        out.sha256 = values[0];
+      } else {
+        delete out.sha256;
+      }
+      delete out.hash;
+      delete out.expectedHash;
     }
     return out;
   });
@@ -294,7 +342,7 @@ export async function createTask(root, input, { now = Date.now(), host = null } 
   await mkdir(dir, { recursive: true });
   await writeJsonAtomic(taskFileOf(project, taskId), task);
   await writeJsonAtomic(progressFileOf(project, taskId), progress);
-  return { taskId, taskRev: 1, task, progress };
+  return { taskId, taskRev: 1, task, progress, nextActions: ['observe-project', 'propose-candidate'] };
 }
 
 /** Alias suggested by SPEC-031 §2.1. */
@@ -620,7 +668,7 @@ function snapshotForHistory(task, at) {
 
 /**
  * Amend a task with optimistic concurrency: `expectedRev` (or `expectedTaskRev`) must equal `task.taskRev` or
- * `task-stale` (exit 1) is thrown. Provided fields replace (scope merges); prior revisions are kept in `history`.
+ * `task-stale` (exit 3) is thrown. Provided fields replace (scope merges); prior revisions are kept in `history`.
  * @param {string} root @param {string} taskId
  * @param {{ expectedRev?: number, expectedTaskRev?: number, input: unknown, now?: number }} options
  */
@@ -631,12 +679,8 @@ export async function amendTask(root, taskId, { expectedRev, expectedTaskRev, in
   if (typeof expected !== 'number' || !Number.isInteger(expected) || expected < 1) {
     throw failInput('amend requires expectedRev (or expectedTaskRev) as a positive integer', { where: 'expectedRev', actual: expected ?? null });
   }
-  if (task.taskRev !== expected) {
-    throw new AutoEditError('task-stale', `task ${taskId} is at rev ${task.taskRev}, not ${expected}`, {
-      where: 'expectedRev', expected, actual: task.taskRev, exitCode: 1, retryable: false,
-    });
-  }
   const normalized = validateTaskInput(input, { partial: true });
+  if (task.taskRev !== expected) throw taskStale(taskId, expected, task.taskRev);
   const at = isoNow(now);
   /** @type {Record<string, any>} */
   const next = {
@@ -650,7 +694,45 @@ export async function amendTask(root, taskId, { expectedRev, expectedTaskRev, in
     const merged = { ...(task.scope ?? {}), ...normalized.scope };
     next.scope = normalizeScope(merged, { partial: false });
   }
-  if ('requirements' in normalized) next.requirements = normalized.requirements;
+  let baselineCleared = false;
+  if ('requirements' in normalized) {
+    const prevById = new Map((task.requirements ?? []).filter((r) => isRecord(r) && typeof r.id === 'string').map((r) => [r.id, r]));
+    next.requirements = normalized.requirements.map((req) => {
+      if (!isRecord(req) || req.kind !== 'preserve-file') return req;
+      const prev = prevById.get(req.id);
+      if (!prev || prev.kind !== 'preserve-file') return req;
+      const pathChanged = normReqPath(prev.path) !== normReqPath(req.path);
+      const prevSha = typeof prev.sha256 === 'string' ? prev.sha256.trim().toLowerCase().replace(/^sha256:/, '') : null;
+      const nextSha = typeof req.sha256 === 'string' ? req.sha256.trim().toLowerCase().replace(/^sha256:/, '') : null;
+      const shaChanged = prevSha !== nextSha;
+      if (pathChanged || shaChanged) {
+        baselineCleared = true;
+        const cleared = { ...req };
+        delete cleared.sha256;
+        delete cleared.hash;
+        delete cleared.expectedHash;
+        delete cleared.size;
+        delete cleared.mtime;
+        delete cleared.boundAt;
+        delete cleared.boundBy;
+        delete cleared.boundSource;
+        delete cleared.boundRev;
+        return cleared;
+      }
+      if (prev.boundSource) {
+        return {
+          ...req,
+          ...(prev.boundAt !== undefined ? { boundAt: prev.boundAt } : {}),
+          ...(prev.boundBy !== undefined ? { boundBy: prev.boundBy } : {}),
+          ...(prev.boundSource !== undefined ? { boundSource: prev.boundSource } : {}),
+          ...(prev.boundRev !== undefined ? { boundRev: prev.boundRev } : {}),
+          ...(prev.size !== undefined ? { size: prev.size } : {}),
+          ...(prev.mtime !== undefined ? { mtime: prev.mtime } : {}),
+        };
+      }
+      return req;
+    });
+  }
   if ('preferences' in normalized) next.preferences = normalized.preferences;
   if ('deliverables' in normalized) next.deliverables = normalized.deliverables;
   const history = [...(task.history ?? []), snapshotForHistory(task, at)];
@@ -664,46 +746,154 @@ export async function amendTask(root, taskId, { expectedRev, expectedTaskRev, in
   };
   await writeJsonAtomic(taskFileOf(project, taskId), next);
   await writeJsonAtomic(progressFileOf(project, taskId), nextProgress);
-  return { taskId, taskRev: next.taskRev, task: next, progress: nextProgress };
+  return {
+    taskId, taskRev: next.taskRev, task: next, progress: nextProgress,
+    ...(baselineCleared ? { warnings: ['baseline-cleared'] } : {}),
+  };
 }
 
 /**
- * Atomically merge a progress patch. `seq` increments unless the patch sets it; `updatedAt` defaults to now.
- * @param {string} root @param {string} taskId @param {Record<string, any>} patch @param {{ now?: number }} [options]
+ * Bind a preserve-file requirement to a user-confirmed content digest (SPEC-032 §5.3). Reads the project file
+ * safely, requires an explicit confirm token over the binding summary, and updates task.json/progress.json
+ * atomically. Replaying the same token against the same binding is idempotent (`replayed: true`).
+ * @param {string} root
+ * @param {{ taskId: string, requirementId: string, expectedRev: number, sha256?: string | null, confirm?: string | null, actor?: string | null, now?: number }} options
  */
-export async function updateProgress(root, taskId, patch = {}, { now = Date.now() } = {}) {
-  if (!isRecord(patch)) throw failInput('progress patch must be an object', { where: 'patch', actual: patch });
+export async function bindFileBaseline(root, options = /** @type {any} */ ({})) {
+  const { taskId, requirementId, expectedRev, sha256 = null, confirm = null, actor = null, now = Date.now() } = options;
   const project = resolve(root);
-  const { progress } = await readTask(project, taskId);
+  const { task, progress } = await readTask(project, taskId);
+  if (typeof expectedRev !== 'number' || !Number.isInteger(expectedRev) || expectedRev < 1) {
+    throw argInvalid('bind-file requires expectedRev as a positive integer', 'expectedRev', expectedRev ?? null);
+  }
+  if (typeof requirementId !== 'string' || !requirementId.trim()) throw argInvalid('bind-file requires a requirement id', 'requirementId', requirementId ?? null);
+  const reqId = requirementId.trim();
+  const requirements = Array.isArray(task.requirements) ? task.requirements : [];
+  const reqIndex = requirements.findIndex((r) => isRecord(r) && r.id === reqId);
+  if (reqIndex < 0) throw argInvalid(`task ${taskId} has no requirement "${reqId}"`, 'requirementId', reqId);
+  const req = requirements[reqIndex];
+  if (req.kind !== 'preserve-file') throw argInvalid(`requirement "${reqId}" is not preserve-file`, 'requirementId', req.kind ?? null);
+  const rel = normReqPath(req.path);
+  if (!rel) throw argInvalid(`requirement "${reqId}" has no path`, 'path', req.path ?? null);
+  const abs = await safeProjectPath(project, rel, { allowMissing: false });
+  let st;
+  try { st = await stat(abs); }
+  catch { throw new AutoEditError('path-missing', `${rel} does not exist`, { where: 'path', actual: rel, exitCode: 2 }); }
+  if (!st.isFile()) throw new AutoEditError('path-missing', `${rel} is not a file`, { where: 'path', actual: rel, exitCode: 2 });
+  const actualHash = (await sha256File(abs)).replace(/^sha256:/, '').toLowerCase();
+  let declaredHash = actualHash;
+  if (sha256 !== undefined && sha256 !== null && sha256 !== '') {
+    declaredHash = normalizeReqSha(sha256, '--sha256');
+    if (declaredHash !== actualHash) {
+      throw new AutoEditError('file-changed', `${rel} does not match the supplied sha256`, {
+        exitCode: 4, where: '--sha256', expected: declaredHash, actual: actualHash,
+        data: { code: 'file-changed', requirementId: reqId, path: rel, expected: declaredHash, actual: actualHash },
+      });
+    }
+  }
+  const summary = { taskId: task.taskId, requirementId: reqId, path: rel, sha256: declaredHash, size: st.size, expectedRev };
+  const token = confirmToken({ action: 'task.bind-file', ...summary });
+  if (confirm === token && req.boundSource === 'user-confirm' && req.sha256 === declaredHash && req.size === st.size && req.boundRev != null) {
+    return {
+      taskId: task.taskId, requirementId: reqId, taskRev: task.taskRev, seq: progress.seq, replayed: true,
+      requirement: req, task, progress, path: rel, sha256: req.sha256, size: req.size, boundAt: req.boundAt, boundRev: req.boundRev,
+    };
+  }
+  if (task.taskRev !== expectedRev) throw taskStale(taskId, expectedRev, task.taskRev);
+  if (!confirm || confirm !== token) {
+    throw new AutoEditError('needs-confirm', `bind-file for ${rel} needs confirmation`, {
+      exitCode: 4, where: '--confirm', data: { code: 'needs-confirm', confirm: { required: true, token, summary } },
+    });
+  }
+  const at = isoNow(now);
+  const boundReq = {
+    ...req, path: rel, sha256: declaredHash, size: st.size, mtime: st.mtime.toISOString(),
+    boundAt: at, boundBy: actor ?? 'user', boundSource: 'user-confirm', boundRev: task.taskRev + 1,
+  };
+  const nextRequirements = requirements.slice();
+  nextRequirements[reqIndex] = boundReq;
+  const next = { ...task, requirements: nextRequirements, taskRev: task.taskRev + 1, updatedAt: at };
+  const nextProgress = { ...progress, seq: progress.seq + 1, updatedAt: at };
+  await writeJsonAtomic(taskFileOf(project, taskId), next);
+  await writeJsonAtomic(progressFileOf(project, taskId), nextProgress);
+  return {
+    taskId: task.taskId, requirementId: reqId, taskRev: next.taskRev, seq: nextProgress.seq, replayed: false,
+    requirement: boundReq, task: next, progress: nextProgress, path: rel, sha256: boundReq.sha256, size: boundReq.size,
+    boundAt: at, boundRev: boundReq.boundRev,
+  };
+}
+
+/**
+ * Atomically merge a progress patch. Payload validation happens before any write. An omitted `seq` increments;
+ * an explicit `seq` must equal `progress.seq + 1`, otherwise `seq-regression` (exit 2) is thrown. Repeating the
+ * same patch (same request digest) is idempotent: it returns the stored progress with `replayed: true` and writes
+ * nothing. `updatedAt` defaults to now.
+ * @param {string} root @param {string} taskId @param {Record<string, any>} patch @param {{ now?: number, requestId?: string | null }} [options]
+ */
+export async function updateProgress(root, taskId, patch = {}, { now = Date.now(), requestId = null, expectedRev = null, expectedTaskRev = null } = {}) {
+  if (!isRecord(patch)) throw failInput('progress patch must be an object', { where: 'patch', actual: patch });
   if ('phase' in patch && !TASK_PHASES.includes(patch.phase)) {
-    throw failInput(`phase must be one of ${TASK_PHASES.join(', ')}`, { where: 'phase', expected: TASK_PHASES, actual: patch.phase });
+    throw failInput(`phase must be one of ${TASK_PHASES.join(', ')}, or an omitted phase`, { where: 'phase', expected: TASK_PHASES, actual: patch.phase });
   }
   for (const key of ['nextActions', 'pendingOps', 'activeCandidates']) {
     if (key in patch && !Array.isArray(patch[key])) throw failInput(`${key} must be an array`, { where: key, actual: patch[key] });
   }
-  const { schema: _schema, updatedAt: _updatedAt, seq: patchSeq, ...rest } = patch;
-  const seq = Number.isInteger(patchSeq) && patchSeq >= 0 ? patchSeq : progress.seq + 1;
+  const revExpected = expectedRevOption({ expectedRev, expectedTaskRev });
+  const project = resolve(root);
+  const { task, progress } = await readTask(project, taskId);
+  const { schema: _schema, updatedAt: _updatedAt, seq: patchSeq, requestId: patchRequestId, ...rest } = patch;
+  const explicitRequestId = requestId ?? patchRequestId ?? null;
+  const digestInput = { patch: rest, ...(explicitRequestId != null ? { requestId: String(explicitRequestId) } : {}) };
+  let digest;
+  try { digest = hashCanonical(digestInput); } catch { digest = hashCanonical(canonicalJson(digestInput)); }
+  if (progress.lastPatchDigest && progress.lastPatchDigest === digest) {
+    return { ...progress, replayed: true, taskRev: task.taskRev };
+  }
+  if (revExpected != null && task.taskRev !== revExpected) throw taskStale(taskId, revExpected, task.taskRev);
+  if ('seq' in patch) {
+    if (!Number.isInteger(patchSeq)) {
+      throw new AutoEditError('seq-regression', `progress seq must be an integer equal to ${progress.seq + 1}`, {
+        where: 'seq', expected: progress.seq + 1, actual: patchSeq ?? null, exitCode: 2, retryable: false,
+        data: { code: 'seq-regression', expected: progress.seq + 1, actual: patchSeq ?? null },
+      });
+    }
+    if (patchSeq !== progress.seq + 1) {
+      throw new AutoEditError('seq-regression', `progress seq must advance from ${progress.seq} to ${progress.seq + 1}, not ${patchSeq}`, {
+        where: 'seq', expected: progress.seq + 1, actual: patchSeq, exitCode: 2, retryable: false,
+        data: { code: 'seq-regression', expected: progress.seq + 1, actual: patchSeq },
+      });
+    }
+  }
+  const seq = progress.seq + 1;
+  const at = patch.updatedAt ?? isoNow(now);
   const next = {
     ...progress,
     ...rest,
     schema: TASK_PROGRESS_SCHEMA,
     seq,
-    updatedAt: patch.updatedAt ?? isoNow(now),
+    updatedAt: at,
+    lastPatchDigest: digest,
   };
+  const nextTask = { ...task, taskRev: task.taskRev + 1, updatedAt: at };
+  await writeJsonAtomic(taskFileOf(project, taskId), nextTask);
   await writeJsonAtomic(progressFileOf(project, taskId), next);
-  return next;
+  return { ...next, taskRev: nextTask.taskRev };
 }
+
+/** Aliases used by some callers/design notes for the same monotonic progress merge. */
+export const mergeProgress = updateProgress;
+export const patchProgress = updateProgress;
 
 /**
  * Set the phase and optional extra progress fields.
  * @param {string} root @param {string} taskId @param {string} phase
  * @param {{ now?: number, patch?: Record<string, any> }} [options]
  */
-export async function setPhase(root, taskId, phase, { now = Date.now(), patch = {} } = {}) {
+export async function setPhase(root, taskId, phase, { now = Date.now(), patch = {}, expectedRev = null, expectedTaskRev = null } = {}) {
   if (!TASK_PHASES.includes(phase)) {
     throw failInput(`phase must be one of ${TASK_PHASES.join(', ')}`, { where: 'phase', expected: TASK_PHASES, actual: phase });
   }
-  return updateProgress(root, taskId, { ...patch, phase }, { now });
+  return updateProgress(root, taskId, { ...patch, phase }, { now, expectedRev, expectedTaskRev });
 }
 
 /**
@@ -729,9 +919,11 @@ async function tryReconcile(project, pending) {
  * the reconciled state, update `lastConfirmed*` when nothing is in flight, and return the resumed point.
  * @param {string} root @param {string} taskId @param {{ now?: number, reconcile?: boolean }} [options]
  */
-export async function resumeTask(root, taskId, { now = Date.now(), reconcile = true } = {}) {
+export async function resumeTask(root, taskId, { now = Date.now(), reconcile = true, expectedRev = null, expectedTaskRev = null } = {}) {
   const project = resolve(root);
   const { task, progress } = await readTask(project, taskId);
+  const revExpected = expectedRevOption({ expectedRev, expectedTaskRev });
+  if (revExpected != null && task.taskRev !== revExpected) throw taskStale(taskId, revExpected, task.taskRev);
   const candidateIds = collectCandidateIds(task, progress);
   let scan = await scanOperations(project, { taskId, candidateIds });
   if (reconcile && scan.pending.length) {
@@ -766,6 +958,8 @@ export async function resumeTask(root, taskId, { now = Date.now(), reconcile = t
     next.lastConfirmedFilmHash = scan.currentFilmHash;
     next.lastConfirmedFilmRev = scan.currentFilmRev;
   }
+  const nextTask = { ...task, taskRev: task.taskRev + 1, updatedAt: at };
+  await writeJsonAtomic(taskFileOf(project, taskId), nextTask);
   await writeJsonAtomic(progressFileOf(project, taskId), next);
   const resumedPoint = {
     phase,
@@ -778,13 +972,13 @@ export async function resumeTask(root, taskId, { now = Date.now(), reconcile = t
   };
   return {
     taskId,
-    taskRev: task.taskRev,
+    taskRev: nextTask.taskRev,
     phase,
     resumedPoint,
     nextActions,
     pendingOperations: pending.map(pendingView),
     lastValidReview,
-    task,
+    task: nextTask,
     progress: next,
   };
 }
@@ -795,9 +989,13 @@ export async function resumeTask(root, taskId, { now = Date.now(), reconcile = t
  * becomes `cancelled` and future work is blocked.
  * @param {string} root @param {string} taskId @param {{ now?: number }} [options]
  */
-export async function cancelTask(root, taskId, { now = Date.now() } = {}) {
+export async function cancelTask(root, taskId, { now = Date.now(), expectedRev = null, expectedTaskRev = null } = {}) {
   const project = resolve(root);
   const { task, progress } = await readTask(project, taskId);
+  const revExpected = expectedRevOption({ expectedRev, expectedTaskRev });
+  if (progress.phase !== 'cancelled' && revExpected != null && task.taskRev !== revExpected) {
+    throw taskStale(taskId, revExpected, task.taskRev);
+  }
   const candidateIds = collectCandidateIds(task, progress);
   const scan = await scanOperations(project, { taskId, candidateIds });
   const pending = scan.pending;
@@ -829,9 +1027,11 @@ export async function cancelTask(root, taskId, { now = Date.now() } = {}) {
     pendingOps: [],
     nextActions: [],
   };
+  const nextTask = { ...task, taskRev: task.taskRev + 1, updatedAt: at };
+  await writeJsonAtomic(taskFileOf(project, taskId), nextTask);
   await writeJsonAtomic(progressFileOf(project, taskId), next);
   return {
-    cancelled: true, taskId, taskRev: task.taskRev, phase: 'cancelled', pendingOperations: [], nextActions: [],
-    task, progress: next,
+    cancelled: true, taskId, taskRev: nextTask.taskRev, phase: 'cancelled', pendingOperations: [], nextActions: [],
+    task: nextTask, progress: next,
   };
 }

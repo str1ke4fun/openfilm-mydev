@@ -9,11 +9,16 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, open, readFile, realpath, rename, stat, unlink } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { normalizeActions, nextActionsFor as registryNextActions } from './command-registry.mjs';
 
 export const AUTO_EDIT_DIR = '.film/auto-edit';
 export const OPS_FILE = '.film/ops.jsonl';
 export const FILM_FILE = 'film.html';
 export const ENVELOPE_SCHEMA = 'openfilm.auto-edit/1';
+/** The single CLI JSON envelope (SPEC-032 §5.8). Studio HTTP keeps ENVELOPE_SCHEMA. */
+export const CLI_RESULT_SCHEMA = 'openfilm.cli-result/2';
+/** API protocol advertised by Studio `GET /api/health` and negotiated by the CLI host client (SPEC-032 §5.14). */
+export const STUDIO_API_PROTOCOL = 'openfilm.auto-edit/1';
 
 /** A URL-, CLI- and log-safe code for a failure; `exitCode` 1 runtime, 2 argument or project error. */
 export class AutoEditError extends Error {
@@ -42,6 +47,8 @@ export class AutoEditError extends Error {
       where: this.where,
       ...(this.expected !== undefined ? { expected: this.expected } : {}),
       ...(this.actual !== undefined ? { actual: this.actual } : {}),
+      exitCode: this.exitCode,
+      ...(this.data !== undefined ? { details: this.data } : {}),
     };
   }
 }
@@ -102,6 +109,175 @@ export function errorEnvelope({ schema = ENVELOPE_SCHEMA, command = '', error, d
 }
 
 export const okStatusOf = (/** @type {any} */ value) => (value?.status === 'partial' ? 'partial' : 'ok');
+
+/* ── CLI result envelope (openfilm.cli-result/2) ──────────────────────────── */
+
+/** Default recovery actions for an error code, from the command registry. */
+export function nextActionsFor(/** @type {string} */ code, ctx = {}) {
+  return registryNextActions(code, ctx);
+}
+
+/**
+ * The CLI success envelope: `{ schema:'openfilm.cli-result/2', command, ok, status, data, error?, warnings, nextActions }`.
+ * `status` is `ok | partial | error`; `ok === (status !== 'error')`.
+ * @param {{ command?: string, status?: string, data?: any, error?: unknown, warnings?: any[], nextActions?: any[] }} [options]
+ */
+export function cliResult({ command = '', status = 'ok', data = null, error, warnings = [], nextActions = [] } = {}) {
+  const st = status === 'failed' ? 'error' : status === 'partial' ? 'partial' : error !== undefined || status === 'error' ? 'error' : 'ok';
+  /** @type {Record<string, any>} */
+  const out = { schema: CLI_RESULT_SCHEMA, command, ok: st !== 'error', status: st, data: data === undefined ? null : data };
+  if (error !== undefined) out.error = asAutoEditError(error).toJSON();
+  out.warnings = Array.isArray(warnings) ? warnings : [];
+  out.nextActions = normalizeActions(nextActions);
+  return out;
+}
+
+/**
+ * The CLI error envelope. `error.exitCode` is the process exit status, `error.details` carries `e.data`, and
+ * `nextActions` is never empty: explicit actions, then the error's own `data.nextActions`, then `ERROR_ACTIONS[code]`.
+ * @param {{ command?: string, error: unknown, data?: any, warnings?: any[], nextActions?: any[] }} options
+ */
+export function cliError({ command = '', error, data = null, warnings = [], nextActions = [] } = /** @type {any} */ ({})) {
+  const e = asAutoEditError(error);
+  const errorData = /** @type {any} */ (e.data);
+  const fromError = Array.isArray(errorData?.nextActions) ? errorData.nextActions : [];
+  const chosen = Array.isArray(nextActions) && nextActions.length
+    ? nextActions
+    : fromError.length
+      ? fromError
+      : nextActionsFor(e.code, { command });
+  return {
+    schema: CLI_RESULT_SCHEMA,
+    command,
+    ok: false,
+    status: 'error',
+    data: data === undefined ? null : data,
+    error: e.toJSON(),
+    warnings: Array.isArray(warnings) ? warnings : [],
+    nextActions: normalizeActions(chosen),
+  };
+}
+
+/* ── input normalization (SPEC-032 §5.1) ──────────────────────────────────── */
+
+const typeNameOf = (/** @type {unknown} */ value) => (value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value);
+
+/**
+ * Normalize an ops input: a bare ops array or an object with an `ops` array. Structure errors are `invalid-input`
+ * (exit 2) with `details.reason` and `where:'ops'`; JSON syntax errors are raised earlier as `invalid-json`.
+ * @param {unknown} value @param {{ what?: string, allowEmpty?: boolean }} [options]
+ * @returns {any[]}
+ */
+export function normalizeOpsInput(value, { what = 'ops', allowEmpty = false } = {}) {
+  const actual = typeNameOf(value);
+  const expected = 'ops[] | {ops:[]}';
+  const fail = (/** @type {string} */ reason, /** @type {string} */ message, extra = {}) => {
+    throw new AutoEditError('invalid-input', message, {
+      exitCode: 2, where: 'ops', expected, actual, data: { code: 'invalid-input', where: 'ops', expected, actual, reason, ...extra },
+    });
+  };
+  /** @type {unknown[]} */
+  let ops;
+  if (Array.isArray(value)) ops = value;
+  else if (value && typeof value === 'object' && Array.isArray(/** @type {any} */ (value).ops)) ops = /** @type {any} */ (value).ops;
+  else { fail('invalid-structure', `${what} input must be an ops array or an object with an ops array`); return []; }
+  if (!ops.length && !allowEmpty) fail('empty-ops', `${what} input has no ops`);
+  ops.forEach((op, i) => {
+    if (!op || typeof op !== 'object' || Array.isArray(op)) fail('invalid-op', `${what}[${i}] must be an object`, { index: i, actual: typeNameOf(op) });
+  });
+  return ops;
+}
+
+/**
+ * Resolve the canonical `--task` flag with its deprecated alias `--task-id`: same value passes, different values
+ * are `conflicting-options` (exit 2).
+ * @param {Record<string, any>} opts
+ * @returns {string | null}
+ */
+export function normalizeTaskFlags(opts = {}) {
+  const norm = (/** @type {unknown} */ v) => (v === undefined || v === null || String(v).trim() === '' ? null : String(v).trim());
+  const task = norm(opts.task);
+  const taskId = norm(opts['task-id']);
+  if (task && taskId && task !== taskId) {
+    throw new AutoEditError('conflicting-options', `--task (${task}) and --task-id (${taskId}) disagree; --task is canonical`, {
+      exitCode: 2, where: 'task', expected: task, actual: taskId,
+      data: { code: 'conflicting-options', options: ['--task', '--task-id'], values: { task, 'task-id': taskId } },
+    });
+  }
+  return task ?? taskId ?? null;
+}
+
+/** Round a number for semantic comparison (film.html seconds are milliseconds). */
+const semanticNum = (/** @type {unknown} */ v) => {
+  const n = typeof v === 'number' ? v : Number(v);
+  return Number.isFinite(n) ? Math.round(n * 1000) / 1000 : v;
+};
+
+/**
+ * The semantic projection of a film value: numeric fields rounded, key order irrelevant (canonicalJson sorts),
+ * mute folded into volume, raw whitespace dropped. Pure formatting differences read the same.
+ * @param {any} value
+ */
+export function semanticFilmValue(value) {
+  const stage = value?.stage ?? { w: 1920, h: 1080 };
+  const clipOf = (/** @type {any} */ c) => {
+    /** @type {Record<string, any>} */
+    const out = {};
+    if (c.id != null) out.id = String(c.id);
+    if (c.src != null) out.src = String(c.src);
+    out.at = semanticNum(c.at ?? 0);
+    if (c.time !== undefined) out.time = Array.isArray(c.time) ? c.time.map(semanticNum) : [semanticNum(c.time)];
+    if (c.disabled) out.disabled = true;
+    out.speed = semanticNum(c.speed ?? 1);
+    out.volume = semanticNum(c.volume ?? 1);
+    if (c.sound) out.sound = true;
+    if (c.size) out.size = { w: semanticNum(c.size.w), h: semanticNum(c.size.h) };
+    if (c.class) out.class = String(c.class).trim().split(/\s+/).join(' ');
+    if (c.box) {
+      /** @type {Record<string, number>} */
+      const box = {};
+      for (const k of Object.keys(c.box).sort()) if (c.box[k] != null) box[k] = /** @type {number} */ (semanticNum(c.box[k]));
+      out.box = box;
+    }
+    if (Array.isArray(c.fade)) out.fade = c.fade.map(semanticNum);
+    if (c.style) out.style = String(c.style).split(';').map((s) => s.trim().replace(/\s*:\s*/, ': ')).filter(Boolean).sort();
+    if (c.overrides !== undefined) out.overrides = c.overrides;
+    if (c.attrs && Object.keys(c.attrs).length) out.attrs = Object.fromEntries(Object.entries(c.attrs).sort(([a], [b]) => a.localeCompare(b)));
+    return out;
+  };
+  const trackOf = (/** @type {any} */ t) => {
+    /** @type {Record<string, any>} */
+    const out = {};
+    if (t.locked) out.locked = true;
+    if (t.hidden) out.hidden = true;
+    if (t.muted) out.muted = true;
+    if (t.attrs && Object.keys(t.attrs).length) out.attrs = Object.fromEntries(Object.entries(t.attrs).sort(([a], [b]) => a.localeCompare(b)));
+    if (t.captions) out.captions = { src: String(t.captions.src ?? ''), kind: t.captions.kind ?? 'captions', ...(t.captions.srclang ? { srclang: t.captions.srclang } : {}), ...(t.captions.label ? { label: t.captions.label } : {}) };
+    out.clips = (Array.isArray(t.clips) ? t.clips : []).map(clipOf);
+    return out;
+  };
+  /** @type {Record<string, any>} */
+  const out = {
+    stage: { w: Number(stage.w), h: Number(stage.h) },
+    tracks: (Array.isArray(value?.tracks) ? value.tracks : []).map(trackOf),
+  };
+  if (value?.keyframes && Object.keys(value.keyframes).length) {
+    out.keyframes = Object.fromEntries(Object.entries(value.keyframes).sort(([a], [b]) => a.localeCompare(b)));
+  }
+  return out;
+}
+
+/** Semantic content hash of a film value: `sha256:<64 hex>` over the canonical semantic projection. */
+export function filmContentHashOf(/** @type {any} */ value) {
+  return hashCanonical(semanticFilmValue(value));
+}
+
+/** Display revision of a semantic content hash: `rev:<first 16 hex>`. */
+export function contentRevOf(/** @type {string} */ hash) {
+  const raw = String(hash ?? '');
+  const hex = raw.startsWith('sha256:') ? raw.slice(7) : raw.startsWith('rev:') ? raw.slice(4) : raw;
+  return `rev:${hex.slice(0, 16)}`;
+}
 
 /* ── hashing ─────────────────────────────────────────────────────────────── */
 
@@ -256,27 +432,37 @@ export const isoNow = (/** @type {number} */ now = Date.now()) => new Date(now).
  * Write a file durably: same-directory temp file, fsync, atomic rename, then best-effort directory fsync.
  * Returns `{ durability: 'synced' | 'best-effort' }` (Windows cannot fsync a directory handle).
  * @param {string} file @param {string | Uint8Array} data
- * @param {{ fsync?: boolean, mode?: number }} [o]
+ * @param {{ fsync?: boolean, mode?: number, io?: Record<string, any> }} [o]
  */
-export async function writeAtomic(file, data, { fsync = true, mode } = {}) {
+export async function writeAtomic(file, data, { fsync = true, mode, io = {} } = {}) {
+  const fs = { mkdir, open, rename, unlink, ...io };
   const dir = dirname(file);
-  await mkdir(dir, { recursive: true });
+  await fs.mkdir(dir, { recursive: true });
   const tmp = join(dir, `.${process.pid}.${randomBytes(6).toString('hex')}.tmp`);
-  let durability = 'synced';
-  const h = await open(tmp, 'wx', mode);
+  let durability = fsync ? 'synced' : 'best-effort';
+  const h = await fs.open(tmp, 'wx', mode);
   try {
     await h.writeFile(data);
     if (fsync) await h.sync();
   } catch (e) {
     try { await h.close(); } catch {}
-    try { await unlink(tmp); } catch {}
+    try { await fs.unlink(tmp); } catch {}
     throw e;
   }
-  await h.close();
-  await rename(tmp, file);
+  try { await h.close(); }
+  catch (e) {
+    try { await fs.unlink(tmp); } catch {}
+    throw e;
+  }
+  try {
+    await fs.rename(tmp, file);
+  } catch (e) {
+    try { await fs.unlink(tmp); } catch {}
+    throw e;
+  }
   if (fsync) {
     try {
-      const d = await open(dir, 'r');
+      const d = await fs.open(dir, 'r');
       try { await d.sync(); } catch { durability = 'best-effort'; }
       await d.close();
     } catch { durability = 'best-effort'; }
@@ -284,16 +470,36 @@ export async function writeAtomic(file, data, { fsync = true, mode } = {}) {
   return { durability };
 }
 
-/** Append one line durably (open in append mode, write, fsync, close). */
-export async function appendLineDurable(/** @type {string} */ file, /** @type {string} */ line, { fsync = true } = {}) {
-  await mkdir(dirname(file), { recursive: true });
-  const h = await open(file, 'a');
+/**
+ * Append one line durably (open in append mode, write, fsync, close). On a write or fsync failure the file is
+ * rolled back to its previous size (or removed when newly created), so a failed append never leaves a half line.
+ */
+export async function appendLineDurable(/** @type {string} */ file, /** @type {string} */ line, /** @type {{ fsync?: boolean, io?: Record<string, any> }} */ { fsync = true, io = {} } = {}) {
+  const fs = { mkdir, open, unlink, stat, ...io };
+  await fs.mkdir(dirname(file), { recursive: true });
+  let existed = true;
+  try { await fs.stat(file); } catch (e) { if (/** @type {any} */ (e)?.code === 'ENOENT') existed = false; else throw e; }
+  const h = await fs.open(file, 'a+');
+  let prevSize = 0;
   try {
+    const st = await h.stat();
+    prevSize = st && typeof st.size === 'number' ? st.size : 0;
     await h.writeFile(line.endsWith('\n') ? line : `${line}\n`);
     if (fsync) await h.sync();
-  } finally {
-    await h.close();
+  } catch (e) {
+    try { await h.close(); } catch {}
+    if (existed) {
+      /* Windows refuses to truncate an append-mode handle; roll back through a separate read/write handle. */
+      try {
+        const t = await fs.open(file, 'r+');
+        try { await t.truncate(prevSize); } finally { try { await t.close(); } catch {} }
+      } catch {}
+    } else {
+      try { await fs.unlink(file); } catch {}
+    }
+    throw e;
   }
+  await h.close();
   return { durability: fsync ? 'synced' : 'best-effort' };
 }
 
