@@ -1127,6 +1127,108 @@ export function clipTag(clip) {
   return `<${tag} ${parts.join(' ')}>${tag === 'img' ? '' : `</${tag}>`}`;
 }
 
+const serializeUnsafe = (/** @type {unknown} */ clipId, /** @type {string} */ message) => {
+  const err = /** @type {any} */ (new Error(message));
+  err.name = 'AutoEditError';
+  err.code = 'serialize-unsafe';
+  err.exitCode = 1;
+  err.where = FILM_FILE;
+  err.retryable = false;
+  err.details = { clipId: clipId ?? null };
+  err.data = { code: 'serialize-unsafe', clipId: clipId ?? null };
+  err.toJSON = () => ({
+    code: err.code, message: err.message, exitCode: err.exitCode, where: err.where,
+    retryable: err.retryable, details: err.details,
+  });
+  return /** @type {Error} */ (err);
+};
+
+/**
+ * Rewrite only the attributes of one existing clip tag whose logical value changed. Unchanged attributes keep their
+ * exact bytes (order, whitespace, quotes, numeric spelling); removed attributes lose only their own span; added
+ * attributes are appended at the end of the opening tag. Never falls back to `clipTag` for an old tag that cannot be
+ * patched safely: multiline/template markup throws `serialize-unsafe` so the caller writes nothing.
+ * @param {string} oldText the old clip element's exact text
+ * @param {any} beforeClip the clip value the old element reads as
+ * @param {any} afterClip the clip value it must now read as
+ * @returns {string}
+ */
+export function patchClipTag(oldText, beforeClip, afterClip) {
+  const clipId = afterClip?.id ?? beforeClip?.id ?? null;
+  if (typeof oldText !== 'string' || !oldText) throw serializeUnsafe(clipId, 'clip element is missing');
+  if (/[\r\n]/.test(oldText)) throw serializeUnsafe(clipId, 'clip element spans multiple lines; refusing to patch it');
+  if (/\{\{|\}\}|\{%|%\}|\$\{|<%|%>/.test(oldText)) throw serializeUnsafe(clipId, 'clip element holds template syntax; refusing to patch it');
+
+  const oldCanonical = clipTag(beforeClip);
+  const newCanonical = clipTag(afterClip);
+  const oldCanonMarks = markup(oldCanonical);
+  const newCanonMarks = markup(newCanonical);
+  const oldCanonTag = oldCanonMarks.find((m) => m.type === 'open' && m.start === 0);
+  const newCanonTag = newCanonMarks.find((m) => m.type === 'open' && m.start === 0);
+  if (!oldCanonTag || !newCanonTag || oldCanonTag.name !== newCanonTag.name) {
+    throw serializeUnsafe(clipId, 'clip kind changed; refusing to patch its element');
+  }
+
+  const marks = markup(oldText);
+  const open = marks[0];
+  if (!open || open.type !== 'open' || open.start !== 0 || open.name !== oldCanonTag.name) {
+    throw serializeUnsafe(clipId, 'clip element does not start with its opening tag');
+  }
+  if (VOID_TAGS.has(open.name) || open.selfClosing) {
+    if (marks.length !== 1 || open.end !== oldText.length) {
+      throw serializeUnsafe(clipId, 'clip element has unexpected trailing markup');
+    }
+  } else {
+    const close = marks[1];
+    if (marks.length !== 2 || !close || close.type !== 'close' || close.name !== open.name || close.start !== open.end || close.end !== oldText.length) {
+      throw serializeUnsafe(clipId, 'clip element has unexpected children or trailing markup');
+    }
+  }
+
+  /** @type {Map<string, { name: string, raw: string }>} */
+  const beforeMap = new Map();
+  for (const attr of oldCanonTag.attrs) beforeMap.set(attr.name, { name: attr.name, raw: oldCanonical.slice(attr.start, attr.end) });
+  /** @type {Map<string, { name: string, raw: string }>} */
+  const afterMap = new Map();
+  for (const attr of newCanonTag.attrs) {
+    if (afterMap.has(attr.name)) throw serializeUnsafe(clipId, `clip element would have duplicate attribute ${attr.name}`);
+    afterMap.set(attr.name, { name: attr.name, raw: newCanonical.slice(attr.start, attr.end) });
+  }
+
+  const seenOld = new Set();
+  const tagNameEnd = 1 + open.name.length;
+  /** @type {{ start: number, end: number, text: string }[]} */
+  const edits = [];
+  for (const attr of open.attrs) {
+    if (seenOld.has(attr.name)) throw serializeUnsafe(clipId, `clip element has duplicate attribute ${attr.name}`);
+    seenOld.add(attr.name);
+    const was = beforeMap.get(attr.name);
+    const now = afterMap.get(attr.name);
+    if (!now) {
+      if (!was) continue; // redundant/unknown attribute the serializer never wrote: keep it byte-for-byte
+      let start = attr.start;
+      while (start > tagNameEnd && /[ \t]/.test(oldText[start - 1])) start--;
+      const next = oldText[attr.end] ?? '';
+      if (start === tagNameEnd && next && !/[\s/>]/.test(next)) start = attr.start; // keep one separating space
+      edits.push({ start, end: attr.end, text: '' });
+    } else if (!was || was.raw !== now.raw) {
+      edits.push({ start: attr.start, end: attr.end, text: now.raw });
+    }
+  }
+  const added = [...afterMap.values()].filter((attr) => !seenOld.has(attr.name));
+  if (added.length) {
+    const markerLen = open.selfClosing ? 2 : 1;
+    const markerStart = open.end - markerLen;
+    let at = markerStart;
+    while (at > tagNameEnd && /[ \t]/.test(oldText[at - 1])) at--;
+    edits.push({ start: at, end: at, text: added.map((attr) => ` ${attr.raw}`).join('') });
+  }
+  edits.sort((a, b) => b.start - a.start || b.end - a.end);
+  let out = oldText;
+  for (const edit of edits) out = out.slice(0, edit.start) + edit.text + out.slice(edit.end);
+  return out;
+}
+
 /** A caption track's `<track>`: kind, src, then its language and name. */
 const captionsTag = (c) => `<track kind="${escapeAttr(c.kind ?? 'captions')}" src="${escapeAttr(srcHref(c.src))}"${c.srclang ? ` srclang="${escapeAttr(c.srclang)}"` : ''}${c.label ? ` label="${escapeAttr(c.label)}"` : ''}>`;
 const sectionTag = (track) => `<section${Object.entries(track.attrs ?? {}).map(([k, v]) => ` ${k}="${escapeAttr(v)}"`).join('')}${TRACK_FLAGS.filter((f) => track[f]).map((f) => ` ${f}`).join('')}>`;
@@ -1168,7 +1270,14 @@ export function filmHtml(value, before = '') {
       const now = checked?.tracks[ti]?.clips[ci] ?? clip;
       const k = kept.get(now.id);
       if (k) body += comments(k.place.lead, '  ');
-      body += `  ${k && k.named && same(k.clip, now) ? old.text.slice(k.place.start, k.place.end) : clipTag(now)}\n`;
+      let rendered;
+      if (k && k.named) {
+        const oldTag = old.text.slice(k.place.start, k.place.end);
+        rendered = same(k.clip, now) ? oldTag : patchClipTag(oldTag, k.clip, now);
+      } else {
+        rendered = clipTag(now);
+      }
+      body += `  ${rendered}\n`;
     });
     if (was) body += comments(was.tail, '  ');
     body += '</section>\n';

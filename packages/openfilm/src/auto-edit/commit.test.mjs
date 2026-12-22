@@ -232,14 +232,31 @@ test('input validation: invalid baseHash / opId / ops fail as usage errors and n
   assert.equal(existsSync(opsDir) ? readdirSync(opsDir).length : 0, 0);
 });
 
-test('no-change is rejected unless allowNoChange, and afterText commits work', async () => {
+test('semantic no-op returns a noOp receipt and writes nothing; afterText commits work', async () => {
   const p = project();
   const same = [{ op: 'set', clip: 'a', field: 'volume', value: 1 }];
-  const err = await commitFilm(p.root, baseRequest(p, { ops: same })).catch((e) => e);
-  assert.equal(err.code, 'no-change');
-  assert.equal(err.exitCode, 1);
+  const noOp = await commitFilm(p.root, baseRequest(p, { ops: same }));
+  assert.equal(noOp.noOp, true);
+  assert.equal(noOp.replayed, false);
+  assert.equal(noOp.beforeHash, p.hash);
+  assert.equal(noOp.afterHash, p.hash);
+  assert.equal(noOp.rawHashBefore, p.hash);
+  assert.equal(noOp.rawHashAfter, p.hash);
+  assert.equal(noOp.bytesChanged, false);
+  assert.equal(noOp.semanticChanged, false);
+  assert.equal(noOp.contentHashBefore, noOp.contentHashAfter);
+  assert.equal(noOp.contentRevBefore, noOp.contentRevAfter);
   assert.equal(filmNow(p.root), p.hash);
   assert.equal(ledgerRaw(p.root), '');
+  assert.equal(existsSync(join(p.root, '.film/auto-edit/operations')) ? readdirSync(join(p.root, '.film/auto-edit/operations')).length : 0, 0);
+
+  /* a raw formatting drift is left byte-for-byte alone too */
+  const drifted = p.text.replace('at="5"', 'at="5.000"');
+  writeFileSync(join(p.root, 'film.html'), drifted);
+  const driftedNoOp = await commitFilm(p.root, baseRequest(p, { opId: 'op-noop-drift', baseHash: filmHashOf(drifted), ops: same }));
+  assert.equal(driftedNoOp.noOp, true);
+  assert.equal(filmText(p.root), drifted);
+  writeFileSync(join(p.root, 'film.html'), p.text);
 
   const newText = filmHtml({ ...BASE_FILM, stage: { w: 1280, h: 720 } });
   const after = await commitFilm(p.root, { opId: 'op-after-text', baseHash: p.hash, afterText: newText, actor: { kind: 'user', id: 'me' } });
@@ -256,6 +273,63 @@ test('no-change is rejected unless allowNoChange, and afterText commits work', a
   const again = await commitFilm(p.root, { opId: 'op-after-text', baseHash: p.hash, afterText: newText, actor: { kind: 'user', id: 'me' } });
   assert.equal(again.replayed, true);
   assert.equal(ledgerLines(p.root).length, 1);
+});
+
+test('T5 receipt, intent and event carry raw and semantic hashes, bytesChanged and semanticChanged', async () => {
+  const p = project();
+  const receipt = await commitFilm(p.root, baseRequest(p));
+  assert.equal(receipt.rawHashBefore, p.hash);
+  assert.equal(receipt.rawHashAfter, receipt.afterHash);
+  assert.equal(receipt.beforeHash, p.hash);
+  assert.equal(receipt.rawHashAfter, receipt.filmHash);
+  assert.match(receipt.contentHashBefore, /^sha256:[0-9a-f]{64}$/);
+  assert.match(receipt.contentHashAfter, /^sha256:[0-9a-f]{64}$/);
+  assert.notEqual(receipt.contentHashBefore, receipt.contentHashAfter);
+  assert.equal(receipt.contentRevBefore, `rev:${receipt.contentHashBefore.slice(7, 23)}`);
+  assert.equal(receipt.contentRevAfter, `rev:${receipt.contentHashAfter.slice(7, 23)}`);
+  assert.equal(receipt.bytesChanged, true);
+  assert.equal(receipt.semanticChanged, true);
+  const intent = await readJsonFile(join(operationDir(p.root, 'op-1'), 'intent.json'));
+  assert.equal(intent.rawHashBefore, receipt.rawHashBefore);
+  assert.equal(intent.contentHashBefore, receipt.contentHashBefore);
+  assert.equal(intent.contentHashAfter, receipt.contentHashAfter);
+  assert.equal(intent.bytesChanged, true);
+  assert.equal(intent.semanticChanged, true);
+  const ev = ledgerLines(p.root)[0];
+  assert.equal(ev.rawHashBefore, receipt.rawHashBefore);
+  assert.equal(ev.rawHashAfter, receipt.rawHashAfter);
+  assert.equal(ev.contentHashBefore, receipt.contentHashBefore);
+  assert.equal(ev.contentHashAfter, receipt.contentHashAfter);
+  assert.equal(ev.contentRevBefore, receipt.contentRevBefore);
+  assert.equal(ev.contentRevAfter, receipt.contentRevAfter);
+  assert.equal(ev.bytesChanged, true);
+  assert.equal(ev.semanticChanged, true);
+});
+
+test('T5 legacy ledger events and receipts missing new fields are backfilled on reconcile', async () => {
+  const p = project();
+  const first = await commitFilm(p.root, baseRequest(p));
+  const ev = ledgerLines(p.root)[0];
+  for (const key of ['rawHashBefore', 'rawHashAfter', 'contentHashBefore', 'contentHashAfter', 'contentRevBefore', 'contentRevAfter', 'bytesChanged', 'semanticChanged']) delete ev[key];
+  writeFileSync(join(p.root, '.film/ops.jsonl'), `${JSON.stringify(ev)}\n`);
+  const receiptFile = join(operationDir(p.root, 'op-1'), 'receipt.json');
+  const stored = JSON.parse(readFileSync(receiptFile, 'utf8'));
+  for (const key of ['rawHashBefore', 'rawHashAfter', 'contentHashBefore', 'contentHashAfter', 'contentRevBefore', 'contentRevAfter', 'bytesChanged', 'semanticChanged']) delete stored[key];
+  writeFileSync(receiptFile, JSON.stringify(stored));
+  const rec = await reconcileOperation(p.root, 'op-1');
+  assert.equal(rec.state, 'committed');
+  assert.equal(rec.receipt.rawHashBefore, p.hash);
+  assert.equal(rec.receipt.rawHashAfter, first.afterHash);
+  assert.equal(rec.receipt.bytesChanged, true);
+  assert.equal(rec.receipt.contentHashBefore, null);
+  assert.equal(rec.receipt.contentRevBefore, null);
+  /* rebuild from the legacy event alone fills the raw fields too */
+  rmSync(receiptFile);
+  const rebuilt = await reconcileOperation(p.root, 'op-1');
+  assert.equal(rebuilt.state, 'receipt-rebuilt');
+  assert.equal(rebuilt.receipt.rawHashBefore, p.hash);
+  assert.equal(rebuilt.receipt.rawHashAfter, first.afterHash);
+  assert.equal(rebuilt.receipt.bytesChanged, true);
 });
 
 test('commitOps/commit aliases are exported and commit through the same ledger', async () => {

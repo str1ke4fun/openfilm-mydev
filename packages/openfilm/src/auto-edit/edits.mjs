@@ -970,7 +970,7 @@ export function planUndo(args) {
   const skipped = [];
   /** @type {any[]} */
   const blocked = [];
-  const block = (/** @type {any} */ b) => blocked.push({ code: 'undo-blocked', ...b });
+  const block = (/** @type {any} */ b) => blocked.push({ code: 'undo-blocked', property: b.property ?? b.field ?? null, ...b });
 
   /* Specialized guard for a layout-only batch: nothing but the track-layout slices may change. */
   if (ops.length && ops.every((op) => op?.op === 'track-layout')) {
@@ -997,7 +997,7 @@ export function planUndo(args) {
   for (const [id, item] of model.common) {
     const cur = cf.map.get(id);
     if (!cur) {
-      block({ reason: 'clip-missing', clipId: id, field: 'clip', expected: item.cur.clip, message: `clip "${id}" was removed after the commit` });
+      block({ reason: 'clip-missing', clipId: id, field: 'clip', property: 'clip', expected: item.cur.clip, actual: null, message: `clip "${id}" was removed after the commit` });
       continue;
     }
     /** @type {Record<string, unknown>} */
@@ -1014,23 +1014,23 @@ export function planUndo(args) {
       } else if (same(curVal, oldVal)) {
         skipped.push({ clipId: id, field, reason: 'already-before' });
       } else {
-        block({ clipId: id, field, reason: `"${field}" was modified after commit`, expected: clean(newVal), actual: clean(curVal) });
+        block({ clipId: id, track: cur.track, field, property: field, reason: `"${field}" was modified after commit`, expected: clean(newVal), actual: clean(curVal) });
       }
     }
     /* clip-level fade lives in overrides; ensure canonical fade restored when only it changed */
     if (item.keys.includes('at') || item.keys.includes('track')) {
       const exp = expectedTrackOf(current, after, id, item.cur.track);
       if (!exp) {
-        block({ clipId: id, field: 'track', reason: 'track identity is ambiguous after later edits', expectedTrack: item.cur.track, actualTrack: cur.track });
+        block({ clipId: id, track: cur.track, field: 'track', property: 'track', reason: 'track identity is ambiguous after later edits', expectedTrack: item.cur.track, actualTrack: cur.track, expected: item.cur.track, actual: cur.track });
       } else {
         if (cur.track !== exp.index) {
-          block({ clipId: id, field: 'track', reason: 'clip was moved to another track after commit', expectedTrack: exp.index, actualTrack: cur.track });
+          block({ clipId: id, track: cur.track, field: 'track', property: 'track', reason: 'clip was moved to another track after commit', expectedTrack: exp.index, actualTrack: cur.track, expected: exp.index, actual: cur.track });
         } else {
           const curAt = atOf(cur.clip);
           const oldAt = atOf(item.old.clip);
           const afterAt = atOf(item.cur.clip);
           if (curAt !== afterAt) {
-            block({ clipId: id, field: 'at', reason: 'clip position was modified after commit', expected: afterAt, actual: curAt });
+            block({ clipId: id, track: cur.track, field: 'at', property: 'at', reason: 'clip position was modified after commit', expected: afterAt, actual: curAt });
           } else if (item.keys.includes('at') || cur.track !== item.old.track || curAt !== oldAt) {
             if (item.keys.includes('at') && curAt === oldAt) {
               skipped.push({ clipId: id, field: 'at', reason: 'already-before' });
@@ -1038,7 +1038,8 @@ export function planUndo(args) {
               /* locate the old track (or recreate it) */
               const target = locateBeforeTrack(current, after, before, item.old.track, cf);
               if (!target) {
-                block({ clipId: id, field: 'track', reason: 'the original track cannot be identified after later edits', expectedTrack: item.old.track, actualTrack: cur.track });
+                block({ clipId: id, track: cur.track, field: 'track', property: 'track', reason: 'the original track cannot be identified after later edits', expectedTrack: item.old.track, actualTrack: cur.track, expected: item.old.track, actual: cur.track });
+
               } else {
                 if ('newTrack' in target) {
                   const attrs = before.tracks[item.old.track]?.attrs;
@@ -1070,7 +1071,8 @@ export function planUndo(args) {
     const diffs = [...new Set([...Object.keys(oc), ...Object.keys(cc)])].filter((k) => k !== 'id' && !same(oc[k], cc[k]));
     const expTrack = expectedTrackOf(current, after, id, target.track);
     if (diffs.length || atOf(oc) !== atOf(cc) || !expTrack || expTrack.index !== cur.track) {
-      block({ clipId: id, field: diffs[0] ?? (atOf(oc) !== atOf(cc) ? 'at' : 'track'), reason: 'added clip was modified after commit', expected: { clip: clean(oc), track: target.track }, actual: { clip: clean(cc), track: cur.track } });
+      const property = diffs[0] ?? (atOf(oc) !== atOf(cc) ? 'at' : 'track');
+      block({ clipId: id, track: cur.track, field: property, property, reason: 'added clip was modified after commit', expected: { clip: clean(oc), track: target.track }, actual: { clip: clean(cc), track: cur.track } });
     } else {
       planned.push({ op: 'remove', clip: id });
     }
@@ -1086,12 +1088,12 @@ export function planUndo(args) {
       const cc = /** @type {Record<string, unknown>} */ (cur.clip);
       const sameClip = Object.keys(oc).every((k) => k === 'id' || same(oc[k], cc[k])) && same(cc, oc);
       if (sameClip) skipped.push({ clipId: id, field: 'clip', reason: 'already-before' });
-      else block({ clipId: id, field: 'clip', reason: 'the clip id was reused by a different clip', expected: clean(oc), actual: clean(cc) });
+      else block({ clipId: id, track: cur.track, field: 'clip', property: 'clip', reason: 'the clip id was reused by a different clip', expected: clean(oc), actual: clean(cc) });
       continue;
     }
     const home = locateBeforeTrack(current, after, before, old.track, cf);
     if (!home) {
-      block({ clipId: id, field: 'track', reason: 'the track this clip was on cannot be identified after later edits', expectedTrack: old.track });
+      block({ clipId: id, track: null, field: 'track', property: 'track', reason: 'the track this clip was on cannot be identified after later edits', expectedTrack: old.track, expected: old.track, actual: null });
       continue;
     }
     const row = structuredClone(old.clip);
@@ -1193,7 +1195,7 @@ export function planUndo(args) {
       if (curVal === newVal) {
         if (oldVal !== newVal) planned.push({ op: 'track', track: curIdx, field: f, value: oldVal });
       } else if (curVal === oldVal) skipped.push({ field: `track.${f}`, track: entry.afterIndex, reason: 'already-before' });
-      else block({ field: `track.${f}`, track: entry.afterIndex, reason: 'track flag was modified after commit', expected: newVal, actual: curVal });
+      else block({ field: `track.${f}`, property: f, track: entry.afterIndex, reason: 'track flag was modified after commit', expected: newVal, actual: curVal });
     }
   }
 
@@ -1317,7 +1319,7 @@ export function applyInverse(currentValue, plan) {
     return { value: applyOps(structuredClone(currentValue), ops), skipped };
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
-    return { value: currentValue, skipped, blocked: [{ code: 'undo-blocked', reason: 'inverse-failed', message }] };
+    return { value: currentValue, skipped, blocked: [{ code: 'undo-blocked', reason: 'inverse-failed', property: 'affected', clipId: null, track: null, expected: null, actual: null, message }] };
   }
 }
 

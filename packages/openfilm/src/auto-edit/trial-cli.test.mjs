@@ -41,7 +41,7 @@ const OPS_B = [
     { clip: 'door', prop: 'start', value: 11.87 },
   ] },
 ];
-const MOVE_A2 = [{ op: 'move', clip: 'a2', at: 3 }];
+const MOVE_FACE = [{ op: 'props', edits: [{ clip: 'face', prop: 'at', value: 1 }] }];
 
 const HOST = async (req) => ({ allowed: true, mode: req.mode, actor: req.actor, reasons: ['host-allowed'] });
 const AUTO_HOST = async () => ({ allowed: true, mode: 'autopilot', actor: 'agent:auto' });
@@ -494,7 +494,8 @@ test('trial discard marks candidates and refresh replays stale ops as a new cand
     assert.equal(notRefreshable.code, 1);
     assert.equal(notRefreshable.env.error.code, 'not-refreshable');
 
-    const newerText = BASE_HTML.replace('</body>', '<!-- human note -->\n</body>');
+    const newerValue = applyOps(structuredClone(sampleValue), [{ op: 'props', edits: [{ clip: 'a2', prop: 'volume', value: 0.5 }] }]);
+    const newerText = filmHtml(newerValue, BASE_HTML);
     assert.notEqual(newerText, BASE_HTML);
     await writeFile(join(root, 'film.html'), newerText);
     const newerHash = filmHashOf(newerText);
@@ -536,7 +537,7 @@ test('trial discard marks candidates and refresh replays stale ops as a new cand
 test('trial commit needs a host, records through the ledger, replays idempotently and refuses a changed base', async () => {
   const { root, taskId } = await setup();
   try {
-    await writeOps(root, 'move.json', MOVE_A2);
+    await writeOps(root, 'move.json', MOVE_FACE);
     await writeOps(root, 'a.json', OPS_A);
     const c = await run(root, ['propose', 'tr1', '--ops', 'move.json', '--candidate-id', 'cMove']);
     assert.equal(c.code, 0, JSON.stringify(c.env?.error));
@@ -672,7 +673,7 @@ test('trial commit autopilot writes within budget, downgrades when settings or e
     /* autopilot in settings and host: a non-destructive candidate commits directly */
     const auto = await setup({ settings: { autonomy: { mode: 'autopilot', budget: { maxDestructiveOps: 5 } } } });
     roots.push(auto.root);
-    await writeOps(auto.root, 'move.json', MOVE_A2);
+    await writeOps(auto.root, 'move.json', MOVE_FACE);
     assert.equal((await run(auto.root, ['propose', 'tr1', '--ops', 'move.json', '--candidate-id', 'cMove'])).code, 0);
     const direct = await run(auto.root, ['commit', 'cMove'], { authorize: AUTO_HOST });
     assert.equal(direct.code, 0, JSON.stringify(direct.env?.error));
@@ -718,7 +719,7 @@ test('trial commit autopilot writes within budget, downgrades when settings or e
     /* host says autopilot but settings say copilot: the grant is downgraded */
     const down = await setup({ settings: { autonomy: { mode: 'copilot', budget: { maxDestructiveOps: 5 } } } });
     roots.push(down.root);
-    await writeOps(down.root, 'move.json', MOVE_A2);
+    await writeOps(down.root, 'move.json', MOVE_FACE);
     assert.equal((await run(down.root, ['propose', 'tr1', '--ops', 'move.json', '--candidate-id', 'cMove'])).code, 0);
     const lowered = await run(down.root, ['commit', 'cMove', '--op-id', 'op_down'], { authorize: AUTO_HOST });
     assert.equal(lowered.code, 0, JSON.stringify(lowered.env?.error));
@@ -747,7 +748,7 @@ test('trial undo commits a typed inverse operation, replays, and blocks on confl
   try {
     const { root } = await setup();
     roots.push(root);
-    await writeOps(root, 'move.json', MOVE_A2);
+    await writeOps(root, 'move.json', MOVE_FACE);
     assert.equal((await run(root, ['propose', 'tr1', '--ops', 'move.json', '--candidate-id', 'cMove'])).code, 0);
     const committed = await run(root, ['commit', 'cMove', '--op-id', 'op_u1'], { authorize: HOST });
     assert.equal(committed.code, 0, JSON.stringify(committed.env?.error));
@@ -767,7 +768,7 @@ test('trial undo commits a typed inverse operation, replays, and blocks on confl
     assert.equal(undone.env.replayed, false);
     const after = await filmOf(root);
     const clips = after.value.tracks.flatMap((t) => t.clips);
-    assert.equal(Number(clips.find((c) => c.id === 'a2').at ?? 0), 0);
+    assert.equal(Number(clips.find((c) => c.id === 'face').at ?? 0), 0);
     assert.equal(clips.find((c) => c.id === 'face').time[1], 10.73);
     const ledger = await ledgerOf(root);
     assert.equal(ledger.length, 2);
@@ -790,11 +791,11 @@ test('trial undo commits a typed inverse operation, replays, and blocks on confl
     /* conflicting later edit of a field the operation changed: undo-blocked exit 4, nothing overwritten */
     const conflict = await setup();
     roots.push(conflict.root);
-    await writeOps(conflict.root, 'move.json', MOVE_A2);
+    await writeOps(conflict.root, 'move.json', MOVE_FACE);
     assert.equal((await run(conflict.root, ['propose', 'tr1', '--ops', 'move.json', '--candidate-id', 'cMove'])).code, 0);
     assert.equal((await run(conflict.root, ['commit', 'cMove', '--op-id', 'op_u2'], { authorize: HOST })).code, 0);
     const committedText = await readFile(join(conflict.root, 'film.html'), 'utf8');
-    const humanValue = applyOps(structuredClone(readFilmFile(committedText).value), [{ op: 'props', edits: [{ clip: 'a2', prop: 'at', value: 7 }] }]);
+    const humanValue = applyOps(structuredClone(readFilmFile(committedText).value), [{ op: 'props', edits: [{ clip: 'face', prop: 'at', value: 7 }] }]);
     const humanHtml = filmHtml(humanValue, committedText);
     await writeFile(join(conflict.root, 'film.html'), humanHtml);
     const blocked = await run(conflict.root, ['undo', 'op_u2'], { authorize: HOST });
@@ -809,7 +810,7 @@ test('trial undo commits a typed inverse operation, replays, and blocks on confl
     /* explicit base hash conflicts with a changed film; custom new op id is honoured */
     const other = await setup();
     roots.push(other.root);
-    await writeOps(other.root, 'move.json', MOVE_A2);
+    await writeOps(other.root, 'move.json', MOVE_FACE);
     assert.equal((await run(other.root, ['propose', 'tr1', '--ops', 'move.json', '--candidate-id', 'cMove'])).code, 0);
     assert.equal((await run(other.root, ['commit', 'cMove', '--op-id', 'op_u3'], { authorize: HOST })).code, 0);
     const stale = await run(other.root, ['undo', 'op_u3', '--base-hash', `sha256:${'0'.repeat(64)}`], { authorize: HOST });
@@ -832,7 +833,7 @@ test('trial undo commits a typed inverse operation, replays, and blocks on confl
 test('host-client routing: commit and replay send the complete body to Studio, undo uses edit/undo, no local writes', async () => {
   const { root, taskId } = await setup();
   try {
-    await writeOps(root, 'move.json', MOVE_A2);
+    await writeOps(root, 'move.json', MOVE_FACE);
     assert.equal((await run(root, ['propose', 'tr1', '--ops', 'move.json', '--candidate-id', 'cMove'])).code, 0);
     const requests = [];
     let commits = 0;
@@ -920,7 +921,7 @@ test('host-client routing: commit and replay send the complete body to Studio, u
 test('host-client routing: commit/undo denials keep typed reasons and add host hints without writes', async () => {
   const { root } = await setup();
   try {
-    await writeOps(root, 'move.json', MOVE_A2);
+    await writeOps(root, 'move.json', MOVE_FACE);
     assert.equal((await run(root, ['propose', 'tr1', '--ops', 'move.json', '--candidate-id', 'cMove'])).code, 0);
     const routes = [];
     const denied = {

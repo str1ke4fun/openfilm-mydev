@@ -447,3 +447,142 @@ test('T2 runOpsWrite shares base validation with dry-run and reports contentMatc
     assert.equal((await readOpsLedger(root)).events.length, 0);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+async function t5Project(transform = (html) => html) {
+  const { mkdtemp, mkdir, writeFile } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const root = await mkdtemp(join(tmpdir(), 'openfilm-edits-t5-'));
+  await mkdir(join(root, 'assets'), { recursive: true });
+  await mkdir(join(root, 'captions'), { recursive: true });
+  await writeFile(join(root, 'film.html'), transform(baseHtml));
+  await writeFile(join(root, 'assets', 'talk.mp4'), 'talk');
+  await writeFile(join(root, 'assets', 'door.mp4'), 'door');
+  await writeFile(join(root, 'captions', 'zh.vtt'), 'WEBVTT\n');
+  return root;
+}
+
+test('T5 runOpsWrite success payload reports raw/content hashes and a semantic no-op writes nothing', async () => {
+  const { readFile, rm } = await import('node:fs/promises');
+  const { join } = await import('node:path');
+  const { runOpsWrite } = await import('../../plugins/edit/apply.mjs');
+  const { filmHashOf, filmContentHashOf, contentRevOf } = await import('./core.mjs');
+  const { readOpsLedger } = await import('./commit.mjs');
+  const io = { authorize: async (req) => ({ allowed: true, mode: req.mode, actor: req.actor, reasons: ['host-allowed'] }) };
+  const root = await t5Project();
+  try {
+    const beforeText = await readFile(join(root, 'film.html'), 'utf8');
+    const beforeRaw = filmHashOf(beforeText);
+    const beforeContent = filmContentHashOf(readFilmFile(beforeText).value);
+    const ops = [{ op: 'props', edits: [{ clip: 'a2', prop: 'volume', value: 0.4 }] }];
+    const payload = await runOpsWrite(root, { io, opId: 'op_t5_vol', ops, requestedBaseHash: beforeRaw });
+    const afterText = await readFile(join(root, 'film.html'), 'utf8');
+    const afterRaw = filmHashOf(afterText);
+    const afterContent = filmContentHashOf(readFilmFile(afterText).value);
+    assert.equal(payload.ok, true);
+    assert.equal(payload.noOp, false);
+    assert.equal(payload.rawHashBefore, beforeRaw);
+    assert.equal(payload.rawHashAfter, afterRaw);
+    assert.equal(payload.baseHash, beforeRaw);
+    assert.equal(payload.filmHash, afterRaw);
+    assert.equal(payload.contentHashBefore, beforeContent);
+    assert.equal(payload.contentHashAfter, afterContent);
+    assert.equal(payload.contentRevBefore, contentRevOf(beforeContent));
+    assert.equal(payload.contentRevAfter, contentRevOf(afterContent));
+    assert.equal(payload.bytesChanged, true);
+    assert.equal(payload.semanticChanged, true);
+    assert.notEqual(afterRaw, beforeRaw);
+    assert.equal(payload.receipt.rawHashBefore, beforeRaw);
+    assert.equal(payload.receipt.rawHashAfter, afterRaw);
+
+    const noOpOps = [{ op: 'props', edits: [{ clip: 'face', prop: 'volume', value: 0 }] }];
+    const preview = await runOpsWrite(root, {
+      io, opId: 'op_t5_noop_preview', ops: noOpOps, requestedBaseHash: afterRaw, dryRun: true,
+    });
+    assert.equal(preview.noOp, true);
+    const noOp = await runOpsWrite(root, { io, opId: 'op_t5_noop', ops: noOpOps, requestedBaseHash: afterRaw });
+    assert.equal(noOp.noOp, true);
+    assert.equal(noOp.bytesChanged, false);
+    assert.equal(noOp.semanticChanged, false);
+    assert.equal(noOp.rawHashBefore, afterRaw);
+    assert.equal(noOp.rawHashAfter, afterRaw);
+    assert.equal(noOp.contentHashBefore, afterContent);
+    assert.equal(noOp.contentHashAfter, afterContent);
+    assert.equal(await readFile(join(root, 'film.html'), 'utf8'), afterText);
+    assert.equal((await readOpsLedger(root)).events.length, 1);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('T5 undo restores the exact pre-commit bytes without concurrency', async () => {
+  const { readFile, rm } = await import('node:fs/promises');
+  const { join } = await import('node:path');
+  const { runOpsWrite, runUndo } = await import('../../plugins/edit/apply.mjs');
+  const { filmHashOf } = await import('./core.mjs');
+  const io = { authorize: async (req) => ({ allowed: true, mode: req.mode, actor: req.actor, reasons: ['host-allowed'] }) };
+  const original = baseHtml.replace('at="8.73"', 'at="8.730"');
+  assert.notEqual(original, baseHtml);
+  const root = await t5Project(() => original);
+  try {
+    const originalHash = filmHashOf(original);
+    const ops = [{ op: 'props', edits: [{ clip: 'door', prop: 'at', value: 9 }] }];
+    const payload = await runOpsWrite(root, { io, opId: 'op_t5_move', ops, requestedBaseHash: originalHash });
+    assert.equal(payload.ok, true);
+    const movedText = await readFile(join(root, 'film.html'), 'utf8');
+    assert.notEqual(movedText, original);
+    const undone = await runUndo(root, { targetOpId: 'op_t5_move', io });
+    const restoredText = await readFile(join(root, 'film.html'), 'utf8');
+    assert.equal(restoredText, original);
+    assert.equal(filmHashOf(restoredText), originalHash);
+    assert.equal(undone.filmHash, originalHash);
+    assert.equal(undone.rawHashAfter, originalHash);
+    assert.equal(undone.noOp, false);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('T5 undo preserves unrelated external field edits and reports typed conflicts for same-field changes', async () => {
+  const { readFile, writeFile, rm } = await import('node:fs/promises');
+  const { join } = await import('node:path');
+  const { runOpsWrite, runUndo } = await import('../../plugins/edit/apply.mjs');
+  const { filmHashOf } = await import('./core.mjs');
+  const io = { authorize: async (req) => ({ allowed: true, mode: req.mode, actor: req.actor, reasons: ['host-allowed'] }) };
+  const root = await t5Project();
+  try {
+    const originalHash = filmHashOf(await readFile(join(root, 'film.html'), 'utf8'));
+    const moveFace = [{ op: 'props', edits: [{ clip: 'face', prop: 'at', value: 1 }] }];
+    await runOpsWrite(root, { io, opId: 'op_t5_face', ops: moveFace, requestedBaseHash: originalHash });
+    const movedText = await readFile(join(root, 'film.html'), 'utf8');
+    const movedHash = filmHashOf(movedText);
+    const movedValue = readFilmFile(movedText).value;
+    const external = applyOps(structuredClone(movedValue), [{ op: 'props', edits: [{ clip: 'door', prop: 'volume', value: 0.5 }] }]);
+    await writeFile(join(root, 'film.html'), filmHtml(external, movedText));
+    const externalHash = filmHashOf(await readFile(join(root, 'film.html'), 'utf8'));
+    assert.notEqual(externalHash, movedHash);
+    await runUndo(root, { targetOpId: 'op_t5_face', io });
+    const afterUndoText = await readFile(join(root, 'film.html'), 'utf8');
+    const afterUndo = readFilmFile(afterUndoText).value;
+    const face = afterUndo.tracks[0].clips.find((c) => c.id === 'face');
+    const door = afterUndo.tracks[0].clips.find((c) => c.id === 'door');
+    assert.equal(face.at ?? 0, 0, 'target field restored');
+    assert.equal(door.volume, 0.5, 'unrelated external field kept');
+
+    const currentHash = filmHashOf(afterUndoText);
+    const ops1 = [{ op: 'props', edits: [{ clip: 'a2', prop: 'at', value: 1 }] }];
+    await runOpsWrite(root, { io, opId: 'op_t5_a2_1', ops: ops1, requestedBaseHash: currentHash });
+    const hash1 = filmHashOf(await readFile(join(root, 'film.html'), 'utf8'));
+    const ops2 = [{ op: 'props', edits: [{ clip: 'a2', prop: 'at', value: 3 }] }];
+    await runOpsWrite(root, { io, opId: 'op_t5_a2_3', ops: ops2, requestedBaseHash: hash1 });
+    await assert.rejects(() => runUndo(root, { targetOpId: 'op_t5_a2_1', io }), (err) => {
+      assert.equal(err.name, 'AutoEditError');
+      assert.equal(err.code, 'undo-blocked');
+      assert.equal(err.exitCode, 4);
+      assert.ok(Array.isArray(err.data.blocked) && err.data.blocked.length > 0);
+      assert.ok(Array.isArray(err.data.conflicts) && err.data.conflicts.length > 0);
+      const conflict = err.data.conflicts.find((c) => c.clipId === 'a2' && c.property === 'at');
+      assert.ok(conflict, 'conflict names clip and property');
+      assert.equal(conflict.track, 1);
+      assert.equal(conflict.expected, 1);
+      assert.equal(conflict.actual, 3);
+      return true;
+    });
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

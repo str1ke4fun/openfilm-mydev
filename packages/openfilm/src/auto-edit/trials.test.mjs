@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { filmHtml, readFilmFile } from '../film-doc.mjs';
 import { applyOps } from '../../studio/server/ops.mjs';
-import { filmHashOf, AUTO_EDIT_DIR } from './core.mjs';
+import { filmHashOf, filmContentHashOf, AUTO_EDIT_DIR } from './core.mjs';
 import { TASK_INPUT_SCHEMA, createTask } from './tasks.mjs';
 import {
   createTrial, proposeCandidate, propose, getCandidate, trialStatus, listTrialCandidates, refreshCandidate,
@@ -175,7 +175,9 @@ test('candidates are immutable snapshots and state derives proposed, stale, disc
     assert.equal(st.stale, false);
     assert.equal(st.counts.proposed, 1);
     // a main edit makes the candidate stale without rewriting its snapshot
-    const newer = filmHtml(sampleValue, '') + '<!-- later edit -->\n';
+    const newerValue = structuredClone(sampleValue);
+    newerValue.tracks[1].clips[0].volume = 0.25;
+    const newer = filmHtml(newerValue, BASE_HTML);
     await writeFile(join(root, 'film.html'), newer);
     const stale = await getCandidate(root, 'cA');
     assert.equal(stale.state, 'stale');
@@ -197,11 +199,10 @@ test('refresh replays ops onto the newer film as a new candidate with parentCand
   try {
     const cA = await proposeCandidate(root, { trialId: trial.trialId, candidateId: 'cA', ops: OPS_A, now: 10 });
     const filmA = await readFile(join(candidateDir(root, taskId, trial.trialId, 'cA'), 'film.html'), 'utf8');
-    // a later main edit that keeps the same clips: captions file content change only
-    const v = readFilmFile(BASE_HTML).value;
-    void v;
-    const newer = BASE_HTML.replace('</film>', '<!-- human note -->\n</film>').replace('</body>', '<!-- human note -->\n</body>');
-    const newerText = newer === BASE_HTML ? `${BASE_HTML}\n` : newer;
+    // a later main edit that keeps the same clips: change the voice clip's volume on the main film
+    const newerValue = structuredClone(sampleValue);
+    newerValue.tracks[1].clips[0].volume = 0.5;
+    const newerText = filmHtml(newerValue, BASE_HTML);
     if (newerText === BASE_HTML) throw new Error('test setup: newer text must differ');
     await writeFile(join(root, 'film.html'), newerText);
     assert.equal((await getCandidate(root, 'cA')).state, 'stale');
@@ -590,4 +591,63 @@ test('commitCandidate fails closed on corrupt plan and unreadable snapshots, and
       assert.equal((await readOpsLedger(root)).events.length, 0);
     } finally { await rm(root, { recursive: true, force: true }); }
   }
+});
+
+test('T5 formatting-only drift keeps candidates fresh and commitCandidate formatRebases onto the current raw text', async () => {
+  const { root, taskId, trial } = await setup();
+  try {
+    const cA = await proposeCandidate(root, { trialId: trial.trialId, candidateId: 'cA', ops: OPS_A, now: 10 });
+    assert.equal(cA.baseContentHash, filmContentHashOf(readFilmFile(BASE_HTML).value));
+    // external formatting drift: numeric padding and a raw numeric form on an untouched clip
+    const drifted = BASE_HTML.replace('at="8.73"', 'at="8.730"').replace(
+      '<video id="face" src="assets/talk.mp4#t=2,10.73" muted>',
+      '<video id="face" src="assets/talk.mp4#t=2,10.73" muted volume="0.0">',
+    );
+    assert.notEqual(drifted, BASE_HTML);
+    assert.equal(filmContentHashOf(readFilmFile(drifted).value), cA.baseContentHash);
+    await writeFile(join(root, 'film.html'), drifted);
+    assert.equal((await getCandidate(root, 'cA')).state, 'proposed');
+    const st = await trialStatus(root, trial.trialId);
+    assert.equal(st.stale, false);
+    assert.equal(st.currentHash, filmHashOf(drifted));
+    const receipt = await commitCandidate(root, {
+      candidateId: 'cA', opId: 'op_fmt', baseHash: trial.baseHash,
+      actor: { kind: 'user', id: 'person' }, now: 100,
+    });
+    assert.equal(receipt.replayed, false);
+    assert.equal(receipt.formatRebase, true);
+    assert.equal(receipt.proposedBaseHash, cA.baseHash);
+    assert.equal(receipt.beforeHash, filmHashOf(drifted));
+    assert.equal(receipt.rawHashBefore, filmHashOf(drifted));
+    assert.equal(receipt.bytesChanged, true);
+    assert.equal(receipt.semanticChanged, true);
+    const committed = await readFile(join(root, 'film.html'), 'utf8');
+    assert.ok(committed.includes('volume="0.0"'), 'external formatting on an untouched field must survive');
+    assert.equal(receipt.filmHash, filmHashOf(committed));
+    assert.equal((await getCandidate(root, 'cA')).state, 'committed');
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('T5 proposeCandidate converts serialize-unsafe to a typed AutoEditError and writes no candidate', async () => {
+  const root = await project();
+  try {
+    const multiline = BASE_HTML.replace(
+      '<video id="door" src="assets/door.mp4#t=12,15.27" at="8.73" muted></video>',
+      '<video id="door" src="assets/door.mp4#t=12,15.27" at="8.73"\n         muted></video>',
+    );
+    assert.notEqual(multiline, BASE_HTML);
+    await writeFile(join(root, 'film.html'), multiline);
+    const now = Date.UTC(2026, 11, 17, 8, 0, 0);
+    const taskId = await makeTask(root, now);
+    const trial = await createTrial(root, { taskId, baseHash: filmHashOf(multiline), now });
+    await assert.rejects(() => proposeCandidate(root, { trialId: trial.trialId, candidateId: 'cUnsafe', ops: OPS_A }), (e) => {
+      assert.equal(e.name, 'AutoEditError');
+      assert.equal(e.code, 'serialize-unsafe');
+      assert.equal(e.exitCode, 1);
+      assert.equal(e.where, 'film.html');
+      assert.equal(e.data.clipId, 'door');
+      return true;
+    });
+    assert.equal(existsSync(candidateDir(root, taskId, trial.trialId, 'cUnsafe')), false);
+  } finally { await rm(root, { recursive: true, force: true }); }
 });

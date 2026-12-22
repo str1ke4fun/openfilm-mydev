@@ -16,6 +16,7 @@ import { dirname, join, resolve } from 'node:path';
 import {
   AutoEditError, isAutoEditError, AUTO_EDIT_DIR, OPS_FILE, FILM_FILE, filmHashOf, filmRevOf, requireHash, normalizeHash,
   hashCanonical, isoNow, writeAtomic, appendLineDurable, writeJsonAtomic, dependencySummary, statOrNull,
+  filmContentHashOf, contentRevOf,
 } from './core.mjs';
 import { readFilm, readFilmFile, filmHtml } from '../film-doc.mjs';
 import { applyOps, EditError } from '../../studio/server/ops.mjs';
@@ -669,6 +670,12 @@ async function hitFailpoint(/** @type {any} */ request, /** @type {string} */ na
 function eventFromIntent(/** @type {any} */ intent, /** @type {string} */ at, /** @type {string} */ durability) {
   const kind = intent.kind ?? 'commit';
   const budget = settleBudget(intent.budget ?? null, at);
+  const rawHashBefore = intent.rawHashBefore ?? intent.baseHash ?? null;
+  const rawHashAfter = intent.rawHashAfter ?? intent.afterHash ?? null;
+  const contentHashBefore = intent.contentHashBefore ?? null;
+  const contentHashAfter = intent.contentHashAfter ?? null;
+  const contentRevBefore = intent.contentRevBefore ?? (contentHashBefore ? contentRevOf(contentHashBefore) : null);
+  const contentRevAfter = intent.contentRevAfter ?? (contentHashAfter ? contentRevOf(contentHashAfter) : null);
   return {
     schema: OP_EVENT_SCHEMA,
     v: 1,
@@ -688,6 +695,17 @@ function eventFromIntent(/** @type {any} */ intent, /** @type {string} */ at, /*
     afterHash: intent.afterHash,
     filmHash: intent.afterHash,
     filmRev: filmRevOf(intent.afterHash),
+    rawHashBefore,
+    rawHashAfter,
+    contentHashBefore,
+    contentHashAfter,
+    contentRevBefore,
+    contentRevAfter,
+    bytesChanged: intent.bytesChanged ?? (rawHashBefore != null && rawHashAfter != null ? rawHashBefore !== rawHashAfter : null),
+    semanticChanged: intent.semanticChanged ?? (contentHashBefore && contentHashAfter ? contentHashBefore !== contentHashAfter : null),
+    ...(intent.formatRebase ? { formatRebase: true } : {}),
+    ...(intent.proposedBaseHash ? { proposedBaseHash: intent.proposedBaseHash } : {}),
+    ...(intent.noOp ? { noOp: true } : {}),
     requestHash: intent.requestHash,
     opsHash: intent.opsHash ?? null,
     ops: intent.ops ?? null,
@@ -706,9 +724,18 @@ function eventFromIntent(/** @type {any} */ intent, /** @type {string} */ at, /*
 }
 
 function receiptFromEvent(/** @type {any} */ event, /** @type {{ replayed?: boolean }} */ extra = {}) {
-  const durability = event.durability ?? 'best-effort';
-  const warnings = durability === 'synced' ? [] : [{ code: 'durability-best-effort', message: 'this filesystem cannot fsync a directory: commit durability is best-effort' }];
+  const noOp = Boolean(event.noOp);
+  const durability = event.durability ?? (noOp ? 'noop' : 'best-effort');
+  const warnings = durability === 'synced' || noOp ? [] : [{ code: 'durability-best-effort', message: 'this filesystem cannot fsync a directory: commit durability is best-effort' }];
   const kind = event.kind ?? 'commit';
+  const rawHashBefore = event.rawHashBefore ?? event.beforeHash ?? event.baseHash ?? null;
+  const rawHashAfter = event.rawHashAfter ?? event.afterHash ?? event.filmHash ?? null;
+  const contentHashBefore = event.contentHashBefore ?? null;
+  const contentHashAfter = event.contentHashAfter ?? null;
+  const contentRevBefore = event.contentRevBefore ?? (contentHashBefore ? contentRevOf(contentHashBefore) : null);
+  const contentRevAfter = event.contentRevAfter ?? (contentHashAfter ? contentRevOf(contentHashAfter) : null);
+  const bytesChanged = event.bytesChanged ?? (rawHashBefore != null && rawHashAfter != null ? rawHashBefore !== rawHashAfter : null);
+  const semanticChanged = event.semanticChanged ?? (contentHashBefore && contentHashAfter ? contentHashBefore !== contentHashAfter : null);
   return {
     schema: OP_RECEIPT_SCHEMA,
     opId: event.opId,
@@ -728,6 +755,17 @@ function receiptFromEvent(/** @type {any} */ event, /** @type {{ replayed?: bool
     afterHash: event.afterHash ?? event.filmHash ?? null,
     filmHash: event.filmHash ?? event.afterHash ?? null,
     filmRev: event.filmRev ?? filmRevOf(event.filmHash ?? event.afterHash ?? ''),
+    rawHashBefore,
+    rawHashAfter,
+    contentHashBefore,
+    contentHashAfter,
+    contentRevBefore,
+    contentRevAfter,
+    bytesChanged,
+    semanticChanged,
+    ...(event.formatRebase ? { formatRebase: true } : {}),
+    ...(event.proposedBaseHash ? { proposedBaseHash: event.proposedBaseHash } : {}),
+    ...(noOp ? { noOp: true } : {}),
     diff: event.diff ?? null,
     affectedRanges: event.affectedRanges ?? [],
     destructive: event.destructive ?? [],
@@ -744,6 +782,16 @@ function receiptFromEvent(/** @type {any} */ event, /** @type {{ replayed?: bool
     replayed: Boolean(extra.replayed),
     at: event.at ?? null,
   };
+}
+
+/**
+ * The stored receipt when present, with any new fields missing from a legacy receipt/rebuilt event backfilled from
+ * the event's raw `beforeHash`/`afterHash` (derived every time, never treated as authoritative).
+ */
+function storedOrDerivedReceipt(/** @type {any} */ event, /** @type {any} */ stored) {
+  const derived = receiptFromEvent(event);
+  if (!stored || typeof stored !== 'object' || stored.opId !== event.opId) return derived;
+  return { ...derived, ...stored };
 }
 
 async function writeTaskProgress(/** @type {string} */ root, /** @type {any} */ event) {
@@ -855,12 +903,29 @@ async function computeAfter(/** @type {any} */ request, /** @type {string} */ ba
         exitCode: 2, where: 'ops', data: { problems: parsed.problems, editKind: 'invalid' },
       });
     }
-    const text = filmHtml(value, baseText);
+    let text;
+    try { text = filmHtml(value, baseText); }
+    catch (e) {
+      if (e && /** @type {any} */ (e).code === 'serialize-unsafe') {
+        const se = /** @type {any} */ (e);
+        throw new AutoEditError('serialize-unsafe', se.message, {
+          exitCode: 1, where: FILM_FILE, retryable: false,
+          data: { code: 'serialize-unsafe', clipId: se.details?.clipId ?? null },
+        });
+      }
+      throw e;
+    }
     const checked = readFilmFile(text);
     if (!checked.doc) {
       throw new AutoEditError('invalid-ops', checked.problems.join('\n') || 'serialized film does not read back', {
         exitCode: 2, where: 'ops', data: { problems: checked.problems, editKind: 'invalid' },
       });
+    }
+    if (typeof request?.rawAfterText === 'string') {
+      const rawChecked = readFilmFile(request.rawAfterText);
+      if (rawChecked.doc && rawChecked.value && filmContentHashOf(rawChecked.value) === filmContentHashOf(checked.value)) {
+        return { baseValue: baseParsed.value, afterValue: rawChecked.value, text: request.rawAfterText };
+      }
     }
     return { baseValue: baseParsed.value, afterValue: checked.value, text };
   }
@@ -902,7 +967,7 @@ async function existingEventResult(/** @type {string} */ root, /** @type {any} *
     });
   }
   const stored = await readJsonSafe(join(operationDir(root, event.opId), 'receipt.json'));
-  const receipt = stored.value && stored.value.opId === event.opId ? stored.value : receiptFromEvent(event);
+  const receipt = storedOrDerivedReceipt(event, stored.value);
   return { ...receipt, replayed: true };
 }
 
@@ -1090,17 +1155,65 @@ export async function commitFilm(root, request = {}) {
       });
     }
 
-    /* 3. compute after text, verify read-back, reject no-change */
+    /* 3. compute after text, verify read-back; a semantic no-op returns a noOp receipt and writes nothing */
     const computed = await computeAfter(request, current.text, ops, ops ? undefined : request.afterText);
     const afterText = computed.text;
     const afterHash = filmHashOf(afterText);
-    if (afterHash === baseHash && !request.allowNoChange) {
-      throw new AutoEditError('no-change', 'the edit leaves film.html unchanged', {
-        exitCode: 1, where: 'ops', data: { baseHash, afterHash, filmHash: baseHash, filmRev: current.rev },
-      });
-    }
+    const beforeContentHash = filmContentHashOf(computed.baseValue);
+    const afterContentHash = filmContentHashOf(computed.afterValue);
+    const semanticChanged = beforeContentHash !== afterContentHash;
+    const bytesChanged = afterText !== current.text;
     const { diff, inverse } = await resolveDiffInverse(computed.baseValue, computed.afterValue, ops, request);
     const at = isoNow(clock());
+    if (!semanticChanged) {
+      const depsLite = { depsHash: deps.depsHash ?? null, depsStatus: deps.depsStatus ?? 'unverified' };
+      const noOpEvent = {
+        schema: OP_EVENT_SCHEMA,
+        v: 1,
+        kind,
+        ...(kind === 'undo' ? { undoOf } : {}),
+        opId,
+        taskId,
+        candidateId,
+        at,
+        run,
+        actor: authz.actorString,
+        actorKind: authz.actorInfo?.kind ?? null,
+        actorId: authz.actorInfo?.id ?? null,
+        policyRev: authz.policyRev ?? null,
+        authorizationRef: authz.authorizationRef ?? null,
+        baseHash: current.hash,
+        beforeHash: current.hash,
+        afterHash: current.hash,
+        filmHash: current.hash,
+        filmRev: current.rev,
+        rawHashBefore: current.hash,
+        rawHashAfter: current.hash,
+        contentHashBefore: beforeContentHash,
+        contentHashAfter: afterContentHash,
+        contentRevBefore: contentRevOf(beforeContentHash),
+        contentRevAfter: contentRevOf(afterContentHash),
+        bytesChanged: false,
+        semanticChanged: false,
+        noOp: true,
+        requestHash,
+        opsHash: ops ? hashCanonical(ops) : null,
+        ops: ops ?? null,
+        inverse: null,
+        destructive: [],
+        decision: authz.decision ?? null,
+        note: request.note ?? null,
+        diff: diff ?? null,
+        affectedRanges: [],
+        deps: depsLite,
+        budget: null,
+        budgetReservationId: budgetReservationId ?? null,
+        durability: 'noop',
+        ...(request.formatRebase ? { formatRebase: true } : {}),
+        ...(request.proposedBaseHash ? { proposedBaseHash: request.proposedBaseHash } : {}),
+      };
+      return { ...receiptFromEvent(noOpEvent), noOp: true, replayed: false };
+    }
     const probe = await probeDurability(join(absRoot, '.film'));
 
     const intent = {
@@ -1112,6 +1225,16 @@ export async function commitFilm(root, request = {}) {
       ...(kind === 'undo' ? { undoOf } : {}),
       baseHash,
       afterHash,
+      rawHashBefore: current.hash,
+      rawHashAfter: afterHash,
+      contentHashBefore: beforeContentHash,
+      contentHashAfter: afterContentHash,
+      contentRevBefore: contentRevOf(beforeContentHash),
+      contentRevAfter: contentRevOf(afterContentHash),
+      bytesChanged,
+      semanticChanged,
+      ...(request.formatRebase ? { formatRebase: true } : {}),
+      ...(request.proposedBaseHash ? { proposedBaseHash: request.proposedBaseHash } : {}),
       taskId,
       candidateId,
       actor: authz.actorString,
@@ -1124,6 +1247,7 @@ export async function commitFilm(root, request = {}) {
       opsHash: ops ? hashCanonical(ops) : null,
       afterTextHash: afterHash,
       ...(ops ? {} : { afterText }),
+      ...(typeof request.rawAfterText === 'string' ? { rawAfterText: request.rawAfterText } : {}),
       inverse,
       diff,
       affectedRanges,
@@ -1306,7 +1430,7 @@ async function reconcileLocked(/** @type {string} */ root, /** @type {string} */
     }
     return {
       state: 'committed', opId, kind: event.kind ?? 'commit', ...(event.undoOf ? { undoOf: event.undoOf } : {}),
-      receipt: receiptFile.value, event,
+      receipt: storedOrDerivedReceipt(event, receiptFile.value), event,
       filmHash: event.filmHash ?? event.afterHash ?? null, afterHash,
       currentHash: current.hash, currentRev: current.rev, mainHash: current.hash, mainAtAfter: current.hash === afterHash,
     };
@@ -1437,7 +1561,7 @@ async function completeLocked(/** @type {string} */ root, /** @type {string} */ 
       const receipt = { ...rebuilt, replayed: true };
       return { state: 'receipt-rebuilt', opId, receipt, alreadyCommitted: true, replayed: true, event, currentHash: current.hash, currentRev: current.rev };
     }
-    return { state: 'committed', opId, receipt: { ...rf.value, replayed: true }, alreadyCommitted: true, replayed: true, event, currentHash: current.hash, currentRev: current.rev };
+    return { state: 'committed', opId, receipt: { ...storedOrDerivedReceipt(event, rf.value), replayed: true }, alreadyCommitted: true, replayed: true, event, currentHash: current.hash, currentRev: current.rev };
   }
   const intentFile = await readJsonSafe(join(dir, 'intent.json'));
   const stateFile = await readJsonSafe(join(dir, 'state.json'));
@@ -1487,10 +1611,14 @@ async function completeLocked(/** @type {string} */ root, /** @type {string} */ 
   let afterText = afterSnap !== null && filmHashOf(afterSnap) === afterHash ? afterSnap : null;
   if (afterText === null) {
     if (Array.isArray(intent.ops)) {
-      try {
-        const computed = await computeAfter({}, beforeText, intent.ops, undefined);
-        if (filmHashOf(computed.text) === afterHash) afterText = computed.text;
-      } catch { afterText = null; }
+      if (typeof intent.rawAfterText === 'string' && filmHashOf(intent.rawAfterText) === afterHash) {
+        afterText = intent.rawAfterText;
+      } else {
+        try {
+          const computed = await computeAfter({}, beforeText, intent.ops, undefined);
+          if (filmHashOf(computed.text) === afterHash) afterText = computed.text;
+        } catch { afterText = null; }
+      }
     } else if (typeof intent.afterText === 'string' && filmHashOf(intent.afterText) === afterHash) {
       afterText = intent.afterText;
     }
@@ -1571,7 +1699,7 @@ export async function abortPendingCommit(root, opId, { now = Date.now, reason = 
     const event = ledger.events.find((e) => e.opId === opId && AUTHORITATIVE_KINDS.has(e.kind));
     if (event) {
       const rf = await readJsonSafe(join(dir, 'receipt.json'));
-      const receipt = rf.value && rf.value.opId === opId ? rf.value : receiptFromEvent(event);
+      const receipt = storedOrDerivedReceipt(event, rf.value);
       return { state: 'committed', opId, aborted: false, receipt, currentHash: current.hash, currentRev: current.rev };
     }
     const intentFile = await readJsonSafe(join(dir, 'intent.json'));
@@ -1757,7 +1885,7 @@ export async function operationStatus(root, opId) {
   const receiptFile = await readJsonSafe(join(dir, 'receipt.json'));
   if (event) {
     const hasReceipt = Boolean(receiptFile.value && typeof receiptFile.value === 'object' && receiptFile.value.opId === opId);
-    const receipt = hasReceipt ? receiptFile.value : receiptFromEvent(event);
+    const receipt = storedOrDerivedReceipt(event, receiptFile.value);
     const afterHash = event.afterHash ?? event.filmHash ?? null;
     return {
       state: event.kind === 'undo' ? 'undo' : 'committed', opId, kind: event.kind ?? 'commit',

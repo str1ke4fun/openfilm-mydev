@@ -67,6 +67,31 @@ const readTextSafe = async (/** @type {string} */ file) => {
   }
 };
 
+/** Render film HTML, converting a serializer refusal into the typed contract error. */
+function renderFilmHtml(/** @type {any} */ value, /** @type {string} */ before) {
+  try {
+    return filmHtml(value, before);
+  } catch (e) {
+    if (/** @type {any} */ (e)?.code === 'serialize-unsafe') {
+      throw new AutoEditError('serialize-unsafe', /** @type {Error} */ (e).message, {
+        exitCode: 1, where: FILM_FILE, retryable: false,
+        data: { code: 'serialize-unsafe', clipId: /** @type {any} */ (e).details?.clipId ?? null },
+      });
+    }
+    throw e;
+  }
+}
+
+/** Content hash of the trial base snapshot for legacy candidates that lack baseContentHash. */
+async function candidateBaseContentHash(/** @type {string} */ project, /** @type {any} */ candidate) {
+  if (typeof candidate?.baseContentHash === 'string' && candidate.baseContentHash) return candidate.baseContentHash;
+  if (!isId(candidate?.taskId) || !isId(candidate?.trialId)) return null;
+  const baseText = await readTextSafe(join(project, TASKS_ROOT, candidate.taskId, 'trials', candidate.trialId, 'base.html'));
+  if (baseText == null) return null;
+  const parsed = readFilmFile(baseText);
+  return parsed && parsed.value ? filmContentHashOf(parsed.value) : null;
+}
+
 /** Local timestamp `yyyymmddHHMMSS` in UTC, used by generated operation ids. */
 export function opTimestamp(/** @type {number} */ now = Date.now()) {
   const iso = new Date(now).toISOString();
@@ -299,7 +324,7 @@ async function storedDependencies(/** @type {string} */ dir) {
  * committed (ledger event) > committing (pending intent) > commit-failed (aborted intent/state) >
  * discarded (marker) > stale (film or deps or task changed since base) > proposed.
  */
-async function deriveState({ root, candidate, trial, dir, currentHash, ledgerEvents, pendingOps }) {
+async function deriveState({ root, candidate, trial, dir, currentHash, currentText, ledgerEvents, pendingOps }) {
   const project = resolve(root);
   const id = candidate.candidateId;
   const committedEvent = [...ledgerEvents].reverse().find((e) => (e.kind === 'commit' || e.kind === 'undo') && e.candidateId === id && e.kind === 'commit');
@@ -319,7 +344,15 @@ async function deriveState({ root, candidate, trial, dir, currentHash, ledgerEve
     const marker = await readJsonFile(join(dir, 'discarded.json'), null);
     return { state: 'discarded', discardedAt: marker?.at ?? null, ...(marker?.reason ? { reason: marker.reason } : {}) };
   }
-  if (currentHash !== candidate.baseHash) return { state: 'stale', reason: 'film-changed', filmHash: currentHash };
+  if (currentHash !== candidate.baseHash) {
+    /* formatting-only external drift keeps a candidate fresh; semantic changes make it stale */
+    const baseContent = await candidateBaseContentHash(project, candidate);
+    const currentRead = typeof currentText === 'string' ? readFilmFile(currentText) : null;
+    const currentContent = currentRead && currentRead.value ? filmContentHashOf(currentRead.value) : null;
+    if (baseContent == null || currentContent == null || baseContent !== currentContent) {
+      return { state: 'stale', reason: 'film-changed', filmHash: currentHash };
+    }
+  }
   /* dependencies recorded with the candidate must still hash the same */
   const deps = await storedDependencies(dir);
   if (Array.isArray(deps.refs) && deps.refs.length) {
@@ -376,7 +409,7 @@ export async function proposeCandidate(root, args = /** @type {any} */ ({})) {
   if (!parsed.doc) {
     throw new AutoEditError('op-invalid', parsed.problems.join('\n') || 'ops produce an invalid film', { exitCode: 1, where: 'ops', data: { problems: parsed.problems } });
   }
-  const text = filmHtml(afterValue, baseText);
+  const text = renderFilmHtml(afterValue, baseText);
   const checked = readFilmFile(text);
   if (!checked.doc || !checked.value) {
     throw new AutoEditError('op-invalid', checked.problems.join('\n') || 'serialized candidate does not read back', { exitCode: 1, where: 'ops', data: { problems: checked.problems } });
@@ -390,6 +423,7 @@ export async function proposeCandidate(root, args = /** @type {any} */ ({})) {
     });
   }
   const diff = diffFilm(baseParsed.value, checked.value);
+  const baseContentHash = filmContentHashOf(baseParsed.value);
   const requestHash = hashCanonical({ taskId, candidateId: id, ops });
   const refs = targetDependencyRefs(project, { filmText: text }, checked.value);
   const summary = await dependencySummary(project, refs);
@@ -401,6 +435,7 @@ export async function proposeCandidate(root, args = /** @type {any} */ ({})) {
     schema: TRIAL_DEPENDENCIES_SCHEMA,
     candidateId: id,
     baseHash: candidateBaseHash,
+    baseContentHash,
     candidateHash,
     refs,
     depsHash: summary.depsHash ?? null,
@@ -417,6 +452,7 @@ export async function proposeCandidate(root, args = /** @type {any} */ ({})) {
     state: 'proposed',
     baseHash: candidateBaseHash,
     baseRev: trial.baseRev ?? filmRevOf(candidateBaseHash),
+    baseContentHash,
     candidateHash,
     candidateRev,
     affectedRanges: diff.affectedRanges ?? [],
@@ -454,7 +490,7 @@ export async function getCandidate(root, candidateIdOrOpts, opts = {}) {
   const currentHash = filmHashOf(currentText);
   const { events } = await readLedgerEvents(project);
   const pendingOps = await readPendingOperations(project);
-  const derived = await deriveState({ root: project, candidate, trial: hit.trial, dir: hit.dir, currentHash, ledgerEvents: events, pendingOps });
+  const derived = await deriveState({ root: project, candidate, trial: hit.trial, dir: hit.dir, currentHash, currentText, ledgerEvents: events, pendingOps });
   return {
     ...candidate,
     ...derived,
@@ -498,6 +534,10 @@ export async function trialStatus(root, trialId, opts = {}) {
   const found = await findTrial(project, trialId, { taskId: opts.taskId ?? null });
   const currentText = (await readTextSafe(join(project, FILM_FILE))) ?? '';
   const currentHash = filmHashOf(currentText);
+  const baseRead = found.baseText ? readFilmFile(found.baseText) : null;
+  const currentRead = currentText ? readFilmFile(currentText) : null;
+  const stale = currentHash !== found.trial.baseHash
+    && !(baseRead?.value && currentRead?.value && filmContentHashOf(baseRead.value) === filmContentHashOf(currentRead.value));
   const candidates = await listTrialCandidates(project, trialId, { taskId: found.taskId });
   /** @type {Record<string, number>} */
   const counts = Object.fromEntries(CANDIDATE_STATES.map((s) => [s, 0]));
@@ -513,7 +553,7 @@ export async function trialStatus(root, trialId, opts = {}) {
     createdAt: found.trial.createdAt ?? null,
     currentHash,
     currentRev: filmRevOf(currentHash),
-    stale: currentHash !== found.trial.baseHash,
+    stale,
     status: committed ? 'committed' : candidates.some((c) => c.state === 'proposed' || c.state === 'committing') ? 'active' : 'open',
     counts,
     candidates,
@@ -552,7 +592,7 @@ export async function refreshCandidate(root, candidateId, opts = {}) {
   if (!parsed.doc) {
     throw new AutoEditError('op-invalid', parsed.problems.join('\n') || 'replayed ops produce an invalid film', { exitCode: 1, where: 'ops', data: { problems: parsed.problems, candidateId: old.candidateId } });
   }
-  const text = filmHtml(afterValue, currentText);
+  const text = renderFilmHtml(afterValue, currentText);
   const checked = readFilmFile(text);
   if (!checked.doc || !checked.value) {
     throw new AutoEditError('op-invalid', checked.problems.join('\n') || 'replayed candidate does not read back', { exitCode: 1, where: 'ops', data: { problems: checked.problems } });
@@ -566,6 +606,7 @@ export async function refreshCandidate(root, candidateId, opts = {}) {
     throw new AutoEditError('id-exists', `candidate id ${newId} is already used in this project`, { where: 'candidateId', actual: newId, exitCode: 2 });
   }
   const diff = diffFilm(baseParsed.value, checked.value);
+  const baseContentHash = filmContentHashOf(baseParsed.value);
   const requestHash = hashCanonical({ taskId: old.taskId, candidateId: newId, ops: old.ops });
   const refs2 = targetDependencyRefs(project, { filmText: text }, checked.value);
   const summary = await dependencySummary(project, refs2);
@@ -574,7 +615,7 @@ export async function refreshCandidate(root, candidateId, opts = {}) {
   await mkdir(dir, { recursive: true });
   await writeAtomic(join(dir, FILM_FILE), text);
   await writeJsonAtomic(join(dir, 'dependencies.json'), {
-    schema: TRIAL_DEPENDENCIES_SCHEMA, candidateId: newId, baseHash: currentHash, candidateHash,
+    schema: TRIAL_DEPENDENCIES_SCHEMA, candidateId: newId, baseHash: currentHash, baseContentHash, candidateHash,
     refs: refs2, depsHash: summary.depsHash ?? null, depsStatus: summary.depsStatus ?? 'unverified',
     dependencies: summary.dependencies ?? [], computedAt: at,
   });
@@ -587,6 +628,7 @@ export async function refreshCandidate(root, candidateId, opts = {}) {
     state: 'proposed',
     baseHash: currentHash,
     baseRev: filmRevOf(currentHash),
+    baseContentHash,
     candidateHash,
     candidateRev: filmRevOf(candidateHash),
     affectedRanges: diff.affectedRanges ?? [],
@@ -849,18 +891,24 @@ export async function commitCandidate(root, args = /** @type {any} */ ({})) {
       exitCode: 1, where: 'candidateId', data: { candidateId, state: 'committing', opId: c.pendingOpId ?? null, reason: 'commit-pending' },
     });
   }
-  /* baseHash, when given, must be the candidate's own base: controlled candidates never rebase */
+  /* Raw and semantic base facts: formatting-only drift allows a controlled format rebase; semantic drift is stale. */
+  const currentText = (await readTextSafe(join(project, FILM_FILE))) ?? '';
+  const currentHash = filmHashOf(currentText);
+  const currentRead = currentText ? readFilmFile(currentText) : null;
+  const baseTextSnap = (await readTextSafe(join(c.trialDir, 'base.html'))) ?? '';
+  const baseReadSnap = baseTextSnap ? readFilmFile(baseTextSnap) : null;
+  const candidateBaseContentHash = typeof c.baseContentHash === 'string' && c.baseContentHash
+    ? c.baseContentHash
+    : (baseReadSnap?.value ? filmContentHashOf(baseReadSnap.value) : null);
+  const currentContentHash = currentRead?.value ? filmContentHashOf(currentRead.value) : null;
+  const contentMatch = currentContentHash != null && candidateBaseContentHash != null
+    && currentContentHash === candidateBaseContentHash;
+  const formatRebase = c.state === 'proposed' && currentHash !== c.baseHash && contentMatch;
+  /* baseHash, when given, must be the candidate's own base (or the current raw when only formatting drifted) */
   let requestedBase = c.baseHash;
   if (args.baseHash != null) {
     requestedBase = requireHash(args.baseHash, 'baseHash');
-    if (requestedBase !== c.baseHash) {
-      const currentText = (await readTextSafe(join(project, FILM_FILE))) ?? '';
-      const currentHash = filmHashOf(currentText);
-      const baseText = (await readTextSafe(join(c.trialDir, 'base.html'))) ?? '';
-      const baseRead = baseText ? readFilmFile(baseText) : null;
-      const currentRead = currentText ? readFilmFile(currentText) : null;
-      const contentMatch = Boolean(baseRead?.value && currentRead?.value)
-        && filmContentHashOf(baseRead.value) === filmContentHashOf(currentRead.value);
+    if (requestedBase !== c.baseHash && !(formatRebase && requestedBase === currentHash)) {
       throw new AutoEditError('base-stale', `candidate ${candidateId} was proposed on a different base; refresh it instead of rebasing`, {
         exitCode: 3, where: 'baseHash', expected: c.baseHash, actual: requestedBase, retryable: true,
         data: {
@@ -872,13 +920,6 @@ export async function commitCandidate(root, args = /** @type {any} */ ({})) {
   }
   /* a stale candidate is never rebased or committed onto a newer film */
   if (c.state === 'stale') {
-    const currentText = (await readTextSafe(join(project, FILM_FILE))) ?? '';
-    const currentHash = filmHashOf(currentText);
-    const baseText = (await readTextSafe(join(c.trialDir, 'base.html'))) ?? '';
-    const baseRead = baseText ? readFilmFile(baseText) : null;
-    const currentRead = currentText ? readFilmFile(currentText) : null;
-    const contentMatch = Boolean(baseRead?.value && currentRead?.value)
-      && filmContentHashOf(baseRead.value) === filmContentHashOf(currentRead.value);
     throw new AutoEditError('base-stale', `${FILM_FILE} changed since candidate ${candidateId} was proposed`, {
       exitCode: 3, where: 'baseHash', expected: c.baseHash, actual: currentHash, retryable: true,
       data: {
@@ -934,6 +975,39 @@ export async function commitCandidate(root, args = /** @type {any} */ ({})) {
         data: { code: 'candidate-invalid', candidateId, reason: 'candidate-unreadable', problems: candParsed?.problems ?? [] },
       });
     }
+    if (formatRebase) {
+      /* Only formatting differed: replay the ops on the current raw film so the guard/diff see current values. */
+      const snapshotValue = candValue;
+      const currentValue = currentRead?.value ?? null;
+      if (!currentValue) {
+        throw new AutoEditError('base-stale', `${FILM_FILE} is not a readable film`, {
+          exitCode: 3, where: 'baseHash', expected: c.baseHash, actual: currentHash, retryable: true,
+          data: {
+            candidateId, filmHash: currentHash, filmRev: filmRevOf(currentHash), candidateState: c.state,
+            reason: 'film-unreadable', requestedBaseHash: c.baseHash, currentBaseHash: currentHash, baseMatch: false, contentMatch,
+          },
+        });
+      }
+      let replayedValue;
+      try { replayedValue = applyOps(structuredClone(currentValue), structuredClone(c.ops)); } catch (e) { throw opFailure(e); }
+      const replayedRead = readFilm(replayedValue);
+      if (!replayedRead.doc) {
+        throw new AutoEditError('op-invalid', replayedRead.problems.join('\n') || 'replayed ops produce an invalid film', {
+          exitCode: 1, where: 'ops', data: { problems: replayedRead.problems, candidateId },
+        });
+      }
+      if (filmContentHashOf(replayedValue) !== filmContentHashOf(snapshotValue)) {
+        throw new AutoEditError('base-stale', `replaying candidate ${candidateId} ops no longer produces its snapshot`, {
+          exitCode: 3, where: 'baseHash', expected: c.baseHash, actual: currentHash, retryable: true,
+          data: {
+            candidateId, filmHash: currentHash, filmRev: filmRevOf(currentHash), candidateState: c.state,
+            reason: 'replay-mismatch', requestedBaseHash: c.baseHash, currentBaseHash: currentHash, baseMatch: false, contentMatch,
+          },
+        });
+      }
+      baseValue = currentValue;
+      candValue = replayedValue;
+    }
     /* Unified domain guard: preserve plan hits (disabled/unknown CSS/track hide) and locked-track changes block
      * before commitFilm or any write. Classes come from the candidate or are computed from the actual snapshots. */
     const hasStoredClasses = c.classes && typeof c.classes === 'object'
@@ -948,6 +1022,7 @@ export async function commitCandidate(root, args = /** @type {any} */ ({})) {
     ? { refs: deps.refs, depsHash: deps.depsHash ?? null, depsStatus: deps.depsStatus ?? 'unverified' }
     : null;
   const trip = (await readJsonFile(join(c.trialDir, 'trial.json'), null)) ?? {};
+  const requestDiff = baseValue && candValue ? diffFilm(baseValue, candValue) : null;
   const request = {
     opId,
     requestHash: c.requestHash,
@@ -956,12 +1031,13 @@ export async function commitCandidate(root, args = /** @type {any} */ ({})) {
     actor: actorOf(args.actor, { kind: 'agent', id: 'trial' }),
     ...(args.policyRev !== undefined ? { policyRev: args.policyRev } : {}),
     ...(args.authorizationRef !== undefined ? { authorizationRef: args.authorizationRef } : {}),
-    baseHash: c.baseHash,
+    baseHash: formatRebase ? currentHash : c.baseHash,
     ops: structuredClone(c.ops),
     kind: 'commit',
+    ...(formatRebase ? { formatRebase: true, proposedBaseHash: c.baseHash } : {}),
     destructive: candidateDestructive(c),
-    ...(baseValue && candValue ? { diff: diffFilm(baseValue, candValue) } : {}),
-    affectedRanges: c.affectedRanges ?? [],
+    ...(requestDiff ? { diff: requestDiff } : {}),
+    affectedRanges: formatRebase && requestDiff ? (requestDiff.affectedRanges ?? []) : (c.affectedRanges ?? []),
     ...(depsSpec ? { deps: depsSpec, expectedDepsHash: depsSpec.depsHash, expectedDepsStatus: depsSpec.depsStatus } : {}),
     ...(args.note !== undefined ? { note: args.note } : {}),
     ...(args.decision !== undefined ? { decision: args.decision } : args.mode ? { mode: args.mode } : {}),

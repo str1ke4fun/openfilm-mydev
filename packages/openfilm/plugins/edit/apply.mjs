@@ -270,6 +270,12 @@ export function successPayload(receipt, extra = {}) {
   const filmHash = receipt.filmHash ?? receipt.afterHash ?? null;
   const baseRev = baseHash ? filmRevOf(baseHash) : null;
   const filmRev = receipt.filmRev ?? (filmHash ? filmRevOf(filmHash) : null);
+  const rawHashBefore = receipt.rawHashBefore ?? baseHash;
+  const rawHashAfter = receipt.rawHashAfter ?? filmHash;
+  const contentHashBefore = receipt.contentHashBefore ?? null;
+  const contentHashAfter = receipt.contentHashAfter ?? null;
+  const contentRevBefore = receipt.contentRevBefore ?? (contentHashBefore ? contentRevOf(contentHashBefore) : null);
+  const contentRevAfter = receipt.contentRevAfter ?? (contentHashAfter ? contentRevOf(contentHashAfter) : null);
   const receiptWarnings = Array.isArray(receipt.warnings) ? receipt.warnings.map((/** @type {any} */ w) => (typeof w === 'string' ? w : w?.code ?? String(w))) : [];
   const warnings = [...new Set([...(extra.warnings ?? []), ...receiptWarnings])];
   const payload = {
@@ -282,6 +288,17 @@ export function successPayload(receipt, extra = {}) {
     filmHash,
     filmRev,
     rev: filmRev,
+    rawHashBefore,
+    rawHashAfter,
+    contentHashBefore,
+    contentHashAfter,
+    contentRevBefore,
+    contentRevAfter,
+    bytesChanged: receipt.bytesChanged ?? null,
+    semanticChanged: receipt.semanticChanged ?? null,
+    noOp: receipt.noOp === true,
+    ...(receipt.formatRebase ? { formatRebase: true } : {}),
+    ...(receipt.proposedBaseHash ? { proposedBaseHash: receipt.proposedBaseHash } : {}),
     rebased: Boolean(extra.rebased),
     replayed: Boolean(receipt.replayed),
     cas: extra.cas ?? 'hash',
@@ -468,6 +485,8 @@ export async function prepareWrite(opts) {
     if (taskHits.length) throw preserveHitError(taskHits);
   }
   const opsHash = opsHashOf(ops);
+  const afterContentHash = filmContentHashOf(after);
+  const noOp = afterContentHash === currentContentHash;
   const token = cls.destructive.length ? confirmToken(currentHash, ops) : null;
   const confirm = token ? { required: true, token, baseHash: currentHash, opsHash, reasons: cls.destructive } : null;
   const warnings = [...(guard.preserve.warnings ?? []), ...(rebased ? ['rebased'] : [])];
@@ -488,6 +507,9 @@ export async function prepareWrite(opts) {
     currentBaseHash: currentHash,
     currentContentHash,
     currentContentRev,
+    contentHashAfter: afterContentHash,
+    contentRevAfter: contentRevOf(afterContentHash),
+    noOp,
     baseMatch,
     contentMatch,
     rebased,
@@ -641,7 +663,18 @@ async function readOpEvidence(root, opId) {
       exitCode: 1, where: 'opId', actual: opId, data: { code: 'undo-unavailable', opId },
     });
   }
-  return { beforeValue: before.value, afterValue: after.value };
+  return { beforeValue: before.value, afterValue: after.value, beforeText, afterText };
+}
+
+/** Typed conflicts extracted from planUndo/applyInverse blocked entries (SPEC-032 §5.4). @param {any[]} blocked */
+function undoConflicts(blocked) {
+  return (blocked ?? []).map((/** @type {any} */ b) => ({
+    clipId: b?.clipId ?? null,
+    track: b?.track ?? b?.actualTrack ?? null,
+    property: b?.property ?? b?.field ?? null,
+    expected: b?.expected ?? null,
+    actual: b?.actual ?? null,
+  }));
 }
 
 /**
@@ -717,7 +750,7 @@ export async function undoOperation(root, opts = /** @type {any} */ ({})) {
     if (baseHash !== loaded.hash) throw baseStaleError(loaded.hash, loaded.rev, { expected: baseHash });
   }
 
-  const { beforeValue, afterValue } = await readOpEvidence(root, targetOpId);
+  const { beforeValue, afterValue, beforeText, afterText: targetAfterText } = await readOpEvidence(root, targetOpId);
   const targetOps = Array.isArray(target.ops) ? target.ops : [];
   const plan = planUndo({
     currentValue: loaded.value,
@@ -727,7 +760,7 @@ export async function undoOperation(root, opts = /** @type {any} */ ({})) {
   if (plan.blocked?.length) {
     const first = plan.blocked[0];
     throw new AutoEditError('undo-blocked', `undo of ${targetOpId} is blocked: ${first.reason ?? first.code}${first.clipId ? ` on clip "${first.clipId}"` : ''}${first.field ? ` (${first.field})` : ''}`, {
-      exitCode: 4, where: 'undo', retryable: false, data: { code: 'undo-blocked', opId: targetOpId, blocked: plan.blocked, irreversible: true },
+      exitCode: 4, where: 'undo', retryable: false, data: { code: 'undo-blocked', opId: targetOpId, blocked: plan.blocked, conflicts: undoConflicts(plan.blocked), irreversible: true },
     });
   }
   if (!plan.ops?.length) {
@@ -746,7 +779,7 @@ export async function undoOperation(root, opts = /** @type {any} */ ({})) {
   const applied = applyInverse(loaded.value, plan);
   if (applied.blocked?.length) {
     throw new AutoEditError('undo-blocked', `undo of ${targetOpId} could not be applied: ${applied.blocked[0]?.message ?? applied.blocked[0]?.reason ?? 'inverse failed'}`, {
-      exitCode: 4, where: 'undo', retryable: false, data: { code: 'undo-blocked', opId: targetOpId, blocked: applied.blocked, irreversible: true },
+      exitCode: 4, where: 'undo', retryable: false, data: { code: 'undo-blocked', opId: targetOpId, blocked: applied.blocked, conflicts: undoConflicts(applied.blocked), irreversible: true },
     });
   }
   /* Verify the affected projection even when some fields were skipped: skipped fields are already-before, the applied
@@ -757,8 +790,12 @@ export async function undoOperation(root, opts = /** @type {any} */ ({})) {
       data: {
         code: 'undo-blocked', opId: targetOpId, irreversible: true,
         blocked: [
-          { code: 'undo-blocked', reason: 'verification-failed', field: 'affected' },
-          { code: 'undo-blocked', reason: 'projection-mismatch', field: 'affected' },
+          { code: 'undo-blocked', reason: 'verification-failed', field: 'affected', property: 'affected', clipId: null, track: null, expected: null, actual: null },
+          { code: 'undo-blocked', reason: 'projection-mismatch', field: 'affected', property: 'affected', clipId: null, track: null, expected: null, actual: null },
+        ],
+        conflicts: [
+          { clipId: null, track: null, property: 'affected', expected: null, actual: null },
+          { clipId: null, track: null, property: 'affected', expected: null, actual: null },
         ],
       },
     });
@@ -778,6 +815,8 @@ export async function undoOperation(root, opts = /** @type {any} */ ({})) {
     root, io: authIo, action, command, opId: newOpId, baseHash: loaded.hash, ops: plan.ops,
     destructive: cls.destructive, suppliedConfirm: opts.confirm ?? opts.suppliedConfirm ?? null, taskId, candidateId,
   });
+  const exactRestore = loaded.hash === filmHashOf(targetAfterText)
+    && filmContentHashOf(applied.value) === filmContentHashOf(beforeValue);
   const requestHash = computeRequestHash({ taskId, candidateId, ops: plan.ops, kind: 'undo', undoOf: targetOpId });
   /** @type {any} */
   let receipt;
@@ -791,6 +830,7 @@ export async function undoOperation(root, opts = /** @type {any} */ ({})) {
       candidateId,
       requestHash,
       ops: plan.ops,
+      ...(exactRestore ? { rawAfterText: beforeText } : {}),
       inverse: targetOps,
       destructive: cls.destructive,
       affectedRanges: cls.affectedRanges,
