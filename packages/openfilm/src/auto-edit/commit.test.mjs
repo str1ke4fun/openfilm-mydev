@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { filmHtml } from '../film-doc.mjs';
-import { filmHashOf, filmRevOf, dependencySummary, readJsonFile } from './core.mjs';
+import { filmHashOf, filmRevOf, dependencySummary, readJsonFile, writeAtomic, appendLineDurable } from './core.mjs';
 import {
   commitFilm, commitOps, commit, undoFilm, undo, undoReceipt, reconcile, reconcileOperation, reconcileAll,
   completePendingCommit, abortPendingCommit, detectUntrackedChange, operationStatus, readReceipt, readOpsLedger,
@@ -910,4 +910,158 @@ test('reconcileAll reports a clean project and lists pending operations', async 
   assert.equal(report.results[0].state, 'intent-pending');
   assert.equal(report.currentHash, p.hash);
   assert.equal((await reconcile(p.root, { opId: 'op-1' })).state, 'intent-pending');
+});
+
+
+/* ── T17 durability matrix ───────────────────────────────────────────────── */
+
+test('T17 writeAtomic and appendLineDurable are all-or-nothing under injected fs failures', async () => {
+  const fsp = await import('node:fs/promises');
+  const dir = mkdtempSync(join(tmpdir(), 'of-durability-'));
+  try {
+    const target = join(dir, 'target.txt');
+    await fsp.writeFile(target, 'old');
+    const tmpLeftovers = async () => (await fsp.readdir(dir)).filter((n) => n.endsWith('.tmp'));
+
+    for (const stage of ['write', 'sync', 'rename']) {
+      let calls = 0;
+      const io = {};
+      if (stage === 'write' || stage === 'sync') {
+        io.open = async (...args) => {
+          const h = await fsp.open(...args);
+          if (args[1] === 'wx') {
+            calls += 1;
+            return {
+              writeFile: async (data) => {
+                if (stage === 'write') { await h.writeFile('partial'); throw new Error('injected-write'); }
+                return h.writeFile(data);
+              },
+              sync: async () => {
+                if (stage === 'sync') throw new Error('injected-sync');
+                return h.sync();
+              },
+              close: () => h.close(),
+            };
+          }
+          return h;
+        };
+      } else {
+        io.rename = async () => { throw new Error('injected-rename'); };
+      }
+      await assert.rejects(() => writeAtomic(target, 'new', { io }), /injected-/);
+      assert.equal(await fsp.readFile(target, 'utf8'), 'old', `old file preserved on ${stage} failure`);
+      assert.deepEqual(await tmpLeftovers(), [], `no temp file left on ${stage} failure`);
+      assert.ok(calls <= 1);
+    }
+
+    /* fsync:false still writes atomically but reports best-effort */
+    const fast = await writeAtomic(target, 'new-fast', { fsync: false });
+    assert.equal(fast.durability, 'best-effort');
+    assert.equal(await fsp.readFile(target, 'utf8'), 'new-fast');
+    assert.deepEqual(await tmpLeftovers(), []);
+
+    /* append failures never leave a partial line and roll back to the previous bytes */
+    const log = join(dir, 'ops.jsonl');
+    await fsp.writeFile(log, '{"n":1}\n');
+    for (const stage of ['write', 'sync']) {
+      const io = {
+        open: async (...args) => {
+          const h = await fsp.open(...args);
+          return {
+            stat: () => h.stat(),
+            writeFile: async (data) => {
+              if (stage === 'write') { await h.writeFile('{"n":'); throw new Error('injected-append-write'); }
+              return h.writeFile(data);
+            },
+            sync: async () => {
+              if (stage === 'sync') throw new Error('injected-append-sync');
+              return h.sync();
+            },
+            truncate: (n) => h.truncate(n),
+            close: () => h.close(),
+          };
+        },
+      };
+      await assert.rejects(() => appendLineDurable(log, '{"n":2}', { io }), /injected-append-/);
+      assert.equal(await fsp.readFile(log, 'utf8'), '{"n":1}\n', `previous ledger preserved on ${stage} failure`);
+    }
+    const fresh = join(dir, 'fresh.jsonl');
+    const ioFresh = {
+      open: async (...args) => {
+        const h = await fsp.open(...args);
+        return {
+          stat: () => h.stat(),
+          writeFile: async () => { throw new Error('injected-fresh-write'); },
+          sync: () => h.sync(),
+          truncate: (n) => h.truncate(n),
+          close: () => h.close(),
+        };
+      },
+    };
+    await assert.rejects(() => appendLineDurable(fresh, 'x', { io: ioFresh }), /injected-fresh/);
+    assert.equal(existsSync(fresh), false, 'failed first append removes the new file');
+
+    const bestEffort = await appendLineDurable(log, '{"n":2}', { fsync: false });
+    assert.equal(bestEffort.durability, 'best-effort');
+    assert.equal(await fsp.readFile(log, 'utf8'), '{"n":1}\n{"n":2}\n');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('T17 commitFilm marks best-effort and fsync durability truthfully in receipts and replays', async () => {
+  const p1 = project();
+  const noFsyncReceipt = await commitFilm(p1.root, baseRequest(p1, { fsync: false }));
+  assert.equal(noFsyncReceipt.durability, 'best-effort');
+  assert.equal(noFsyncReceipt.managed, false);
+  const warn = noFsyncReceipt.warnings.find((w) => w.code === 'durability-best-effort');
+  assert.ok(warn);
+  assert.equal(warn.durability, 'best-effort');
+  assert.equal(ledgerLines(p1.root)[0].durability, 'best-effort');
+
+  const p2 = project();
+  const noFsyncAlias = await commitFilm(p2.root, baseRequest(p2, { noFsync: true }));
+  assert.equal(noFsyncAlias.durability, 'best-effort');
+  assert.equal(noFsyncAlias.managed, false);
+  assert.equal(ledgerLines(p2.root)[0].durability, 'best-effort');
+
+  const p3 = project();
+  const capability = await durabilityInfo(p3.root);
+  const forced = await commitFilm(p3.root, baseRequest(p3));
+  assert.equal(forced.durability, capability.durability);
+  assert.equal(forced.managed, forced.durability === 'synced');
+  if (forced.durability === 'synced') {
+    assert.deepEqual(forced.warnings, []);
+  } else {
+    assert.equal(forced.warnings.find((w) => w.code === 'durability-best-effort')?.durability, 'best-effort');
+  }
+  const replayed = await commitFilm(p3.root, baseRequest(p3));
+  assert.equal(replayed.replayed, true);
+  assert.equal(replayed.durability, forced.durability);
+});
+
+test('T17 reconcile tolerates legacy events and receipts missing durability', async () => {
+  const p = project();
+  const receipt = await commitFilm(p.root, baseRequest(p), );
+  const ledgerPath = join(p.root, '.film/ops.jsonl');
+  const events = ledgerLines(p.root).map((ev) => { const { durability, ...legacy } = ev; return legacy; });
+  writeFileSync(ledgerPath, events.map((ev) => JSON.stringify(ev)).join('\n') + '\n');
+  const receiptPath = join(operationDir(p.root, 'op-1'), 'receipt.json');
+  const stored = JSON.parse(readFileSync(receiptPath, 'utf8'));
+  delete stored.durability;
+  delete stored.managed;
+  delete stored.warnings;
+  writeFileSync(receiptPath, JSON.stringify(stored, null, 2) + '\n');
+
+  const reconciled = await reconcileOperation(p.root, 'op-1');
+  assert.equal(reconciled.state, 'committed');
+  assert.equal(reconciled.receipt.durability, 'best-effort');
+  assert.equal(reconciled.receipt.managed, false);
+  assert.equal(reconciled.receipt.warnings.find((w) => w.code === 'durability-best-effort')?.durability, 'best-effort');
+
+  rmSync(receiptPath);
+  const rebuilt = await reconcileOperation(p.root, 'op-1');
+  assert.equal(rebuilt.state, 'receipt-rebuilt');
+  assert.equal(rebuilt.receipt.durability, 'best-effort');
+  assert.equal(rebuilt.receipt.filmHash, receipt.filmHash);
 });

@@ -725,8 +725,11 @@ function eventFromIntent(/** @type {any} */ intent, /** @type {string} */ at, /*
 
 function receiptFromEvent(/** @type {any} */ event, /** @type {{ replayed?: boolean }} */ extra = {}) {
   const noOp = Boolean(event.noOp);
-  const durability = event.durability ?? (noOp ? 'noop' : 'best-effort');
-  const warnings = durability === 'synced' || noOp ? [] : [{ code: 'durability-best-effort', message: 'this filesystem cannot fsync a directory: commit durability is best-effort' }];
+  const rawDurability = event.durability ?? (noOp ? 'noop' : 'best-effort');
+  const durability = rawDurability === 'fsync' ? 'synced' : rawDurability;
+  const warnings = durability === 'synced' || noOp
+    ? []
+    : [{ code: 'durability-best-effort', durability: 'best-effort', message: 'this filesystem cannot fsync a directory: commit durability is best-effort' }];
   const kind = event.kind ?? 'commit';
   const rawHashBefore = event.rawHashBefore ?? event.beforeHash ?? event.baseHash ?? null;
   const rawHashAfter = event.rawHashAfter ?? event.afterHash ?? event.filmHash ?? null;
@@ -945,10 +948,10 @@ async function cleanupOperationFiles(/** @type {string} */ dir, /** @type {strin
   }
 }
 
-async function appendEventLine(/** @type {string} */ root, /** @type {any} */ event, /** @type {string} */ ledgerRaw) {
+async function appendEventLine(/** @type {string} */ root, /** @type {any} */ event, /** @type {string} */ ledgerRaw, { fsync = true } = {}) {
   const json = JSON.stringify(event);
   const line = ledgerRaw && !ledgerRaw.endsWith('\n') ? `\n${json}` : json;
-  await appendLineDurable(ledgerPathOf(root), line);
+  await appendLineDurable(ledgerPathOf(root), line, { fsync });
 }
 
 async function existingEventResult(/** @type {string} */ root, /** @type {any} */ event, ctx) {
@@ -1042,6 +1045,9 @@ export async function commitFilm(root, request = {}) {
   const affectedRanges = Array.isArray(request.affectedRanges) ? structuredClone(request.affectedRanges) : [];
   const run = request.run !== undefined ? request.run : (process.env.OPENFILM_RUN ?? null);
   const clock = request.now !== undefined && typeof request.now === 'number' ? () => /** @type {number} */ (request.now) : () => Date.now();
+  /* Commit durability mode: fsync by default; `fsync: false` / `noFsync: true` selects best-effort writes. */
+  const fsync = request.fsync !== false && request.noFsync !== true;
+  const writeOpts = fsync ? undefined : { fsync: false };
 
   /* 1. reconcile / replay an existing opId first (scan the authoritative ledger and pending evidence) */
   const preLedger = await readOpsLedger(absRoot);
@@ -1272,12 +1278,12 @@ export async function commitFilm(root, request = {}) {
     /* 4. fsync intent */
     await cleanupOperationFiles(dir);
     await hitFailpoint(request, 'before-intent-fsync');
-    await writeJsonAtomic(join(dir, 'intent.json'), intent);
+    await writeJsonAtomic(join(dir, 'intent.json'), intent, writeOpts);
 
     /* 5. fsync snapshots */
     await hitFailpoint(request, 'after-intent-fsync');
-    await writeAtomic(join(dir, 'before.html'), current.text);
-    await writeAtomic(join(dir, 'after.html'), afterText);
+    await writeAtomic(join(dir, 'before.html'), current.text, writeOpts);
+    await writeAtomic(join(dir, 'after.html'), afterText, writeOpts);
     await writeJsonAtomic(join(dir, 'dependencies.json'), {
       schema: 'openfilm.op-dependencies/1',
       opId,
@@ -1290,7 +1296,7 @@ export async function commitFilm(root, request = {}) {
       expectedDepsStatus: deps.expectedDepsStatus ?? null,
       dependencies: deps.dependencies ?? null,
       checkedAt: at,
-    });
+    }, writeOpts);
     await hitFailpoint(request, 'after-snapshot-fsync');
 
     /* 6. re-check the base hash under the lock, then replace film.html atomically */
@@ -1302,18 +1308,18 @@ export async function commitFilm(root, request = {}) {
         data: { filmRev: again.rev },
       });
     }
-    const wr = await writeAtomic(filmPathOf(absRoot), afterText);
-    const durability = probe === 'synced' && wr.durability === 'synced' ? 'synced' : 'best-effort';
+    const wr = await writeAtomic(filmPathOf(absRoot), afterText, writeOpts);
+    const durability = fsync && probe === 'synced' && wr.durability === 'synced' ? 'synced' : 'best-effort';
     await hitFailpoint(request, 'after-film-replace-before-ops-append');
 
     /* 7. append and fsync the authoritative event */
     const event = eventFromIntent(intent, isoNow(clock()), durability);
-    await appendEventLine(absRoot, event, ledger.raw);
+    await appendEventLine(absRoot, event, ledger.raw, writeOpts);
     await hitFailpoint(request, 'after-ops-append-before-receipt');
 
     /* 8. receipt (rebuildable projection) and optional progress projection */
     const receipt = receiptFromEvent(event);
-    await writeJsonAtomic(join(dir, 'receipt.json'), receipt);
+    await writeJsonAtomic(join(dir, 'receipt.json'), receipt, writeOpts);
     await writeTaskProgress(absRoot, event);
     return receipt;
   });

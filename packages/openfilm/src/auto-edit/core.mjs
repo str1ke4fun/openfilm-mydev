@@ -433,25 +433,35 @@ export const isoNow = (/** @type {number} */ now = Date.now()) => new Date(now).
  * @param {string} file @param {string | Uint8Array} data
  * @param {{ fsync?: boolean, mode?: number }} [o]
  */
-export async function writeAtomic(file, data, { fsync = true, mode } = {}) {
+export async function writeAtomic(file, data, { fsync = true, mode, io = {} } = {}) {
+  const fs = { mkdir, open, rename, unlink, ...io };
   const dir = dirname(file);
-  await mkdir(dir, { recursive: true });
+  await fs.mkdir(dir, { recursive: true });
   const tmp = join(dir, `.${process.pid}.${randomBytes(6).toString('hex')}.tmp`);
-  let durability = 'synced';
-  const h = await open(tmp, 'wx', mode);
+  let durability = fsync ? 'synced' : 'best-effort';
+  const h = await fs.open(tmp, 'wx', mode);
   try {
     await h.writeFile(data);
     if (fsync) await h.sync();
   } catch (e) {
     try { await h.close(); } catch {}
-    try { await unlink(tmp); } catch {}
+    try { await fs.unlink(tmp); } catch {}
     throw e;
   }
-  await h.close();
-  await rename(tmp, file);
+  try { await h.close(); }
+  catch (e) {
+    try { await fs.unlink(tmp); } catch {}
+    throw e;
+  }
+  try {
+    await fs.rename(tmp, file);
+  } catch (e) {
+    try { await fs.unlink(tmp); } catch {}
+    throw e;
+  }
   if (fsync) {
     try {
-      const d = await open(dir, 'r');
+      const d = await fs.open(dir, 'r');
       try { await d.sync(); } catch { durability = 'best-effort'; }
       await d.close();
     } catch { durability = 'best-effort'; }
@@ -459,16 +469,36 @@ export async function writeAtomic(file, data, { fsync = true, mode } = {}) {
   return { durability };
 }
 
-/** Append one line durably (open in append mode, write, fsync, close). */
-export async function appendLineDurable(/** @type {string} */ file, /** @type {string} */ line, { fsync = true } = {}) {
-  await mkdir(dirname(file), { recursive: true });
-  const h = await open(file, 'a');
+/**
+ * Append one line durably (open in append mode, write, fsync, close). On a write or fsync failure the file is
+ * rolled back to its previous size (or removed when newly created), so a failed append never leaves a half line.
+ */
+export async function appendLineDurable(/** @type {string} */ file, /** @type {string} */ line, { fsync = true, io = {} } = {}) {
+  const fs = { mkdir, open, unlink, stat, ...io };
+  await fs.mkdir(dirname(file), { recursive: true });
+  let existed = true;
+  try { await fs.stat(file); } catch (e) { if (/** @type {any} */ (e)?.code === 'ENOENT') existed = false; else throw e; }
+  const h = await fs.open(file, 'a+');
+  let prevSize = 0;
   try {
+    const st = await h.stat();
+    prevSize = st && typeof st.size === 'number' ? st.size : 0;
     await h.writeFile(line.endsWith('\n') ? line : `${line}\n`);
     if (fsync) await h.sync();
-  } finally {
-    await h.close();
+  } catch (e) {
+    try { await h.close(); } catch {}
+    if (existed) {
+      /* Windows refuses to truncate an append-mode handle; roll back through a separate read/write handle. */
+      try {
+        const t = await fs.open(file, 'r+');
+        try { await t.truncate(prevSize); } finally { try { await t.close(); } catch {} }
+      } catch {}
+    } else {
+      try { await fs.unlink(file); } catch {}
+    }
+    throw e;
   }
+  await h.close();
   return { durability: fsync ? 'synced' : 'best-effort' };
 }
 
