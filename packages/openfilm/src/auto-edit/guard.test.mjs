@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { filmHtml, readFilmFile } from '../film-doc.mjs';
 import { AutoEditError, filmHashOf, filmRevOf } from './core.mjs';
 import { operationDir } from './commit.mjs';
@@ -724,5 +725,59 @@ test('T3 unknown requirement kinds block related writes with severity unknown', 
     /* no semantic change → no hit */
     const quiet = await runGuard({ root, before, after: structuredClone(before), ops: [], taskId });
     assert.equal(quiet.ok, true);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('T4 preserve-file baseline-required and file-changed hits block dry-run and apply', async () => {
+  const root = await project();
+  try {
+    const taskId = await writeTask(root, [{ id: 'notes', kind: 'preserve-file', path: 'captions/zh.vtt' }]);
+    const ops = MOVE_FACE;
+    const beforeHtml = await readFile(join(root, 'film.html'), 'utf8');
+    for (const dryRun of [true, false]) {
+      await assert.rejects(() => runOpsWrite(root, {
+        io: { authorize: HOST }, opId: `op_t4_unbound_${dryRun}`, ops, requestedBaseHash: BASE_HASH, dryRun, taskId, baseRequired: true,
+      }), (err) => {
+        assert.equal(err.code, 'preserve-hit');
+        assert.equal(err.exitCode, 4);
+        assert.equal(err.data.reason, 'baseline-required');
+        assert.equal(err.data.requirementId, 'notes');
+        assert.equal(err.data.path, 'captions/zh.vtt');
+        assert.equal(err.data.nextActions[0], 'bind-file');
+        const hit = err.data.hits[0];
+        assert.equal(hit.requirementId, 'notes');
+        assert.equal(hit.source, 'task');
+        assert.equal(hit.property, 'file-sha256');
+        assert.equal(hit.severity, 'block');
+        return true;
+      });
+    }
+    assert.equal(await readFile(join(root, 'film.html'), 'utf8'), beforeHtml);
+    const sha = createHash('sha256').update('WEBVTT\n').digest('hex');
+    const boundTask = await writeTask(root, [{ id: 'notes', kind: 'preserve-file', path: 'captions/zh.vtt', sha256: sha }]);
+    const ok = await runOpsWrite(root, {
+      io: { authorize: HOST }, opId: 'op_t4_bound_ok', ops, requestedBaseHash: BASE_HASH, dryRun: true, taskId: boundTask, baseRequired: true,
+    });
+    assert.equal(ok.ok, true);
+    assert.deepEqual(ok.hits, []);
+    await writeFile(join(root, 'captions', 'zh.vtt'), 'WEBVTT\n00:00.000 --> 00:01.000\nhi\n');
+    for (const dryRun of [true, false]) {
+      await assert.rejects(() => runOpsWrite(root, {
+        io: { authorize: HOST }, opId: `op_t4_changed_${dryRun}`, ops, requestedBaseHash: BASE_HASH, dryRun, taskId: boundTask, baseRequired: true,
+      }), (err) => {
+        assert.equal(err.code, 'preserve-hit');
+        assert.equal(err.exitCode, 4);
+        assert.equal(err.data.reason, 'file-changed');
+        assert.equal(err.data.expected, sha);
+        const hit = err.data.hits[0];
+        assert.equal(hit.requirementId, 'notes');
+        assert.equal(hit.source, 'task');
+        assert.equal(hit.property, 'file-sha256');
+        assert.equal(hit.severity, 'block');
+        assert.equal(hit.expected, sha);
+        assert.notEqual(hit.actual, sha);
+        return true;
+      });
+    }
   } finally { await rm(root, { recursive: true, force: true }); }
 });

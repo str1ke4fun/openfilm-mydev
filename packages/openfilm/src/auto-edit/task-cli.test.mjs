@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { filmHtml } from '../film-doc.mjs';
 import { filmHashOf } from './core.mjs';
 import { taskCli } from './task-cli.mjs';
@@ -232,5 +233,58 @@ test('task review / deliver delegate to ./review.mjs or report not-available', a
         if (env && env.ok === false) assert.notEqual(env.error?.code, 'not-available');
       }
     }
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('T4 task bind-file CLI needs-confirm, binds, replays and reports stale and file-changed', async () => {
+  const root = await project();
+  try {
+    await writeFile(join(root, 'notes.txt'), 'notes');
+    const input = { ...TASK_INPUT, requirements: [{ id: 'notes', kind: 'preserve-file', path: 'notes.txt' }] };
+    await writeFile(join(root, 'bind-input.json'), JSON.stringify(input));
+    let c = capture(root);
+    assert.equal(await taskCli(['create', '--input', 'bind-input.json', '--json'], c.io), 0);
+    const taskId = JSON.parse(c.out[0]).data.taskId;
+    c = capture(root);
+    let code = await taskCli(['bind-file', '--task', taskId, '--requirement', 'notes', '--expected-rev', '1', '--json'], c.io);
+    assert.equal(code, 4);
+    let env = JSON.parse(c.out[0]);
+    assert.equal(env.schema, 'openfilm.task/1');
+    assert.equal(env.ok, false);
+    assert.equal(env.error.code, 'needs-confirm');
+    assert.equal(env.error.details.confirm.required, true);
+    assert.match(env.error.details.confirm.token, /^[0-9a-f]{12}$/);
+    const token = env.error.details.confirm.token;
+    assert.deepEqual(env.error.details.confirm.summary, {
+      taskId, requirementId: 'notes', path: 'notes.txt',
+      sha256: createHash('sha256').update('notes').digest('hex'), size: 5, expectedRev: 1,
+    });
+    c = capture(root);
+    code = await taskCli(['bind-file', '--task', taskId, '--requirement', 'notes', '--expected-rev', '1', '--confirm', token, '--json'], c.io);
+    assert.equal(code, 0);
+    env = JSON.parse(c.out[0]);
+    assert.equal(env.ok, true);
+    assert.equal(env.data.replayed, false);
+    assert.equal(env.data.taskRev, 2);
+    assert.equal(env.data.seq, 1);
+    c = capture(root);
+    code = await taskCli(['bind-file', '--task', taskId, '--requirement', 'notes', '--expected-rev', '1', '--confirm', token, '--json'], c.io);
+    assert.equal(code, 0);
+    env = JSON.parse(c.out[0]);
+    assert.equal(env.data.replayed, true);
+    assert.equal(env.data.taskRev, 2);
+    c = capture(root);
+    code = await taskCli(['bind-file', '--task', taskId, '--requirement', 'notes', '--expected-rev', '2', '--sha256', 'b'.repeat(64), '--json'], c.io);
+    assert.equal(code, 4);
+    env = JSON.parse(c.out[0]);
+    assert.equal(env.error.code, 'file-changed');
+    c = capture(root);
+    code = await taskCli(['bind-file', '--task', taskId, '--requirement', 'notes', '--expected-rev', '1', '--json'], c.io);
+    assert.equal(code, 3);
+    env = JSON.parse(c.out[0]);
+    assert.equal(env.error.code, 'task-stale');
+    c = capture(root);
+    assert.equal(await taskCli(['--help'], c.io), 0);
+    assert.match(c.out[0], /bind-file/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

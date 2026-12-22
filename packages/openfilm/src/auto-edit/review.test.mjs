@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -803,4 +803,19 @@ test('taskReviewCli and taskDeliverCli: envelopes, text mode, help, exit codes a
   assert.ok(textIo.out.length >= 1);
   assert.match(textIo.out.join('\n'), /task deliver/);
   assert.equal(textIo.err.length, 0);
+});
+
+test('T4 review keeps expected-hash-missing unverified for unbound preserve-file and points to bind-file', async () => {
+  const { root, taskId } = await makeProject({
+    files: { 'notes.txt': 'notes' },
+    task: { requirements: [{ id: 'notes', kind: 'preserve-file', path: 'notes.txt' }] },
+  });
+  try {
+    const v = await review.verifyRequirements(root, { taskId });
+    const row = v.requirements.find((r) => r.id === 'notes');
+    assert.equal(row.state, 'unverified');
+    assert.equal(row.reason, 'expected-hash-missing');
+    assert.ok(Array.isArray(row.nextActions));
+    assert.ok(row.nextActions.includes('bind-file'));
+  } finally { await rm(root, { recursive: true, force: true }); }
 });

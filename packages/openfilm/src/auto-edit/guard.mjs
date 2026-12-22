@@ -4,7 +4,7 @@
  * before/after comparison), fail-closed approved-plan preserve loading and the combined `runGuard` used by the
  * edit apply/undo paths and by other core callers. Core auto-edit module: no plugin imports.
  */
-import { AutoEditError, canonicalJson } from './core.mjs';
+import { AutoEditError, canonicalJson, safeProjectPath, sha256File } from './core.mjs';
 import { readTask } from './tasks.mjs';
 import { checkGate } from './edits.mjs';
 import { planView } from '../plan.mjs';
@@ -157,8 +157,24 @@ export function preserveHitsFor(beforeValue, afterValue, classes, preserve) {
 /** Build the typed `preserve-hit` error (exit 4). @param {any[]} preserveHits */
 export function preserveHitError(preserveHits) {
   const label = (/** @type {any} */ h) => `${h.clipId ?? h.object?.clipId ?? h.object?.path ?? h.requirementId} (${h.reason ?? h.property})`;
+  const reasons = new Set(preserveHits.map((/** @type {any} */ h) => h?.reason).filter((/** @type {any} */ r) => typeof r === 'string'));
+  const shared = reasons.size === 1 ? [...reasons][0] : null;
+  /** @type {Record<string, any>} */
+  const data = { code: 'preserve-hit', preserveHits, hits: preserveHits };
+  if (shared) data.reason = shared;
+  const first = preserveHits[0];
+  if (first && (preserveHits.length === 1 || shared === 'baseline-required' || shared === 'file-changed')) {
+    if (first.requirementId !== undefined) data.requirementId = first.requirementId;
+    if (first.object?.path !== undefined) data.path = first.object.path;
+    if (first.expected !== undefined) data.expected = first.expected;
+    if (first.actual !== undefined) data.actual = first.actual;
+    if (shared === 'baseline-required') data.nextActions = ['bind-file'];
+  }
   return new AutoEditError('preserve-hit', `the edit touches preserved content: ${preserveHits.map(label).join(', ')}`, {
-    exitCode: 4, where: 'preserve', retryable: false, data: { code: 'preserve-hit', preserveHits, hits: preserveHits },
+    exitCode: 4, where: 'preserve', retryable: false,
+    ...(data.expected !== undefined ? { expected: data.expected } : {}),
+    ...(data.actual !== undefined ? { actual: data.actual } : {}),
+    data,
   });
 }
 
@@ -358,7 +374,7 @@ function requirementRange(req) {
  * schema. Unknown requirement kinds block the write with `severity:'unknown'`.
  * @param {any} before @param {any} after @param {any} task
  */
-function taskRequirementHits(before, after, task) {
+async function taskRequirementHits(root, before, after, task) {
   if (!task) return { hits: [], affectedRanges: [], outsideRanges: [] };
   const requirements = Array.isArray(task.requirements) ? task.requirements : [];
   const gate = checkGate({ baseValue: before, afterValue: after, requirements });
@@ -400,6 +416,34 @@ function taskRequirementHits(before, after, task) {
       hits.push({
         requirementId: v.requirementId ?? path, source: 'task', object: { path }, property,
         before: v.before ?? null, after: v.after ?? null, range: null, severity: 'block', reason: v.reason,
+      });
+    }
+  }
+  /* preserve-file baseline binding: a missing digest blocks with baseline-required; a mismatched digest blocks with file-changed */
+  for (const req of requirements) {
+    if (!req || typeof req !== 'object' || String(req.kind ?? '') !== 'preserve-file') continue;
+    const path = typeof req.path === 'string' ? req.path.trim().replace(/\\/g, '/') : '';
+    if (!path) continue;
+    const reqId = req.id ?? path;
+    const rawSha = req.sha256 ?? req.hash ?? req.expectedHash ?? null;
+    const declared = typeof rawSha === 'string' ? rawSha.trim().toLowerCase().replace(/^sha256:/, '') : null;
+    if (!declared) {
+      hits.push({
+        requirementId: reqId, source: 'task', object: { path }, property: 'file-sha256',
+        before: null, after: null, range: null, severity: 'block', reason: 'baseline-required',
+      });
+      continue;
+    }
+    let actual = null;
+    try {
+      const abs = await safeProjectPath(root, path, { allowMissing: false });
+      actual = (await sha256File(abs)).replace(/^sha256:/, '').toLowerCase();
+    } catch { actual = null; }
+    if (actual !== declared) {
+      hits.push({
+        requirementId: reqId, source: 'task', object: { path }, property: 'file-sha256',
+        before: declared, after: actual, expected: declared, actual, range: null, severity: 'block',
+        reason: actual === null ? 'file-missing' : 'file-changed',
       });
     }
   }
@@ -445,7 +489,7 @@ export async function runGuard({
       task = null;
     }
   }
-  const taskInfo = taskRequirementHits(before, after, task);
+  const taskInfo = await taskRequirementHits(root, before, after, task);
   const lockedViolations = checkLockedTracks({ before, ops, after });
   const hits = [...taskInfo.hits, ...planHits];
   const preserve = { status: preserveInfo.status, warnings: [...(preserveInfo.warnings ?? [])] };

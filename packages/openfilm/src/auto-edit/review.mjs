@@ -1130,7 +1130,7 @@ export async function verifyRequirements(root, options = /** @type {any} */ ({})
       const snap = await readSnapshot(project, { taskId, target: targetSpec });
       const asset = (snap.manifest.assets ?? []).find((a) => normRel(String(a.path ?? '')) === rel);
       if (asset?.sha256) want = normalizeHash(asset.sha256);
-      if (!want) return { state: 'unverified', reason: 'expected-hash-missing', where: rel, evidence: { fileHash: hash } };
+      if (!want) return { state: 'unverified', reason: 'expected-hash-missing', where: rel, evidence: { fileHash: hash }, nextActions: ['bind-file'] };
     }
     if (hash !== want) return { state: 'fail', reason: 'file-changed', where: rel, expected: want, actual: hash };
     return { state: 'pass', where: rel, evidence: { fileHash: hash, ...(art ? { artifactId: art.artifactId } : {}) } };
@@ -1727,7 +1727,7 @@ export async function verifyRequirements(root, options = /** @type {any} */ ({})
     if (!out || typeof out !== 'object') out = { state: 'unverified', reason: 'requirement-error' };
     /** @type {Record<string, any>} */
     const row = { id: req.id, kind: req.kind, ...(req.clip ? { clip: req.clip } : {}), ...(req.path ? { path: req.path } : {}), required, state: out.state };
-    for (const key of ['reason', 'message', 'expected', 'actual', 'measured', 'evidence', 'reasons', 'where', 'detail', 'limitations']) {
+    for (const key of ['reason', 'message', 'expected', 'actual', 'measured', 'evidence', 'reasons', 'where', 'detail', 'limitations', 'nextActions']) {
       if (out[key] !== undefined) row[key] = out[key];
     }
     results.push(row);
@@ -2348,7 +2348,7 @@ export async function deliverTask(root, options = /** @type {any} */ ({})) {
     : uniqueReasons.some((r) => r.code === 'stale') ? 'stale'
       : uniqueReasons.some((r) => r.code === 'unmet') ? 'needs-revision'
         : uniqueReasons.length ? 'pending' : 'ready';
-  const reqSummary = state.requirements.requirements.map((r) => ({ id: r.id, kind: r.kind, required: r.required !== false, state: r.state, ...(r.reason ? { reason: r.reason } : {}) }));
+  const reqSummary = state.requirements.requirements.map((r) => ({ id: r.id, kind: r.kind, required: r.required !== false, state: r.state, ...(r.reason ? { reason: r.reason } : {}), ...(r.nextActions ? { nextActions: r.nextActions } : {}) }));
   const dlSummary = state.deliverables.map((d) => ({ id: d.id, kind: d.kind, axis: d.axis, ...(d.path ? { path: d.path } : {}), artifactId: d.artifactId ?? null, state: d.state, reason: d.reason ?? null }));
 
   if (!managed) {

@@ -752,6 +752,9 @@ export function opsHashOf(/** @type {unknown} */ ops) {
  * @param {string} baseHash @param {unknown} ops
  */
 export function confirmToken(baseHash, ops) {
+  if (ops === undefined && baseHash && typeof baseHash === 'object') {
+    return sha256Hex(`openfilm.confirm/v1:${canonicalJson(baseHash)}`).slice(0, 12);
+  }
   const base = String(baseHash ?? '');
   return sha256Hex(`${base}${opsHashOf(ops)}`).slice(0, 12);
 }

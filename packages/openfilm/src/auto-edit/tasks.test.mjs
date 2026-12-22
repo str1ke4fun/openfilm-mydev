@@ -4,10 +4,12 @@ import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { filmHtml } from '../film-doc.mjs';
 import { filmHashOf, filmRevOf } from './core.mjs';
+import { confirmToken } from './edits.mjs';
 import {
-  TASK_INPUT_SCHEMA, TASK_PROGRESS_SCHEMA, TASK_SCHEMA, amendTask, cancelTask, createTask, openTask, readTask,
+  TASK_INPUT_SCHEMA, TASK_PROGRESS_SCHEMA, TASK_SCHEMA, amendTask, bindFileBaseline, cancelTask, createTask, openTask, readTask,
   resumeTask, scanOperations, setPhase, taskStatus, updateProgress, validateTaskInput,
 } from './tasks.mjs';
 
@@ -464,5 +466,96 @@ test('scanOperations ignores other tasks and reports resolved entries', async ()
     assert.deepEqual(scan.all.map((e) => e.opId), ['op-a', 'op-b']);
     assert.deepEqual(scan.pending.map((e) => e.opId), ['op-a']); // op-b resolved by recover; a non-resolved 'intent' event keeps op-a pending
     assert.equal(scan.all.find((e) => e.opId === 'op-a').baseHash, `sha256:${'b'.repeat(64)}`); // raw hex normalized
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('T4 preserve-file requirements normalize sha256 and validate path', async () => {
+  const root = await project();
+  try {
+    const sha = createHash('sha256').update('notes').digest('hex');
+    const ok = await createTask(root, taskInput({ requirements: [{ id: 'notes', kind: 'preserve-file', path: 'notes.txt', hash: `SHA256:${sha.toUpperCase()}` }] }));
+    assert.equal(ok.task.requirements[0].sha256, sha);
+    assert.equal(ok.task.requirements[0].hash, undefined);
+    for (const bad of [
+      { requirements: [{ id: 'notes', kind: 'preserve-file', path: 'notes.txt', sha256: 'xyz' }] },
+      { requirements: [{ id: 'notes', kind: 'preserve-file', path: 'notes.txt', expectedHash: 'a'.repeat(63) }] },
+      { requirements: [{ id: 'notes', kind: 'preserve-file', sha256: sha }] },
+      { requirements: [{ id: 'notes', kind: 'preserve-file', path: '  ' }] },
+    ]) {
+      await assert.rejects(() => createTask(root, taskInput(bad)), (err) => {
+        assert.equal(err.code, 'invalid-arguments');
+        assert.equal(err.exitCode, 2);
+        return true;
+      });
+    }
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('T4 bindFileBaseline confirms, binds, replays idempotently and amend clears the binding', async () => {
+  const root = await project();
+  try {
+    await writeFile(join(root, 'notes.txt'), 'notes');
+    const sha = createHash('sha256').update('notes').digest('hex');
+    const created = await createTask(root, taskInput({ requirements: [{ id: 'notes', kind: 'preserve-file', path: 'notes.txt' }] }));
+    const taskId = created.taskId;
+    await assert.rejects(() => bindFileBaseline(root, { taskId, requirementId: 'notes', expectedRev: 2 }), (err) => {
+      assert.equal(err.code, 'task-stale'); assert.equal(err.exitCode, 3); return true;
+    });
+    await assert.rejects(() => bindFileBaseline(root, { taskId, requirementId: 'notes', expectedRev: 1, sha256: 'b'.repeat(64) }), (err) => {
+      assert.equal(err.code, 'file-changed'); assert.equal(err.exitCode, 4); return true;
+    });
+    assert.equal((await readTask(root, taskId)).task.taskRev, 1);
+    let pending = null;
+    await assert.rejects(() => bindFileBaseline(root, { taskId, requirementId: 'notes', expectedRev: 1 }), (err) => {
+      assert.equal(err.code, 'needs-confirm'); assert.equal(err.exitCode, 4);
+      const c = err.data.confirm;
+      assert.equal(c.required, true);
+      assert.match(c.token, /^[0-9a-f]{12}$/);
+      assert.deepEqual(c.summary, { taskId, requirementId: 'notes', path: 'notes.txt', sha256: sha, size: 5, expectedRev: 1 });
+      assert.equal(c.token, confirmToken({ action: 'task.bind-file', ...c.summary }));
+      pending = c; return true;
+    });
+    await assert.rejects(() => bindFileBaseline(root, { taskId, requirementId: 'notes', expectedRev: 1, confirm: '000000000000' }), (err) => {
+      assert.equal(err.code, 'needs-confirm'); assert.equal(err.exitCode, 4); return true;
+    });
+    const bound = await bindFileBaseline(root, { taskId, requirementId: 'notes', expectedRev: 1, confirm: pending.token, actor: 'person-1', now: Date.UTC(2026, 11, 18, 9, 0, 0) });
+    assert.equal(bound.replayed, false);
+    assert.equal(bound.taskRev, 2);
+    assert.equal(bound.seq, 1);
+    assert.equal(bound.requirement.sha256, sha);
+    assert.equal(bound.requirement.size, 5);
+    assert.equal(bound.requirement.boundSource, 'user-confirm');
+    assert.equal(bound.requirement.boundBy, 'person-1');
+    assert.equal(bound.requirement.boundAt, '2026-12-18T09:00:00.000Z');
+    assert.equal(bound.requirement.boundRev, 2);
+    const stored = await readTask(root, taskId);
+    assert.equal(stored.task.taskRev, 2);
+    assert.equal(stored.progress.seq, 1);
+    assert.equal(stored.task.requirements[0].sha256, sha);
+    const replay = await bindFileBaseline(root, { taskId, requirementId: 'notes', expectedRev: 1, confirm: pending.token });
+    assert.equal(replay.replayed, true);
+    assert.equal(replay.taskRev, 2);
+    assert.equal((await readTask(root, taskId)).task.taskRev, 2);
+    assert.equal((await readTask(root, taskId)).progress.seq, 1);
+    const amended = await amendTask(root, taskId, { expectedRev: 2, input: { requirements: [{ id: 'notes', kind: 'preserve-file', path: 'other.txt' }] } });
+    assert.equal(amended.taskRev, 3);
+    assert.equal(amended.progress.seq, 2);
+    assert.deepEqual(amended.warnings, ['baseline-cleared']);
+    const req = amended.task.requirements[0];
+    assert.equal(req.path, 'other.txt');
+    assert.equal(req.sha256, undefined);
+    assert.equal(req.boundSource, undefined);
+    assert.equal(req.boundAt, undefined);
+    assert.equal(req.boundRev, undefined);
+    await writeFile(join(root, 'other.txt'), 'other');
+    const sha2 = createHash('sha256').update('changed-version').digest('hex');
+    let token2 = null;
+    await assert.rejects(() => bindFileBaseline(root, { taskId, requirementId: 'notes', expectedRev: 3 }), (err) => {
+      token2 = err.data.confirm.token; return err.code === 'needs-confirm';
+    });
+    await bindFileBaseline(root, { taskId, requirementId: 'notes', expectedRev: 3, confirm: token2 });
+    const am2 = await amendTask(root, taskId, { expectedRev: 4, input: { requirements: [{ id: 'notes', kind: 'preserve-file', path: 'other.txt', sha256: sha2 }] } });
+    assert.deepEqual(am2.warnings, ['baseline-cleared']);
+    assert.equal(am2.task.requirements[0].sha256, undefined);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

@@ -9,7 +9,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { AutoEditError, asAutoEditError, errorEnvelope, envelope, findProjectRoot } from './core.mjs';
-import { TASK_ENVELOPE_SCHEMA, amendTask, cancelTask, createTask, resumeTask, taskStatus } from './tasks.mjs';
+import { TASK_ENVELOPE_SCHEMA, amendTask, bindFileBaseline, cancelTask, createTask, resumeTask, taskStatus } from './tasks.mjs';
 
 export const TASK_CLI_HELP = `openfilm task — plan and track auto-edit tasks
 
@@ -17,6 +17,7 @@ usage:
   openfilm task create --input <file> [--json]
   openfilm task status <taskId> [--json]
   openfilm task amend <taskId> --expected-rev <n> --input <file> [--json]
+  openfilm task bind-file --task <taskId> --requirement <reqId> --expected-rev <n> [--sha256 <hex>] [--confirm <token>] [--json]
   openfilm task resume <taskId> [--json]
   openfilm task cancel <taskId> [--json]
   openfilm task review ... [--json]     (delegated to the review module)
@@ -182,6 +183,19 @@ export async function taskCli(argv = [], io = {}) {
       const result = await amendTask(root, opts._[0], { expectedRev, input, now: Date.now() });
       data = result;
       human = `task ${result.taskId} amended to rev ${result.taskRev}`;
+      if (Array.isArray(result.warnings) && result.warnings.length) human += ` (warnings: ${result.warnings.join(', ')})`;
+    } else if (sub === 'bind-file') {
+      const opts = parseArgs(rest, { values: ['task', 'requirement', 'expected-rev', 'sha256', 'confirm'] });
+      if (typeof opts.task !== 'string' || !opts.task.trim()) throw argError('bind-file requires --task <taskId>', '--task');
+      if (typeof opts.requirement !== 'string' || !opts.requirement.trim()) throw argError('bind-file requires --requirement <reqId>', '--requirement');
+      const expectedRev = parseExpectedRev(opts['expected-rev']);
+      const result = await bindFileBaseline(root, {
+        taskId: opts.task.trim(), requirementId: opts.requirement.trim(), expectedRev,
+        sha256: opts.sha256 ?? null, confirm: opts.confirm ?? null,
+        actor: /** @type {any} */ (io)?.env?.OPENFILM_ACTOR ?? null, now: Date.now(),
+      });
+      data = result;
+      human = `task ${result.taskId} requirement ${result.requirementId} bound to ${result.sha256} at rev ${result.taskRev}${result.replayed ? ' (replayed)' : ''}`;
     } else if (sub === 'resume') {
       const opts = parseArgs(rest, { allowPositionals: true });
       if (opts._.length !== 1) throw argError('resume needs exactly one <taskId>', 'taskId', opts._);
@@ -198,7 +212,7 @@ export async function taskCli(argv = [], io = {}) {
         ? `task ${result.taskId} cancelled`
         : `task ${result.taskId} not cancelled: ${result.reason} (${result.pendingOperations.map((p) => p.opId).join(', ')}); reconcile the in-flight operations first`;
     } else {
-      throw argError(`unknown task subcommand "${sub}"; expected create, status, amend, resume, cancel, review or deliver`, 'subcommand', sub);
+      throw argError(`unknown task subcommand "${sub}"; expected create, status, amend, bind-file, resume, cancel, review or deliver`, 'subcommand', sub);
     }
 
     const nextActions = Array.isArray(data?.nextActions) ? data.nextActions : [];
@@ -214,6 +228,10 @@ export async function taskCli(argv = [], io = {}) {
       outLine(io, JSON.stringify(errorEnvelope({ schema: TASK_ENVELOPE_SCHEMA, command, error: err })));
     } else {
       errLine(io, `openfilm task: ${err.code}: ${err.message}`);
+      if (err.code === 'needs-confirm' && /** @type {any} */ (err)?.data?.confirm) {
+        const conf = /** @type {any} */ (err).data.confirm;
+        errLine(io, `confirm token: ${conf.token}`);
+      }
     }
     return typeof err.exitCode === 'number' ? err.exitCode : 1;
   }
