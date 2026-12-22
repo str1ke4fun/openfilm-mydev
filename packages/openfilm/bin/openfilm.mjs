@@ -19,6 +19,7 @@ ${[
   '  openfilm manifest [project]          the project\'s asset manifest: scan, --write, or --check (.film/assets.json)',
   '  openfilm observe snapshot|uses|sources|window|sample   read the film, source mappings and windows (--json)',
   '  openfilm context project|material    bounded project/material context for an agent (--json)',
+  '  openfilm auto-edit doctor --project <path>   read-only host, binding, protocol and capability report (--json)',
   '  openfilm task    create|status|amend|resume|cancel|review|deliver   task lifecycle, review and delivery (--json)',
   '  openfilm edit    apply|add|look|move|trim|split|remove|speed|volume|track|log|undo   edit by clip id with CAS (--json)',
   '  openfilm trial   create|propose|preview|compare|commit|status|discard|refresh|undo   candidates, previews and commits (--json)',
@@ -196,7 +197,7 @@ const keptNotice = async (/** @type {string} */ from = '.') => {
 };
 /* a command a plugin brings (src/plugin-commands.mjs): every word after its name is its own, as typed. OpenFilm's own
    commands are never a plugin's */
-const AUTO_EDIT = ['observe', 'context', 'task', 'edit', 'trial', 'plan', 'review', 'experience'];
+const AUTO_EDIT = ['observe', 'context', 'task', 'edit', 'trial', 'plan', 'review', 'experience', 'auto-edit'];
 const OWN = ['open', 'look', 'render', 'get', 'inspect', 'breakdown', 'manifest', 'models', 'skills', 'skill', 'update', 'doctor', ...AUTO_EDIT];
 const ofPlugin = RAW[0] && !RAW[0].startsWith('-') && !OWN.includes(RAW[0])
   ? await (await import('../src/plugin-commands.mjs')).runPluginCommand(RAW, RUN) : null;

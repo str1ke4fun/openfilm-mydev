@@ -9,9 +9,10 @@
  * and retry), 4 needs a person or the plan layer to decide.
  */
 import { AutoEditError, errorEnvelope, envelope } from './core.mjs';
+import { renderHelp } from './command-registry.mjs';
 
 /** Top-level command names this router owns. */
-export const AUTO_EDIT_COMMANDS = ['observe', 'context', 'task', 'edit', 'trial', 'plan', 'review', 'experience'];
+export const AUTO_EDIT_COMMANDS = ['observe', 'context', 'task', 'edit', 'trial', 'plan', 'review', 'experience', 'auto-edit'];
 
 /** @type {Record<string, () => Promise<(argv: string[], io: { cwd?: string, out?: (line: string) => void, err?: (line: string) => void }) => Promise<number>> >} */
 const LOADERS = {
@@ -23,6 +24,7 @@ const LOADERS = {
   plan: () => import('../plan-cli.mjs').then((m) => m.planCli),
   review: () => import('../review-cli.mjs').then((m) => m.reviewCli),
   experience: () => import('./experience-cli.mjs').then((m) => m.experienceCli),
+  'auto-edit': () => import('./doctor-cli.mjs').then((m) => m.doctorCli),
 };
 
 /** Short usage printed for `openfilm <command> --help` and as the family's overview. */
@@ -114,6 +116,7 @@ openfilm review status [--json]
 
   Search published local experience packages (text and structure routes fused by RRF),
   filtered by authorization and the revocation ledger.`,
+  'auto-edit': renderHelp('auto-edit'),
 };
 
 /**
