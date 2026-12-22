@@ -531,3 +531,101 @@ test('materialContext re-reads once when the snapshot changed and reports snapsh
   assert.equal(result.nextActions.includes('retry-context'), true);
   assert.equal(result.materials.length, 1);
 });
+
+test('material query: Chinese names and descriptions hit; zero hits vs unsupported fields and unreadable indexes are distinguished (44-file Wingman fixture)', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'openfilm-context-wingman-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const entries = Array.from({ length: 44 }, (_, i) => ({
+    id: `e${i}`,
+    path: i === 0 ? 'assets/library/01_takeoff/起飞甲板.mp4' : `assets/library/01_takeoff/shot-${String(i).padStart(2, '0')}.mp4`,
+    kind: 'video',
+    role: i === 0 ? '甲板待发' : '画面',
+    beat: i === 0 ? '起飞' : '飞行',
+    note: i === 0 ? '航母甲板晨光' : '普通素材描述',
+    ...(i === 0 ? { internalMemo: '只存在于未注册字段的暗号' } : {}),
+  }));
+  await writeFiles(root, {
+    'film.html': filmHtml({ stage: { w: 320, h: 180 }, tracks: [] }),
+    'assets/library.json': JSON.stringify({ schema: 'openfilm.library/1', entries }),
+  });
+
+  // Chinese filename hits through the registered file-name category (library.path).
+  const byName = await materialContext(root, { query: '起飞甲板' });
+  assert.equal(byName.status, 'ok');
+  assert.equal(byName.materials.length, 1);
+  assert.equal(byName.materials[0].ref, 'assets/library/01_takeoff/起飞甲板.mp4');
+  assert.ok(byName.materials[0].hits.some((h) => h.category === 'file-name' && h.field === 'library.path' && /起飞甲板/.test(h.matchedText)));
+  assert.equal(byName.query.totalFiles, 44);
+  assert.deepEqual(byName.query.categories, ['file-name', 'human-description', 'transcript', 'generation-prompt', 'model-description']);
+  assert.ok(byName.query.searchableFields > 0);
+  assert.equal(byName.query.zeroHits, false);
+  assert.equal(byName.query.indexStatus, 'ok');
+  assert.equal(byName.query.indexComplete, true);
+  assert.equal(byName.query.skipped.some((s) => s.reason === 'unsupported-field' && s.field === 'assets/library.json.internalMemo'), true);
+
+  // Chinese human description hits through Wingman's registered note/role/beat keys.
+  const byNote = await materialContext(root, { query: '晨光' });
+  assert.equal(byNote.materials.length, 1);
+  assert.ok(byNote.materials[0].hits.some((h) => h.category === 'human-description' && h.field === 'library.note'));
+  const byRole = await materialContext(root, { query: '甲板待发' });
+  assert.ok(byRole.materials[0].hits.some((h) => h.category === 'human-description' && h.field === 'library.role'));
+
+  // Chinese text only in an unsupported field does not match; the skip is explicit with a reason.
+  const hidden = await materialContext(root, { query: '暗号' });
+  assert.equal(hidden.status, 'ok');
+  assert.equal(hidden.materials.length, 0);
+  assert.equal(hidden.query.zeroHits, true);
+  assert.equal(hidden.query.indexStatus, 'ok');
+  assert.equal(hidden.query.totalFiles, 44);
+  assert.ok(hidden.query.skipped.length >= 1);
+  assert.deepEqual(
+    hidden.query.skipped.find((s) => s.field === 'assets/library.json.internalMemo'),
+    { source: 'assets/library.json', ref: 'assets/library/01_takeoff/起飞甲板.mp4', field: 'assets/library.json.internalMemo', reason: 'unsupported-field' },
+  );
+  assert.equal(hidden.coverage.complete, false, 'zero hits never claim full coverage');
+  assert.equal(hidden.coverage.negativeInference, false);
+  assert.ok(hidden.nextActions.includes('widen-query'));
+
+  // A plain zero-hit query still reports searched categories, registered and searchable counts and skip reasons.
+  const none = await materialContext(root, { query: '没有这个词' });
+  assert.equal(none.status, 'ok');
+  assert.equal(none.materials.length, 0);
+  assert.equal(none.query.zeroHits, true);
+  assert.equal(none.query.totalFiles, 44);
+  assert.equal(none.query.searchableFields, hidden.query.searchableFields);
+  assert.equal(none.query.indexStatus, 'ok');
+  assert.ok(none.query.skipped.some((s) => s.reason === 'unsupported-field'));
+
+  // Restricting fields narrows the reported categories but keeps the same diagnostics shape.
+  const onlyName = await materialContext(root, { query: '晨光', fields: 'file-name' });
+  assert.equal(onlyName.materials.length, 0);
+  assert.deepEqual(onlyName.query.categories, ['file-name']);
+  assert.equal(onlyName.query.zeroHits, true);
+  assert.ok(onlyName.query.skipped.some((s) => s.reason === 'unsupported-field' && s.field === 'assets/library.json.internalMemo'));
+
+  assert.equal(byName.coverage.searchableFields, byName.query.searchableFields);
+  assert.equal(byName.coverage.indexStatus, 'ok');
+});
+
+test('material query: an unreadable index is partial and distinguishable from a clean zero-hit search', async (t) => {
+  const { root } = await richProject(t);
+  const corrupt = `.film/analysis/${TAKE_SHA}/look/desc.v1.json`;
+  await writeFile(join(root, corrupt), '{not json');
+
+  // Existing hits are still returned, but the search reports that part of the index was unreadable.
+  const hit = await materialContext(root, { query: 'door' });
+  assert.equal(hit.status, 'partial');
+  assert.equal(hit.query.indexStatus, 'partial');
+  assert.equal(hit.query.indexComplete, false);
+  assert.ok(hit.query.skipped.some((s) => s.reason === 'unreadable-analysis' && s.field === corrupt));
+  assert.ok(hit.coverage.limitations.some((l) => l.includes('unreadable')));
+  assert.ok(hit.materials.some((m) => m.ref === 'assets/take.mp4'));
+
+  // Zero hits on a broken index is not the same as a clean zero-hit search.
+  const zero = await materialContext(root, { query: 'zzzznotfound' });
+  assert.equal(zero.status, 'partial');
+  assert.equal(zero.query.zeroHits, true);
+  assert.equal(zero.query.indexStatus, 'partial');
+  assert.ok(zero.query.skipped.some((s) => s.reason === 'unreadable-analysis'));
+  assert.ok(zero.nextActions.includes('retry-context'));
+});

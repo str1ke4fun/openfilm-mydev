@@ -244,3 +244,25 @@ test('context material pages by cursor and a stale paging cursor maps to an exit
   assert.equal(await contextCli(['material', '--query', 'assets', '--limit', '1', '--cursor', firstEnv.data.page.nextCursor], staleHuman.io), 1);
   assert.match(staleHuman.err[0], /cursor-stale/);
 });
+
+test('context material query human output reports categories, counts, zero hits and skip reasons', async (t) => {
+  const root = await project(t);
+  await writeFile(join(root, 'assets', 'library.json'), JSON.stringify({
+    schema: 'openfilm.library/1',
+    entries: [
+      { id: 'deck', path: 'assets/甲板.mp4', kind: 'video', note: '航母甲板晨光', internalMemo: '未登记的暗号' },
+      { id: 'other', path: 'assets/other.mp4', kind: 'video', note: '普通画面' },
+    ],
+  }));
+
+  const hit = capture(root);
+  assert.equal(await contextCli(['material', '--query', '晨光'], hit.io), 0);
+  assert.match(hit.out[0], /material query "晨光": 1 shown, 1 matched, 3 registered files, \d+ searchable fields, index=ok/);
+  assert.match(hit.out[0], /categories: file-name, human-description, transcript, generation-prompt, model-description/);
+  assert.match(hit.out[0], /skipped: assets\/library\.json assets\/甲板\.mp4 assets\/library\.json\.internalMemo \(unsupported-field\)/);
+
+  const hidden = capture(root);
+  assert.equal(await contextCli(['material', '--query', '暗号'], hidden.io), 0);
+  assert.match(hidden.out[0], /zero hits: the query is valid; results only cover registered fields/);
+  assert.match(hidden.out[0], /unsupported-field/);
+});

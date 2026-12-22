@@ -104,7 +104,15 @@ function humanMaterial(data) {
   const lines = [];
   const q = data.query ?? {};
   if (data.mode === 'query') {
-    lines.push(`material query ${JSON.stringify(q.text ?? '')}: ${data.materials.length} shown, ${data.page?.total ?? data.materials.length} matched, ${q.totalFiles ?? 0} registered files`);
+    lines.push(`material query ${JSON.stringify(q.text ?? '')}: ${data.materials.length} shown, ${data.page?.total ?? data.materials.length} matched, ${q.totalFiles ?? 0} registered files, ${q.searchableFields ?? 0} searchable fields, index=${q.indexStatus ?? 'unknown'}`);
+    lines.push(`categories: ${(q.categories ?? []).join(', ')}`);
+    if (q.zeroHits) lines.push('zero hits: the query is valid; results only cover registered fields');
+    if (Array.isArray(q.skipped) && q.skipped.length) {
+      for (const skip of q.skipped.slice(0, 20)) lines.push(`skipped: ${skip.source}${skip.ref ? ` ${skip.ref}` : ''}${skip.field ? ` ${skip.field}` : ''} (${skip.reason})`);
+      if (q.skipped.length > 20) lines.push(`skipped: ... ${q.skipped.length - 20} more`);
+    } else {
+      lines.push('skipped: none');
+    }
   } else {
     const range = data.mode === 'source' ? q.sourceRange : q.range;
     const label = data.mode === 'source' ? `${q.sourceRef} [${Array.isArray(range) ? `${range[0]}:${range[1]}` : ''}]` : `[${Array.isArray(range) ? `${range[0]}:${range[1]}` : ''}]`;

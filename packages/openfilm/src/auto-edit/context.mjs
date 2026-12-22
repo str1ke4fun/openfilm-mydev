@@ -1996,7 +1996,11 @@ const SEARCH_ALIASES = new Map([
   ['generation-prompt', 'generation-prompt'], ['prompt', 'generation-prompt'], ['generation', 'generation-prompt'], ['made', 'generation-prompt'], ['gen', 'generation-prompt'],
   ['model-description', 'model-description'], ['model', 'model-description'], ['model-desc', 'model-description'], ['vision', 'model-description'], ['vlm', 'model-description'],
 ]);
-const HUMAN_DESC_KEYS = ['description', 'desc', 'about', 'note', 'notes', 'title', 'name', 'humanDescription', 'human_description', 'alias', 'aliases'];
+const HUMAN_DESC_KEYS = ['description', 'desc', 'about', 'note', 'notes', 'title', 'name', 'summary', 'tags', 'tag', 'label', 'labels', 'remark', 'remarks', 'humanDescription', 'human_description', 'alias', 'aliases'];
+// Wingman library entries use `note`, `role` and `beat` as human-authored descriptions/tags (SPEC-032 §5.13).
+const LIBRARY_DESC_KEYS = ['note', 'role', 'beat', 'description', 'title', 'name', 'summary', 'tags', 'tag', 'label', 'labels', 'remark', 'remarks'];
+const LIBRARY_NAME_KEYS = ['path', 'source', 'origin', 'duplicates', 'id'];
+const CJK_RE = /[\u3400-\u9fff\uf900-\ufaff]/;
 const SPEECH_KEYS = ['text', 'transcript', 'speech', 'sentence', 'line', 'utterance', 'caption', 'captions', 'words'];
 const MODEL_KEYS = ['description', 'desc', 'summary', 'about', 'scene', 'scenes', 'content', 'caption', 'captions', 'tags', 'objects', 'subjects', 'actions', 'mood', 'style', 'visual', 'appearance', 'keywords', 'labels', 'details', 'notes', 'text', 'title', 'name'];
 
@@ -2081,6 +2085,15 @@ function buildSearchRegistry({ dir, snap, inventory, taskInfo, options, obs }) {
   /** @type {Map<string, any>} */
   const entries = new Map();
   const issues = [];
+  /** @type {{ source: string, ref: string|null, field: string|null, reason: string }[]} */
+  const skips = [];
+  const skipSeen = new Set();
+  const addSkip = (skip) => {
+    const key = `${skip.source}|${skip.ref ?? ''}|${skip.field ?? ''}|${skip.reason}`;
+    if (skipSeen.has(key)) return;
+    skipSeen.add(key);
+    skips.push(skip);
+  };
   const invByRef = new Map(inventory.assets.map((a) => [a.ref, a]));
 
   const ensure = (rawRef, hints = {}) => {
@@ -2102,6 +2115,7 @@ function buildSearchRegistry({ dir, snap, inventory, taskInfo, options, obs }) {
         analyzed: inv?.analyzed ?? false,
         texts: [],
       };
+      Object.defineProperty(entry, '_textSet', { value: new Set(), enumerable: false });
       entries.set(ref, entry);
     } else {
       if (entry.sha256 == null && typeof hints.sha256 === 'string') entry.sha256 = hints.sha256.toLowerCase();
@@ -2120,12 +2134,35 @@ function buildSearchRegistry({ dir, snap, inventory, taskInfo, options, obs }) {
     if (entry._seen == null) Object.defineProperty(entry, '_seen', { value: new Set(), enumerable: false });
     if (entry._seen.has(key)) return;
     entry._seen.add(key);
+    if (entry._textSet) entry._textSet.add(text);
     const out = { category: item.category, field: item.field, text };
     if (Array.isArray(item.timecodes) && item.timecodes.length) out.timecodes = item.timecodes;
     if (item.axis) out.axis = item.axis;
     if (item.file) out.file = item.file;
     if (item.model) out.model = item.model;
     entry.texts.push(out);
+  };
+
+  // Any CJK string in a source record that no registered field indexed is reported as an explicit skip
+  // (SPEC-032 §5.13): zero hits must never be presented as full coverage of unsupported fields.
+  const scanUnindexed = (entry, source, value, field = '') => {
+    if (entry == null) return;
+    if (typeof value === 'string') {
+      const text = value.trim();
+      if (!text || !CJK_RE.test(text)) return;
+      if (!entry._textSet || !entry._textSet.has(text)) addSkip({ source, ref: entry.ref, field: field || source, reason: 'unsupported-field' });
+      return;
+    }
+    if (Array.isArray(value)) {
+      value.forEach((item, i) => scanUnindexed(entry, source, item, `${field}[${i}]`));
+      return;
+    }
+    if (isRecord(value)) {
+      for (const [k, v] of Object.entries(value)) {
+        if (k.startsWith('_')) continue;
+        scanUnindexed(entry, source, v, field ? `${field}.${k}` : `${source}.${k}`);
+      }
+    }
   };
 
   /* manifest assets and film clips */
@@ -2139,6 +2176,7 @@ function buildSearchRegistry({ dir, snap, inventory, taskInfo, options, obs }) {
     for (const k of HUMAN_DESC_KEYS) for (const s of collectSearchStrings(asset[k])) addText(entry, { category: 'human-description', field: `asset.${k}`, text: s });
     for (const k of ['prompt', 'generationPrompt']) for (const s of collectSearchStrings(asset[k])) addText(entry, { category: 'generation-prompt', field: `asset.${k}`, text: s });
     for (const k of ['transcript', 'speech']) for (const s of collectSearchStrings(asset[k])) addText(entry, { category: 'transcript', field: `asset.${k}`, text: s });
+    scanUnindexed(entry, 'assets.json', asset);
   }
   const filmClips = Array.isArray(snap?.film?.clips) ? snap.film.clips : [];
   for (const clip of filmClips) {
@@ -2163,6 +2201,7 @@ function buildSearchRegistry({ dir, snap, inventory, taskInfo, options, obs }) {
       for (const k of HUMAN_DESC_KEYS) for (const s of collectSearchStrings(card.summary[k])) addText(entry, { category: 'human-description', field: `card.summary.${k}`, text: s });
     }
     for (const k of ['transcript', 'speech']) for (const s of collectSearchStrings(card[k])) addText(entry, { category: 'transcript', field: `card.${k}`, text: s });
+    scanUnindexed(entry, 'cards.json', card);
   }
 
   /* media-made records: generation prompts and human notes */
@@ -2180,6 +2219,22 @@ function buildSearchRegistry({ dir, snap, inventory, taskInfo, options, obs }) {
     }
     for (const s of collectSearchStrings(record.ask)) addText(entry, { category: 'generation-prompt', field: 'made.ask', text: s, model });
     for (const k of HUMAN_DESC_KEYS) for (const s of collectSearchStrings(args[k])) addText(entry, { category: 'human-description', field: `made.${k}`, text: s });
+    scanUnindexed(entry, 'media-made.json', record);
+  }
+
+  /* asset library entries (Wingman uses assets/library.json: note/role/beat and Chinese origin paths) */
+  const libraryRaw = readJsonSync(join(dir, 'assets', 'library.json'));
+  if (isRecord(libraryRaw) && Array.isArray(libraryRaw.entries)) {
+    for (const item of libraryRaw.entries) {
+      if (!isRecord(item)) continue;
+      const ref = cleanRef(item.path ?? item.file ?? item.source ?? null);
+      if (!ref) continue;
+      const entry = ensure(ref, { kind: item.kind, sha256: item.sha256 });
+      if (!entry) continue;
+      for (const k of LIBRARY_NAME_KEYS) for (const s of collectSearchStrings(item[k])) addText(entry, { category: 'file-name', field: `library.${k}`, text: s });
+      for (const k of LIBRARY_DESC_KEYS) for (const s of collectSearchStrings(item[k])) addText(entry, { category: 'human-description', field: `library.${k}`, text: s });
+      scanUnindexed(entry, 'assets/library.json', item);
+    }
   }
 
   /* captions: bound tracks and same-name sidecars */
@@ -2187,9 +2242,9 @@ function buildSearchRegistry({ dir, snap, inventory, taskInfo, options, obs }) {
     const readCues = (fileRef, entry, axis) => {
       const abs = resolveProjectFile(dir, fileRef);
       const text = abs ? readTextSync(abs) : null;
-      if (text == null) { issues.push(`caption file is unreadable: ${fileRef}`); return; }
+      if (text == null) { issues.push(`caption file is unreadable: ${fileRef}`); addSkip({ source: 'captions', ref: fileRef, field: 'captions', reason: 'unreadable-caption' }); return; }
       const cues = parseVttText(text);
-      if (!cues) { issues.push(`caption file could not be parsed: ${fileRef}`); return; }
+      if (!cues) { issues.push(`caption file could not be parsed: ${fileRef}`); addSkip({ source: 'captions', ref: fileRef, field: 'captions', reason: 'unparsable-caption' }); return; }
       for (const cue of cues) {
         const plain = cuePlain(cue.text ?? '');
         if (!plain || !plain.trim()) continue;
@@ -2199,7 +2254,7 @@ function buildSearchRegistry({ dir, snap, inventory, taskInfo, options, obs }) {
     };
     let bound = [];
     try { bound = Array.isArray(obs.findSubtitles(dir, null)?.items) ? obs.findSubtitles(dir, null).items : []; }
-    catch (e) { issues.push(`captions could not be listed: ${e instanceof Error ? e.message : String(e)}`); }
+    catch (e) { issues.push(`captions could not be listed: ${e instanceof Error ? e.message : String(e)}`); addSkip({ source: 'captions', ref: null, field: 'captions', reason: 'captions-unavailable' }); }
     for (const row of bound) {
       if (!isRecord(row) || row.kind !== 'bound') continue;
       const fileRef = cleanRef(row.path);
@@ -2263,7 +2318,7 @@ function buildSearchRegistry({ dir, snap, inventory, taskInfo, options, obs }) {
       for (const { name } of newest.values()) {
         const rel = `.film/analysis/${sha}/${cap}/${name}`;
         const set = readJsonSync(join(analysisRoot, sha, cap, name));
-        if (!set) { issues.push(`analysis set is unreadable: ${rel}`); continue; }
+        if (!set) { issues.push(`analysis set is unreadable: ${rel}`); addSkip({ source: 'analysis', ref: refs[0] ?? null, field: rel, reason: 'unreadable-analysis' }); continue; }
         const capName = cap.toLowerCase();
         const speechCap = /(asr|speech|transcript|whisper|dialogue|vad|subtitle)/.test(capName);
         for (const record of Array.isArray(set.records) ? set.records : []) {
@@ -2339,7 +2394,14 @@ function buildSearchRegistry({ dir, snap, inventory, taskInfo, options, obs }) {
     if (entry) entry.explicit = true;
   }
 
-  return { entries, issues };
+  return { entries, issues, skips };
+}
+
+function countSearchableFields(entries, categories) {
+  const want = new Set(categories);
+  let count = 0;
+  for (const entry of entries.values()) for (const item of entry.texts) if (want.has(item.category)) count += 1;
+  return count;
 }
 
 function matchQueryText(text, query) {
@@ -2582,7 +2644,10 @@ export async function materialContext(root, options = {}) {
   } else {
     registry = buildSearchRegistry({ dir, snap, inventory, taskInfo, options: opts, obs });
     for (const issue of registry.issues) limitations.push(issue);
-    if (!obs) warnings.push({ code: 'observation-unavailable', message: 'observation module is not available; captions were not inspected' });
+    if (!obs) {
+      warnings.push({ code: 'observation-unavailable', message: 'observation module is not available; captions were not inspected' });
+      registry.skips.push({ source: 'captions', ref: null, field: 'captions', reason: 'observation-unavailable' });
+    }
     const matched = searchRegistry(registry.entries, queryRaw, searchCategories);
     for (const match of matched) {
       const { entry, hits, hitReason, sourceWindow } = match;
@@ -2620,12 +2685,23 @@ export async function materialContext(root, options = {}) {
       if (entry.used && material.possibleActions && !material.possibleActions.includes('use-in-film')) material.possibleActions.push('use-in-film');
       materialsFull.push(material);
     }
+    const searchableFields = countSearchableFields(registry.entries, searchCategories);
+    const skipped = registry.skips.map((skip) => ({ ...skip }));
     queryInfo = {
       text: queryRaw,
       categories: searchCategories.slice(),
       scope: 'registered-fields',
       matched: materialsFull.length,
+      zeroHits: materialsFull.length === 0,
       totalFiles: registry.entries.size,
+      searchableFields,
+      skipped,
+      skippedCount: skipped.length,
+      // 'ok' means every registered source could be read; 'partial' means at least one index/field was unreadable,
+      // so zero hits must not be read as full coverage.
+      indexStatus: registry.issues.length ? 'partial' : 'ok',
+      indexComplete: registry.issues.length === 0,
+      limitation: 'only registered fields are searched; unsupported fields, media binaries and unindexed sources are not',
     };
   }
 
@@ -2644,7 +2720,8 @@ export async function materialContext(root, options = {}) {
   const page = { omitted: remainingCount, nextCursor, complete: remainingCount === 0, limit, offset, total };
 
   const readFailed = materialsFull.some((m) => Array.isArray(m.gaps) && m.gaps.some((g) => g?.code === 'window-error' || g?.code === 'uses-error'));
-  const status = !stable || readFailed ? 'partial' : 'ok';
+  const indexFailed = mode === 'query' && registry != null && registry.issues.length > 0;
+  const status = !stable || readFailed || indexFailed ? 'partial' : 'ok';
 
   let timeCoverage;
   if (mode === 'source') {
@@ -2678,7 +2755,11 @@ export async function materialContext(root, options = {}) {
     && !(selInfo && selInfo.complete === false);
   const coverage = {
     queriedFields,
-    ...(mode === 'query' ? { searchCategories: searchCategories.slice(), scope: 'registered-fields' } : {}),
+    ...(mode === 'query' ? {
+      searchCategories: searchCategories.slice(), scope: 'registered-fields',
+      searchableFields: queryInfo.searchableFields, skippedCount: queryInfo.skippedCount,
+      indexStatus: queryInfo.indexStatus,
+    } : {}),
     fileCount: mode === 'query' ? (registry?.entries.size ?? 0) : inventory.assets.length,
     timeCoverage,
     unresolved: unresolvedOut,
