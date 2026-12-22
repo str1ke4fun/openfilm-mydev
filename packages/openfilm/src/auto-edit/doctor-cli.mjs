@@ -164,6 +164,8 @@ export async function doctorCli(argv = [], io = {}) {
       protocolStatus: report.protocolStatus ?? null,
       protocolReason: report.protocolReason ?? null,
       supportedProtocols: Array.isArray(report.supportedProtocols) ? report.supportedProtocols.slice() : [],
+      protocolSupported: report.available === true && report.protocolSupported === true,
+      protocolError: report.protocolError ?? null,
       health: report.available
         ? {
           product: 'openfilm-studio',

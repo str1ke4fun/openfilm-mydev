@@ -232,6 +232,8 @@ test('doctor: online Studio reports identity, binding and capabilities for perso
   assert.equal(personBody.data.host.identitySource, 'studio-key');
   assert.equal(personBody.data.host.protocol, HOST_PROTOCOL);
   assert.equal(personBody.data.host.protocolStatus, 'compatible');
+  assert.equal(personBody.data.host.protocolSupported, true);
+  assert.equal(personBody.data.host.protocolError, null);
   assert.equal(personBody.data.host.health.protocol, HOST_PROTOCOL);
   assert.equal(personBody.data.binding.projectId, 'proj-1');
   assert.equal(personBody.data.project.projectId, 'proj-1');
@@ -297,6 +299,9 @@ test('doctor: protocol missing, invalid and incompatible are reported distinctly
     assert.equal(body.data.host.available, true, label);
     assert.equal(body.data.host.protocolStatus, status, label);
     assert.equal(body.data.host.protocolReason, reason, label);
+    assert.equal(body.data.host.protocolSupported, false, label);
+    assert.equal(body.data.host.protocolError.code, 'host-protocol-incompatible', label);
+    assert.equal(body.data.host.protocolError.reason, reason, label);
     const caps = Object.fromEntries(body.data.capabilities.map((c) => [c.id, c]));
     assert.equal(caps['edit.apply'].available, false, label);
     assert.equal(caps['edit.dry-run'].available, true, `read-only dry-run stays available on ${label}`);
