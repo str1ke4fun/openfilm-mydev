@@ -15,7 +15,8 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs as nodeParseArgs } from 'node:util';
 import {
-  AutoEditError, asAutoEditError, errorEnvelope, envelope, filmHashOf, filmRevOf, findProjectRoot, requireHash,
+  AutoEditError, asAutoEditError, errorEnvelope, envelope, filmHashOf, filmRevOf, findProjectRoot,
+  normalizeOpsInput, normalizeTaskFlags, requireHash,
 } from './core.mjs';
 import { generateOpId } from './trials.mjs';
 import { createHostClient } from './host-client.mjs';
@@ -36,7 +37,7 @@ export const EDIT_CLI_HELP = `openfilm edit <command> [options] [--json]
   look [what] [t | a-b]                the same look as \`openfilm look\`
   add <file...>                        put project files in the film (same output as before)
   apply <ops.json|-> [--base-hash sha256:<64hex>] [--base-rev <16hex>] [--op-id <id>]
-        [--rebase] [--dry-run] [--confirm <token>] [--note <text>] [--json]
+        [--rebase] [--dry-run] [--confirm <token>] [--note <text>] [--task <id>] [--json]
   move <id> --at <s> [--track n] [--ripple]
   trim <id> [--start s] [--end s]
   split <id> --at <s> [--rest-id <id>]
@@ -47,8 +48,8 @@ export const EDIT_CLI_HELP = `openfilm edit <command> [options] [--json]
   stash <id> | unstash <id> | detach <id>
   log [opId] | diff <ops.json|-> | gate <ops.json|-> | undo <opId> [--base-hash sha256:<64hex>] [--op-id <id>]
 
-  Write commands accept --base-hash, --base-rev, --op-id, --confirm, --note, --task-id, --candidate-id and
-  --dry-run. Exit status: 0 done, 1 rejected, 2 usage, 3 film changed or guard failed (re-read and retry),
+  Write commands accept --base-hash, --base-rev, --op-id, --confirm, --note, --task, --candidate-id and
+  --dry-run (--task-id is a deprecated alias of --task). Exit status: 0 done, 1 rejected, 2 usage, 3 film changed or guard failed (re-read and retry),
   4 needs a person or the plan layer (preserve-hit, needs-confirm, over-budget, undo-blocked).`;
 
 const LOOK_HELP = `openfilm edit look [what] [t | a-b]
@@ -143,12 +144,10 @@ async function loadJsonInput(io, cwd, file, what) {
     }
   }
   try {
-    const value = JSON.parse(text.replace(/^﻿/, ''));
-    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('the input has to be a JSON object');
-    return value;
+    return JSON.parse(text.replace(/^\uFEFF/, ''));
   } catch (e) {
-    throw new AutoEditError(USAGE_CODE, `${what} input is not valid JSON: ${/** @type {Error} */ (e).message}`, {
-      exitCode: 2, where: 'input', data: { code: USAGE_CODE, reason: 'invalid-input' },
+    throw new AutoEditError('invalid-json', `${what} input is not valid JSON: ${/** @type {Error} */ (e).message}`, {
+      exitCode: 2, where: 'input', data: { code: 'invalid-json', where: 'input', reason: 'syntax' },
     });
   }
 }
@@ -221,7 +220,7 @@ function humanWrite(data) {
 }
 
 /** Shared options for every writing subcommand. */
-const COMMON_VALUES = ['base-hash', 'base-rev', 'op-id', 'confirm', 'note', 'task-id', 'candidate-id'];
+const COMMON_VALUES = ['base-hash', 'base-rev', 'op-id', 'confirm', 'note', 'task', 'task-id', 'candidate-id'];
 const COMMON_FLAGS = ['dry-run'];
 
 /**
@@ -239,7 +238,7 @@ function commonWrite(opts) {
     opId: opts['op-id'],
     confirm: opts.confirm ?? null,
     note: opts.note ?? null,
-    taskId: opts['task-id'] ?? null,
+    taskId: normalizeTaskFlags(opts),
     candidateId: opts['candidate-id'] ?? null,
     dryRun: opts['dry-run'] === true,
   };
@@ -440,56 +439,61 @@ export async function editCli(argv = [], io = {}) {
       });
       if (opts._.length !== 1) throw usage('apply needs exactly one <ops.json|-> argument', 'input', opts._);
       const input = await loadJsonInput(io, cwd, opts._[0], 'apply');
-      if (!Array.isArray(input.ops)) throw usage('apply input needs an "ops" array', 'ops');
-      const baseHash = opts['base-hash'] ?? input.baseHash ?? null;
-      const baseRev = opts['base-rev'] ?? input.baseRev ?? null;
-      const opId = opts['op-id'] ?? input.opId ?? generateOpId(now ?? Date.now());
-      const note = opts.note ?? input.note ?? null;
-      const taskId = opts['task-id'] ?? input.taskId ?? null;
-      const candidateId = opts['candidate-id'] ?? input.candidateId ?? null;
+      const ops = normalizeOpsInput(input, { what: 'apply' });
+      const inputObj = Array.isArray(input) ? {} : input;
+      const baseHash = opts['base-hash'] ?? inputObj.baseHash ?? null;
+      const baseRev = opts['base-rev'] ?? inputObj.baseRev ?? null;
+      const opId = opts['op-id'] ?? inputObj.opId ?? generateOpId(now ?? Date.now());
+      const note = opts.note ?? inputObj.note ?? null;
+      const taskId = normalizeTaskFlags(opts) ?? inputObj.taskId ?? null;
+      const candidateId = opts['candidate-id'] ?? inputObj.candidateId ?? null;
+      const expect = inputObj.expect ?? {};
       const dryRun = opts['dry-run'] === true;
       if (!dryRun && usesHostClient()) {
         const client = await hostClient();
         const result = await client.request('auto-edit/edit/apply', applyRequestBody({
-          action: 'edit.apply', opId, ops: input.ops, baseHash, baseRev, rebase: opts.rebase === true,
-          expect: input.expect ?? {}, confirm: opts.confirm ?? null, note, taskId, candidateId,
+          action: 'edit.apply', opId, ops, baseHash, baseRev, rebase: opts.rebase === true,
+          expect, confirm: opts.confirm ?? null, note, taskId, candidateId,
         }));
         data = unwrapHostResult(result);
       } else {
         data = await runOpsWrite(root, {
-          io, command, action: 'edit.apply', opId, ops: input.ops,
+          io, command, action: 'edit.apply', opId, ops,
           requestedBaseHash: baseHash, requestedBaseRev: baseRev, rebase: opts.rebase === true,
-          expect: input.expect ?? {}, dryRun, confirm: opts.confirm ?? null,
+          expect, dryRun, confirm: opts.confirm ?? null,
           note, taskId, candidateId, now,
         });
       }
       human = data.dryRun ? humanDryRun(data) : humanWrite(data);
     } else if (sub === 'diff' || sub === 'gate') {
       const opts = parseArgs(rest, {
-        values: ['base-hash', 'base-rev', 'task-id', 'candidate-id'], flags: ['json'], allowPositionals: true,
+        values: ['base-hash', 'base-rev', 'task', 'task-id', 'candidate-id'], flags: ['json'], allowPositionals: true,
       });
       if (opts._.length !== 1) throw usage(`${sub} needs exactly one <ops.json|-> argument`, 'input', opts._);
       const input = await loadJsonInput(io, cwd, opts._[0], sub);
-      if (!Array.isArray(input.ops)) throw usage(`${sub} input needs an "ops" array`, 'ops');
+      const ops = normalizeOpsInput(input, { what: sub });
+      const inputObj = Array.isArray(input) ? {} : input;
+      const taskId = normalizeTaskFlags(opts) ?? inputObj.taskId ?? null;
       if (sub === 'diff') {
         data = await runOpsWrite(root, {
-          io, command, action: 'edit.diff', opId: generateOpId(now ?? Date.now()), ops: input.ops,
-          requestedBaseHash: opts['base-hash'] ?? input.baseHash ?? null,
-          requestedBaseRev: opts['base-rev'] ?? input.baseRev ?? null,
-          rebase: false, expect: input.expect ?? {}, dryRun: true, confirm: null, note: null,
-          taskId: opts['task-id'] ?? input.taskId ?? null, candidateId: opts['candidate-id'] ?? input.candidateId ?? null, now,
+          io, command, action: 'edit.diff', opId: generateOpId(now ?? Date.now()), ops,
+          requestedBaseHash: opts['base-hash'] ?? inputObj.baseHash ?? null,
+          requestedBaseRev: opts['base-rev'] ?? inputObj.baseRev ?? null,
+          rebase: false, expect: inputObj.expect ?? {}, dryRun: true, confirm: null, note: null,
+          taskId, candidateId: opts['candidate-id'] ?? inputObj.candidateId ?? null, now,
         });
         human = humanDryRun(data);
       } else {
         /* read-only gate report: never throws for stale / preserve / locked / destructive */
         const loaded = await readFilmState(root);
-        const after = applyOpsChecked(loaded.value, input.ops);
-        const cls = classifyChanges(loaded.value, after, input.ops);
+        const after = applyOpsChecked(loaded.value, ops);
+        const cls = classifyChanges(loaded.value, after, ops);
         const preserveInfo = await readPreserve(root, { env: io?.env ?? process.env });
         const preserveHits = preserveHitsFor(loaded.value, after, cls.classes, preserveInfo.preserve);
-        const violations = checkLockedTracks({ before: loaded.value, ops: input.ops });
-        const baseHashFlag = opts['base-hash'] ?? input.baseHash ?? null;
-        const baseRevFlag = opts['base-rev'] ?? input.baseRev ?? null;
+        const violations = checkLockedTracks({ before: loaded.value, ops });
+        const baseHashFlag = opts['base-hash'] ?? inputObj.baseHash ?? null;
+        const baseRevFlag = opts['base-rev'] ?? inputObj.baseRev ?? null;
+        void taskId;
         /** @type {any} */
         const base = { baseHash: null, baseRev: null, filmHash: loaded.hash, filmRev: loaded.rev, match: null, stale: false };
         if (baseHashFlag != null) {
@@ -504,8 +508,8 @@ export async function editCli(argv = [], io = {}) {
           base.match = [loaded.rev, loaded.hash, loaded.hash.slice(7)].includes(want);
           base.stale = !base.match;
         }
-        const opsHash = opsHashOf(input.ops);
-        const token = cls.destructive.length ? confirmToken(loaded.hash, input.ops) : null;
+        const opsHash = opsHashOf(ops);
+        const token = cls.destructive.length ? confirmToken(loaded.hash, ops) : null;
         /** Read-only host report: never prompts, never writes, never leaks the key. */
         let hostInfo = { available: Boolean(resolveHost(io)) };
         if (usesHostClient()) {

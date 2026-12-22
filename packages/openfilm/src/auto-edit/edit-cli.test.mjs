@@ -123,7 +123,9 @@ test('edit help and usage errors: exit 2 for bad args/JSON/missing --base-hash, 
     assert.match(badFlag.err[0], /usage: unknown option --nope/);
     const badJson = await run(root, ['apply', '-'], { stdin: '{not json' });
     assert.equal(badJson.code, 2);
-    assert.equal(badJson.env.error.code, 'usage');
+    assert.equal(badJson.env.error.code, 'invalid-json');
+    assert.equal(badJson.env.error.where, 'input');
+    assert.equal(badJson.env.error.details.reason, 'syntax');
     const tmp = join(root, 'ops.json');
     await writeFile(tmp, JSON.stringify({ ops: MOVE_FACE }));
     const noBase = await run(root, ['apply', tmp], { authorize: HOST });
@@ -136,6 +138,70 @@ test('edit help and usage errors: exit 2 for bad args/JSON/missing --base-hash, 
     assert.equal(unknownOp.env.error.code, 'op-invalid');
     assert.equal(unknownOp.env.ok, false);
     assert.equal((await filmOf(root)).hash, BASE_HASH);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('input grammar (SPEC-032 §5.1): bare ops array, invalid-input structure errors, and --task/--task-id conflict', async () => {
+  const root = await project();
+  try {
+    /* bare [op,...] works for apply, diff and gate */
+    for (const sub of ['apply', 'diff', 'gate']) {
+      const res = await run(root, [sub, '-', ...(sub === 'apply' ? ['--dry-run'] : [])], { stdin: JSON.stringify(MOVE_FACE) });
+      assert.equal(res.code, 0, `${sub} bare array: ${JSON.stringify(res.env?.error)}`);
+      assert.equal(res.env.changed.some((c) => c.id === 'face'), true, sub);
+    }
+    /* {ops:[...]} keeps working */
+    const wrapped = await run(root, ['apply', '-', '--dry-run'], { stdin: JSON.stringify({ ops: MOVE_FACE }) });
+    assert.equal(wrapped.code, 0);
+    assert.equal(wrapped.env.changed.some((c) => c.id === 'face'), true);
+
+    /* syntax error vs structure error */
+    const syntax = await run(root, ['apply', '-'], { stdin: '{"ops": [' });
+    assert.equal(syntax.code, 2);
+    assert.equal(syntax.env.error.code, 'invalid-json');
+    assert.equal(syntax.env.error.where, 'input');
+    assert.equal(syntax.env.error.details.reason, 'syntax');
+    assert.equal(syntax.env.ok, false);
+    for (const [sub, bad, actual] of [
+      ['apply', '42', 'number'], ['apply', '{"ops":1}', 'object'], ['apply', '{"foo":1}', 'object'],
+      ['diff', '42', 'number'], ['gate', '{"ops":1}', 'object'],
+    ]) {
+      const res = await run(root, [sub, '-'], { stdin: bad });
+      assert.equal(res.code, 2, `${sub} ${bad}`);
+      assert.equal(res.env.error.code, 'invalid-input', `${sub} ${bad}`);
+      assert.equal(res.env.error.where, 'ops', `${sub} ${bad}`);
+      assert.equal(res.env.error.details.expected, 'ops[] | {ops:[]}');
+      assert.equal(res.env.error.details.actual, actual);
+      assert.equal(res.env.error.details.where, 'ops');
+      assert.equal(res.env.error.details.reason, 'invalid-structure');
+    }
+    /* empty ops are invalid-input too */
+    const empty = await run(root, ['apply', '-'], { stdin: '[]' });
+    assert.equal(empty.code, 2);
+    assert.equal(empty.env.error.code, 'invalid-input');
+    assert.equal(empty.env.error.details.reason, 'empty-ops');
+
+    /* --task is canonical; --task-id is accepted as a deprecated alias; disagreement is exit 2 */
+    const dry = await run(root, ['apply', '-', '--dry-run', '--task', 'task_1'], { stdin: JSON.stringify({ ops: MOVE_FACE }) });
+    assert.equal(dry.code, 0);
+    const alias = await run(root, ['apply', '-', '--dry-run', '--task-id', 'task_1'], { stdin: JSON.stringify({ ops: MOVE_FACE }) });
+    assert.equal(alias.code, 0);
+    const same = await run(root, ['apply', '-', '--dry-run', '--task', 'task_1', '--task-id', 'task_1'], { stdin: JSON.stringify({ ops: MOVE_FACE }) });
+    assert.equal(same.code, 0);
+    const conflict = await run(root, ['apply', '-', '--dry-run', '--task', 'task_1', '--task-id', 'task_2'], { stdin: JSON.stringify({ ops: MOVE_FACE }) });
+    assert.equal(conflict.code, 2);
+    assert.equal(conflict.env.error.code, 'conflicting-options');
+    assert.equal(conflict.env.error.where, 'task');
+    assert.deepEqual(conflict.env.error.details.options, ['--task', '--task-id']);
+    const flattened = await run(root, ['diff', '-', '--task', 'a', '--task-id', 'b'], { stdin: JSON.stringify({ ops: MOVE_FACE }) });
+    assert.equal(flattened.code, 2);
+    assert.equal(flattened.env.error.code, 'conflicting-options');
+    /* input.taskId stays accepted from the JSON body */
+    const jsonTask = await run(root, ['apply', '-', '--dry-run'], { stdin: JSON.stringify({ taskId: 'task_json', ops: MOVE_FACE }) });
+    assert.equal(jsonTask.code, 0);
+    /* help marks --task canonical and --task-id deprecated */
+    const help = await runText(root, ['--help']);
+    assert.match(help.out[0], /--task-id is a deprecated alias of --task/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
