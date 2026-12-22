@@ -18,7 +18,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { mkdir, readdir, readFile, rm } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import {
-  AutoEditError, isAutoEditError, FILM_FILE, filmHashOf, filmRevOf, requireHash, hashCanonical, isoNow,
+  AutoEditError, isAutoEditError, FILM_FILE, filmHashOf, filmRevOf, filmContentHashOf, requireHash, hashCanonical, isoNow,
   writeAtomic, writeJsonAtomic, readJsonFile, dependencySummary, roundSec,
 } from './core.mjs';
 import { readFilm, readFilmFile, filmHtml } from '../film-doc.mjs';
@@ -856,9 +856,17 @@ export async function commitCandidate(root, args = /** @type {any} */ ({})) {
     if (requestedBase !== c.baseHash) {
       const currentText = (await readTextSafe(join(project, FILM_FILE))) ?? '';
       const currentHash = filmHashOf(currentText);
+      const baseText = (await readTextSafe(join(c.trialDir, 'base.html'))) ?? '';
+      const baseRead = baseText ? readFilmFile(baseText) : null;
+      const currentRead = currentText ? readFilmFile(currentText) : null;
+      const contentMatch = Boolean(baseRead?.value && currentRead?.value)
+        && filmContentHashOf(baseRead.value) === filmContentHashOf(currentRead.value);
       throw new AutoEditError('base-stale', `candidate ${candidateId} was proposed on a different base; refresh it instead of rebasing`, {
         exitCode: 3, where: 'baseHash', expected: c.baseHash, actual: requestedBase, retryable: true,
-        data: { candidateId, filmHash: currentHash, filmRev: filmRevOf(currentHash), candidateBaseHash: c.baseHash },
+        data: {
+          candidateId, filmHash: currentHash, filmRev: filmRevOf(currentHash), candidateBaseHash: c.baseHash,
+          requestedBaseHash: requestedBase, currentBaseHash: currentHash, baseMatch: false, contentMatch,
+        },
       });
     }
   }
@@ -866,9 +874,17 @@ export async function commitCandidate(root, args = /** @type {any} */ ({})) {
   if (c.state === 'stale') {
     const currentText = (await readTextSafe(join(project, FILM_FILE))) ?? '';
     const currentHash = filmHashOf(currentText);
+    const baseText = (await readTextSafe(join(c.trialDir, 'base.html'))) ?? '';
+    const baseRead = baseText ? readFilmFile(baseText) : null;
+    const currentRead = currentText ? readFilmFile(currentText) : null;
+    const contentMatch = Boolean(baseRead?.value && currentRead?.value)
+      && filmContentHashOf(baseRead.value) === filmContentHashOf(currentRead.value);
     throw new AutoEditError('base-stale', `${FILM_FILE} changed since candidate ${candidateId} was proposed`, {
       exitCode: 3, where: 'baseHash', expected: c.baseHash, actual: currentHash, retryable: true,
-      data: { candidateId, filmHash: currentHash, filmRev: filmRevOf(currentHash), candidateState: 'stale', reason: c.stateReason ?? null },
+      data: {
+        candidateId, filmHash: currentHash, filmRev: filmRevOf(currentHash), candidateState: 'stale', reason: c.stateReason ?? null,
+        requestedBaseHash: c.baseHash, currentBaseHash: currentHash, baseMatch: false, contentMatch,
+      },
     });
   }
   const commit = await import('./commit.mjs');

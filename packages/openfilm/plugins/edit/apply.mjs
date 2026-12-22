@@ -8,7 +8,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
-  AutoEditError, FILM_FILE, filmHashOf, filmRevOf, isoNow, requireHash,
+  AutoEditError, FILM_FILE, filmHashOf, filmRevOf, isoNow, requireHash, normalizeOpsInput, filmContentHashOf, contentRevOf,
 } from '../../src/auto-edit/core.mjs';
 import { readFilm, readFilmFile } from '../../src/film-doc.mjs';
 import { applyOps, EditError } from '../../studio/server/ops.mjs';
@@ -44,7 +44,10 @@ export async function readFilmState(root) {
 function baseStaleError(currentHash, currentRev, extra = {}) {
   return new AutoEditError('base-stale', `${FILM_FILE} changed since the request baseline`, {
     exitCode: 3, where: 'baseHash', expected: extra.expected ?? null, actual: currentHash, retryable: true,
-    data: { code: 'base-stale', filmHash: currentHash, filmRev: currentRev, rev: currentRev, ...extra },
+    data: {
+      code: 'base-stale', filmHash: currentHash, filmRev: currentRev, rev: currentRev,
+      currentBaseHash: currentHash, baseMatch: false, requestedBaseHash: null, ...extra,
+    },
   });
 }
 
@@ -287,7 +290,10 @@ export function successPayload(receipt, extra = {}) {
     changed: extra.changed ?? changedFromReceiptDiff(receipt.diff),
     destructive: extra.destructive ?? receipt.destructive ?? [],
     ...(extra.decision !== undefined ? { decision: extra.decision } : receipt.decision ? { decision: receipt.decision } : {}),
-    ...(extra.requestedBaseHash ? { requestedBaseHash: extra.requestedBaseHash } : {}),
+    requestedBaseHash: extra.requestedBaseHash ?? null,
+    currentBaseHash: extra.currentBaseHash ?? baseHash,
+    baseMatch: extra.baseMatch !== undefined ? extra.baseMatch : null,
+    contentMatch: extra.contentMatch !== undefined ? extra.contentMatch : null,
     ...(extra.skipped ? { skipped: extra.skipped } : {}),
     actor: receipt.actor ?? null,
     warnings,
@@ -332,43 +338,9 @@ export async function mapCommitError(error, root) {
   return error;
 }
 
-/**
- * Run one controlled ops batch.
- * @param {string} root
- * @param {{
- *   io?: any, command?: string, action?: string, opId: string, ops: any[],
- *   requestedBaseHash?: string | null, requestedBaseRev?: string | null, rebase?: boolean, expect?: any,
- *   dryRun?: boolean, confirm?: string | null, note?: string | null, taskId?: string | null, candidateId?: string | null,
- *   loaded?: { text: string, value: any, hash: string, rev: string }, now?: number, baseRequired?: boolean,
- * }} opts
- */
-export async function runOpsWrite(root, opts) {
-  const io = opts.io ?? {};
-  const command = opts.command ?? 'edit apply';
-  const action = opts.action ?? 'edit.apply';
-  const dryRun = Boolean(opts.dryRun);
-  const rebase = Boolean(opts.rebase);
-  const ops = opts.ops;
-  const taskId = opts.taskId ?? null;
-  const candidateId = opts.candidateId ?? null;
-  const note = opts.note ?? null;
-  const now = opts.now ?? (typeof io.now === 'number' ? io.now : undefined);
-  const env = io.env ?? process.env;
-
-  if (!Array.isArray(ops) || !ops.length) {
-    throw new AutoEditError('op-invalid', 'an edit needs at least one operation', { exitCode: 1, where: 'ops', data: { code: 'op-invalid', editKind: 'invalid' } });
-  }
-  for (const op of ops) {
-    if (!op || typeof op !== 'object' || typeof op.op !== 'string') {
-      throw new AutoEditError('op-invalid', 'every operation needs an op name', { exitCode: 1, where: 'ops', data: { code: 'op-invalid', editKind: 'invalid' } });
-    }
-  }
-
-  const loaded = opts.loaded ?? await readFilmState(root);
-  const currentHash = loaded.hash;
-  const currentRev = loaded.rev;
-
-  /* base arguments */
+/** Resolve the requested base flags for an ops write; throws usage when base hash and rev disagree. @param {any} opts @param {{ dryRun: boolean, currentHash: string }} ctx */
+function resolveBaseArgs(opts, { dryRun, currentHash }) {
+  /** @type {string | null} */
   let requestedHash = null;
   let cas = 'hash';
   if (opts.requestedBaseHash != null && opts.requestedBaseHash !== '') {
@@ -389,39 +361,186 @@ export async function runOpsWrite(root, opts) {
       throw new AutoEditError('usage', '--base-hash <sha256:…> is required for a controlled edit apply', { exitCode: 2, where: '--base-hash', data: { code: 'usage' } });
     }
   }
+  return { requestedHash, cas };
+}
 
-  /* dry run: pure preview on the current file; no host, no write (corrupt plan still fails closed) */
-  if (dryRun) {
-    const before = loaded.value;
-    const after = applyOpsChecked(before, ops);
-    const cls = classifyChanges(before, after, ops);
-    const guard = await runGuard({ root, before, after, ops, classes: cls.classes, env, throwOnHit: false });
-    const opsHash = opsHashOf(ops);
-    const token = cls.destructive.length ? confirmToken(currentHash, ops) : null;
-    const warnings = [...(guard.preserve.warnings ?? [])];
-    const locked = { ok: guard.lockedViolations.length === 0, violations: guard.lockedViolations };
-    return {
-      ok: true,
-      version: 1,
-      dryRun: true,
-      opId: opts.opId,
-      baseHash: currentHash,
-      baseRev: currentRev,
-      filmHash: currentHash,
-      filmRev: currentRev,
-      rev: currentRev,
-      opsHash,
-      diff: cls.diff,
-      changed: cls.changed,
-      preserveHits: guard.preserveHits,
-      locked,
-      lockedTracks: locked,
-      lockedViolations: guard.lockedViolations,
-      destructive: cls.destructive,
-      confirm: token ? { required: true, token, baseHash: currentHash, opsHash, reasons: cls.destructive } : null,
-      warnings,
-    };
+/**
+ * Whether the requested raw base's semantic content still matches the current film, using ledger content hashes
+ * when the raw base is not current. Returns null when no base was requested. @param {string} root @param {string | null} requestedHash @param {string} currentHash @param {string} currentContentHash
+ */
+async function requestedContentMatch(root, requestedHash, currentHash, currentContentHash) {
+  if (!requestedHash) return null;
+  if (requestedHash === currentHash) return true;
+  try {
+    const ledger = await readOpsLedger(root);
+    for (const event of [...(ledger.events ?? [])].reverse()) {
+      if (!event || typeof event !== 'object') continue;
+      if ((event.filmHash === requestedHash || event.afterHash === requestedHash) && typeof event.contentHashAfter === 'string') {
+        return event.contentHashAfter === currentContentHash;
+      }
+      if ((event.baseHash === requestedHash || event.beforeHash === requestedHash) && typeof event.contentHashBefore === 'string') {
+        return event.contentHashBefore === currentContentHash;
+      }
+    }
+  } catch { /* no ledger: the raw hashes differ and content equality cannot be proven */ }
+  return false;
+}
+
+/**
+ * Shared pre-write pipeline (SPEC-032 §5.1-§5.2): normalize ops → read film → validate the requested base →
+ * apply in memory → classify → unified guard. Dry-run returns this preview without writing or contacting the
+ * host; the real write continues with host authorization and `commitFilm`.
+ * @param {any} opts
+ */
+export async function prepareWrite(opts) {
+  const io = opts.io ?? {};
+  const root = opts.root;
+  const dryRun = Boolean(opts.dryRun);
+  const rebase = Boolean(opts.rebase);
+  const candidateId = opts.candidateId ?? null;
+  const env = io.env ?? process.env;
+
+  const ops = normalizeOpsInput(opts.ops, { what: 'ops' });
+  for (const op of ops) {
+    if (!op || typeof op !== 'object' || typeof op.op !== 'string') {
+      throw new AutoEditError('op-invalid', 'every operation needs an op name', { exitCode: 1, where: 'ops', data: { code: 'op-invalid', editKind: 'invalid' } });
+    }
   }
+
+  const loaded = opts.loaded ?? await readFilmState(root);
+  const currentHash = loaded.hash;
+  const currentRev = loaded.rev;
+  const currentContentHash = filmContentHashOf(loaded.value);
+  const currentContentRev = contentRevOf(currentContentHash);
+
+  const { requestedHash, cas } = resolveBaseArgs(opts, { dryRun, currentHash });
+  const contentMatch = await requestedContentMatch(root, requestedHash, currentHash, currentContentHash);
+  let baseMatch = /** @type {boolean | null} */ (requestedHash === null ? null : requestedHash === currentHash);
+  let rebased = false;
+  let requestedBaseHash = null;
+  let requestedBaseRev = null;
+
+  /* strict / rebase base validation runs before previews too; nothing below writes */
+  if (cas === 'rev-only') {
+    const want = String(opts.requestedBaseRev).trim().toLowerCase();
+    const accept = [currentRev, currentHash, currentHash.startsWith('sha256:') ? currentHash.slice(7) : currentHash];
+    requestedBaseRev = want;
+    if (!accept.includes(want)) {
+      throw baseStaleError(currentHash, currentRev, {
+        expected: want, baseRev: want, requestedBaseHash: null, requestedBaseRev: want,
+        currentBaseHash: currentHash, baseMatch: false, contentMatch,
+      });
+    }
+    baseMatch = true;
+  } else if (requestedHash !== null && requestedHash !== currentHash) {
+    if (!rebase) {
+      throw baseStaleError(currentHash, currentRev, {
+        expected: requestedHash, requestedBaseHash: requestedHash,
+        currentBaseHash: currentHash, baseMatch: false, contentMatch,
+      });
+    }
+    if (candidateId != null) {
+      throw new AutoEditError('rebase-refused', 'controlled auto-edit candidates cannot rebase; refresh the candidate instead', {
+        exitCode: 1, where: '--rebase', data: { code: 'rebase-refused', candidateId, filmHash: currentHash, filmRev: currentRev },
+      });
+    }
+    if (ops.some((op) => op.op === 'track-layout')) {
+      throw new AutoEditError('op-invalid', 'track-layout is only accepted in strict mode; rerun with the current --base-hash', {
+        exitCode: 1, where: 'ops', data: { code: 'op-invalid', editKind: 'invalid' },
+      });
+    }
+    assertExpectGuards(loaded.value, ops, opts.expect ?? {});
+    rebased = true;
+    requestedBaseHash = requestedHash;
+  } else if (requestedHash !== null) {
+    baseMatch = true;
+  }
+
+  const before = loaded.value;
+  const after = applyOpsChecked(before, ops);
+  const cls = classifyChanges(before, after, ops);
+  const guard = await runGuard({ root, before, after, ops, classes: cls.classes, env, throwOnHit: !dryRun });
+  const opsHash = opsHashOf(ops);
+  const token = cls.destructive.length ? confirmToken(currentHash, ops) : null;
+  const confirm = token ? { required: true, token, baseHash: currentHash, opsHash, reasons: cls.destructive } : null;
+  const warnings = [...(guard.preserve.warnings ?? []), ...(rebased ? ['rebased'] : [])];
+  const locked = { ok: guard.lockedViolations.length === 0, violations: guard.lockedViolations };
+
+  const preview = {
+    ok: true,
+    version: 1,
+    dryRun,
+    opId: opts.opId,
+    baseHash: currentHash,
+    baseRev: currentRev,
+    filmHash: currentHash,
+    filmRev: currentRev,
+    rev: currentRev,
+    requestedBaseHash: requestedHash ?? null,
+    requestedBaseRev: requestedBaseRev ?? (requestedHash ? filmRevOf(requestedHash) : null),
+    currentBaseHash: currentHash,
+    currentContentHash,
+    currentContentRev,
+    baseMatch,
+    contentMatch,
+    rebased,
+    cas,
+    opsHash,
+    diff: cls.diff,
+    changed: cls.changed,
+    preserveHits: guard.preserveHits,
+    locked,
+    lockedTracks: locked,
+    lockedViolations: guard.lockedViolations,
+    destructive: cls.destructive,
+    confirm,
+    ...(dryRun ? { decision: { mode: 'dry-run', reasons: ['preview'], ...(confirm ? { confirm: { token, baseHash: currentHash, opsHash } } : {}) } } : {}),
+    warnings,
+  };
+  return {
+    preview, ops, loaded, before, after, cls, guard, currentHash, currentRev, currentContentHash, currentContentRev,
+    requestedHash, requestedBaseHash, baseMatch, contentMatch, rebased, cas, opsHash, warnings, token, confirm,
+  };
+}
+
+/**
+ * Run one controlled ops batch.
+ * @param {string} root
+ * @param {{
+ *   io?: any, command?: string, action?: string, opId: string, ops: any[],
+ *   requestedBaseHash?: string | null, requestedBaseRev?: string | null, rebase?: boolean, expect?: any,
+ *   dryRun?: boolean, confirm?: string | null, note?: string | null, taskId?: string | null, candidateId?: string | null,
+ *   loaded?: { text: string, value: any, hash: string, rev: string }, now?: number, baseRequired?: boolean,
+ * }} opts
+ */
+export async function runOpsWrite(root, opts) {
+  const io = opts.io ?? {};
+  const command = opts.command ?? 'edit apply';
+  const action = opts.action ?? 'edit.apply';
+  const dryRun = Boolean(opts.dryRun);
+  const env = io.env ?? process.env;
+  const taskId = opts.taskId ?? null;
+  const candidateId = opts.candidateId ?? null;
+  const note = opts.note ?? null;
+  const now = opts.now ?? (typeof io.now === 'number' ? io.now : undefined);
+
+  /* dry run: shared preview pipeline on the current file; no host, no write, no intent/before/after */
+  if (dryRun) {
+    const prepared = await prepareWrite({ ...opts, root, io, dryRun: true, taskId, candidateId, now });
+    return prepared.preview;
+  }
+
+  const ops = normalizeOpsInput(opts.ops, { what: 'ops' });
+  for (const op of ops) {
+    if (!op || typeof op !== 'object' || typeof op.op !== 'string') {
+      throw new AutoEditError('op-invalid', 'every operation needs an op name', { exitCode: 1, where: 'ops', data: { code: 'op-invalid', editKind: 'invalid' } });
+    }
+  }
+
+  const loaded = opts.loaded ?? await readFilmState(root);
+  const currentHash = loaded.hash;
+  const currentRev = loaded.rev;
+  const { requestedHash: replayRequestedHash, cas: replayCas } = resolveBaseArgs(opts, { dryRun: false, currentHash });
 
   /* idempotency: same opId + same request -> replay; different -> opid-reused (checked before gates) */
   const ledger = await readOpsLedger(root);
@@ -436,65 +555,43 @@ export async function runOpsWrite(root, opts) {
       }
       try {
         const receipt = await commitFilm(root, {
-          opId: opts.opId, kind: 'commit', baseHash: requestedHash ?? currentHash, taskId, candidateId, ops,
+          opId: opts.opId, kind: 'commit', baseHash: replayRequestedHash ?? currentHash, taskId, candidateId, ops,
           requestHash, actor: actorFromEnv(env, io), note, ...(now !== undefined ? { now } : {}),
         });
-        return successPayload(receipt, { rebased: false, cas, warnings: [] });
+        const currentContentHash = filmContentHashOf(loaded.value);
+        const contentMatch = await requestedContentMatch(root, replayRequestedHash, currentHash, currentContentHash);
+        return successPayload(receipt, {
+          rebased: false, cas: replayCas, warnings: [],
+          requestedBaseHash: replayRequestedHash, currentBaseHash: currentHash,
+          baseMatch: replayRequestedHash === null ? null : replayRequestedHash === currentHash, contentMatch,
+        });
       } catch (e) { throw await mapCommitError(e, root); }
     }
   }
 
-  /* strict / rebase base check */
-  let rebased = false;
-  let requestedBaseHash = null;
-  if (cas === 'rev-only') {
-    const want = String(opts.requestedBaseRev).trim().toLowerCase();
-    const accept = [currentRev, currentHash, currentHash.startsWith('sha256:') ? currentHash.slice(7) : currentHash];
-    if (!accept.includes(want)) throw baseStaleError(currentHash, currentRev, { expected: want, baseRev: want });
-  } else if (requestedHash !== currentHash) {
-    if (!rebase) throw baseStaleError(currentHash, currentRev, { expected: requestedHash });
-    if (candidateId != null) {
-      throw new AutoEditError('rebase-refused', 'controlled auto-edit candidates cannot rebase; refresh the candidate instead', {
-        exitCode: 1, where: '--rebase', data: { code: 'rebase-refused', candidateId, filmHash: currentHash, filmRev: currentRev },
-      });
-    }
-    if (ops.some((op) => op.op === 'track-layout')) {
-      throw new AutoEditError('op-invalid', 'track-layout is only accepted in strict mode; rerun with the current --base-hash', {
-        exitCode: 1, where: 'ops', data: { code: 'op-invalid', editKind: 'invalid' },
-      });
-    }
-    assertExpectGuards(loaded.value, ops, opts.expect ?? {});
-    rebased = true;
-    requestedBaseHash = requestedHash;
-  }
-
-  /* apply on the authoritative base, classify */
-  const before = loaded.value;
-  const after = applyOpsChecked(before, ops);
-  const cls = classifyChanges(before, after, ops);
-
-  /* unified domain guard: fail-closed preserve plan, semantic preserve hits, locked tracks (before auth) */
-  const guard = await runGuard({ root, before, after, ops, classes: cls.classes, env, throwOnHit: true });
+  /* shared pipeline: normalize → read → base validation → apply → classify → guard */
+  const prepared = await prepareWrite({ ...opts, root, io, ops, dryRun: false, taskId, candidateId, now, loaded });
+  const cls = prepared.cls;
 
   /* host authorization, autonomy mode, confirm / budget */
   const auth = await prepareAuthorization({
-    root, io, action, command, opId: opts.opId, baseHash: currentHash, ops,
-    destructive: cls.destructive, suppliedConfirm: opts.confirm ?? null, revOnly: cas === 'rev-only', taskId, candidateId,
+    root, io, action, command, opId: opts.opId, baseHash: prepared.currentHash, ops: prepared.ops,
+    destructive: cls.destructive, suppliedConfirm: opts.confirm ?? null, revOnly: prepared.cas === 'rev-only', taskId, candidateId,
   });
-  const warnings = [...(guard.preserve.warnings ?? []), ...(auth.warnings ?? [])];
+  const warnings = [...prepared.warnings, ...(auth.warnings ?? [])];
 
-  const requestHash = computeRequestHash({ taskId, candidateId, ops, kind: 'commit' });
+  const requestHash = computeRequestHash({ taskId, candidateId, ops: prepared.ops, kind: 'commit' });
   /** @type {any} */
   let receipt;
   try {
     receipt = await commitFilm(root, {
       opId: opts.opId,
       kind: 'commit',
-      baseHash: currentHash,
+      baseHash: prepared.currentHash,
       taskId,
       candidateId,
       requestHash,
-      ops,
+      ops: prepared.ops,
       actor: auth.actor,
       policyRev: auth.policyRev ?? undefined,
       authorizationRef: auth.authorizationRef ?? undefined,
@@ -509,8 +606,9 @@ export async function runOpsWrite(root, opts) {
   } catch (e) { throw await mapCommitError(e, root); }
 
   return successPayload(receipt, {
-    rebased, cas, warnings, changed: cls.changed, destructive: cls.destructive, decision: auth.decision,
-    requestedBaseHash, ...(rebased ? { requestedBaseHash } : {}),
+    rebased: prepared.rebased, cas: prepared.cas, warnings, changed: cls.changed, destructive: cls.destructive,
+    decision: auth.decision, requestedBaseHash: prepared.requestedBaseHash,
+    currentBaseHash: prepared.currentHash, baseMatch: prepared.baseMatch, contentMatch: prepared.contentMatch,
   });
 }
 

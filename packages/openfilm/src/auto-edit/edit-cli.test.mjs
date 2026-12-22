@@ -944,3 +944,63 @@ test('not a project: exit 2 usage, no files written', async () => {
     assert.match(res.env.error.code, /not-a-project|usage/);
   } finally { await rm(tmp, { recursive: true, force: true }); }
 });
+
+test('T2 base validation: wrong base hash/rev is base-stale (exit 3) for dry-run and apply without writes', async () => {
+  const root = await project();
+  try {
+    const otherHash = filmHashOf(BASE_HTML + '<!-- other -->');
+    const otherRev = filmRevOf(otherHash);
+    const ops = [{ op: 'props', edits: [{ clip: 'door', prop: 'at', value: 9.5 }] }];
+    let hostCalls = 0;
+    const host = { authorize: async (req) => { hostCalls += 1; return HOST(req); } };
+    for (const mode of ['dry-run', 'apply']) {
+      const argv = ['apply', '-', '--base-hash', otherHash, '--op-id', `op_bad_${mode}`, ...(mode === 'dry-run' ? ['--dry-run'] : [])];
+      const res = await run(root, argv, { stdin: JSON.stringify(ops), ...host });
+      assert.equal(res.code, 3, `${mode} exit`);
+      assert.equal(res.env.error.code, 'base-stale');
+      assert.equal(res.env.error.details.requestedBaseHash, otherHash);
+      assert.equal(res.env.error.details.currentBaseHash, BASE_HASH);
+      assert.equal(res.env.error.details.baseMatch, false);
+      assert.equal(res.env.error.details.contentMatch, false);
+      assert.equal((await filmOf(root)).hash, BASE_HASH);
+      assert.equal((await ledgerOf(root)).length, 0);
+      assert.equal(existsSync(join(root, '.film', 'ops')), false);
+    }
+    assert.equal(hostCalls, 0);
+    const badRev = await run(root, ['apply', '-', '--base-rev', otherRev, '--op-id', 'op_bad_rev', '--dry-run'], { stdin: JSON.stringify(ops) });
+    assert.equal(badRev.code, 3);
+    assert.equal(badRev.env.error.code, 'base-stale');
+    assert.equal(badRev.env.error.details.requestedBaseRev, otherRev);
+    assert.equal(badRev.env.error.details.currentBaseHash, BASE_HASH);
+    assert.equal(badRev.env.error.details.baseMatch, false);
+    /* correct base dry-run preview carries the base fields and writes nothing */
+    const ok = await run(root, ['apply', '-', '--base-hash', BASE_HASH, '--op-id', 'op_good_dry', '--dry-run'], { stdin: JSON.stringify(ops) });
+    assert.equal(ok.code, 0);
+    assert.equal(ok.env.requestedBaseHash, BASE_HASH);
+    assert.equal(ok.env.currentBaseHash, BASE_HASH);
+    assert.equal(ok.env.baseMatch, true);
+    assert.equal(ok.env.contentMatch, true);
+    assert.equal(ok.env.decision.mode, 'dry-run');
+    assert.equal(ok.env.dryRun, true);
+    assert.equal((await filmOf(root)).hash, BASE_HASH);
+    assert.equal((await ledgerOf(root)).length, 0);
+    assert.equal(existsSync(join(root, '.film', 'ops')), false);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('T2 dry-run reports locked-track violations without writing', async () => {
+  const root = await project();
+  try {
+    const lock = await run(root, ['apply', '-', '--base-hash', BASE_HASH, '--op-id', 'op_lock_t2'], { stdin: JSON.stringify({ ops: [{ op: 'track', track: 0, field: 'locked', value: true }] }), authorize: HOST });
+    assert.equal(lock.code, 0);
+    const afterLock = await filmOf(root);
+    const eventsBefore = (await ledgerOf(root)).length;
+    const dry = await run(root, ['apply', '-', '--base-hash', afterLock.hash, '--op-id', 'op_lock_dry', '--dry-run'], { stdin: JSON.stringify({ ops: MOVE_FACE }) });
+    assert.equal(dry.code, 0);
+    assert.equal(dry.env.locked.ok, false);
+    assert.equal(dry.env.locked.violations[0].message, 'Track 1 is locked');
+    assert.equal(dry.env.lockedViolations[0].message, 'Track 1 is locked');
+    assert.equal((await filmOf(root)).hash, afterLock.hash);
+    assert.equal((await ledgerOf(root)).length, eventsBefore);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

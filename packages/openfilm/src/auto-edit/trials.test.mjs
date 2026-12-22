@@ -330,6 +330,19 @@ test('commitCandidate writes only through commitFilm, records the ledger and rep
       assert.equal(e.code, 'base-stale');
       assert.equal(e.exitCode, 3);
       assert.equal(e.data.filmHash, cA.candidateHash);
+      assert.equal(e.data.requestedBaseHash, trial.baseHash);
+      assert.equal(e.data.currentBaseHash, cA.candidateHash);
+      assert.equal(e.data.baseMatch, false);
+      assert.equal(e.data.contentMatch, false);
+      return true;
+    });
+    await assert.rejects(() => commitCandidate(root, { candidateId: 'cB', opId: 'op_trial_4', baseHash: 'sha256:' + '0'.repeat(64) }), (e) => {
+      assert.equal(e.code, 'base-stale');
+      assert.equal(e.exitCode, 3);
+      assert.equal(e.data.requestedBaseHash, 'sha256:' + '0'.repeat(64));
+      assert.equal(e.data.candidateBaseHash, trial.baseHash);
+      assert.equal(e.data.currentBaseHash, cA.candidateHash);
+      assert.equal(e.data.baseMatch, false);
       return true;
     });
   } finally { await rm(root, { recursive: true, force: true }); }

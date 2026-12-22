@@ -396,3 +396,54 @@ test('planUndo handles keyframes and stage; projectAffected ignores unrelated pa
   assert.ok(undoMatchesBefore(v0, v1, out));
   assert.equal(typeof projectAffected(v0, v1, out), 'object');
 });
+
+test('T2 runOpsWrite shares base validation with dry-run and reports contentMatch without writing', async () => {
+  const { mkdtemp, mkdir, writeFile, readFile, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { runOpsWrite } = await import('../../plugins/edit/apply.mjs');
+  const { filmHashOf, filmRevOf } = await import('./core.mjs');
+  const { readOpsLedger } = await import('./commit.mjs');
+  const root = await mkdtemp(join(tmpdir(), 'openfilm-edits-runopswrite-'));
+  try {
+    await mkdir(join(root, 'assets'), { recursive: true });
+    await mkdir(join(root, 'captions'), { recursive: true });
+    await writeFile(join(root, 'film.html'), baseHtml);
+    await writeFile(join(root, 'assets', 'talk.mp4'), 'talk');
+    await writeFile(join(root, 'assets', 'door.mp4'), 'door');
+    await writeFile(join(root, 'captions', 'zh.vtt'), 'WEBVTT\n');
+    const beforeHash = filmHashOf(baseHtml);
+    const wrongHash = filmHashOf(baseHtml + ' ');
+    const ops = [{ op: 'props', edits: [{ clip: 'door', prop: 'at', value: 9 }] }];
+    let hostCalls = 0;
+    const io = { authorize: async (req) => { hostCalls += 1; return { allowed: true, mode: req.mode, actor: req.actor, reasons: ['host-allowed'] }; } };
+    for (const dryRun of [true, false]) {
+      await assert.rejects(() => runOpsWrite(root, {
+        io, opId: `op_wrong_${dryRun}`, ops, requestedBaseHash: wrongHash, dryRun,
+        baseRequired: true,
+      }), (e) => {
+        assert.equal(e.code, 'base-stale');
+        assert.equal(e.exitCode, 3);
+        assert.equal(e.data.requestedBaseHash, wrongHash);
+        assert.equal(e.data.currentBaseHash, beforeHash);
+        assert.equal(e.data.baseMatch, false);
+        assert.equal(e.data.contentMatch, false);
+        return true;
+      });
+    }
+    assert.equal(hostCalls, 0);
+    assert.equal(await readFile(join(root, 'film.html'), 'utf8'), baseHtml);
+    assert.equal((await readOpsLedger(root)).events.length, 0);
+    const preview = await runOpsWrite(root, {
+      io, opId: 'op_preview', ops, requestedBaseHash: beforeHash, requestedBaseRev: filmRevOf(beforeHash), dryRun: true,
+    });
+    assert.equal(preview.dryRun, true);
+    assert.equal(preview.requestedBaseHash, beforeHash);
+    assert.equal(preview.currentBaseHash, beforeHash);
+    assert.equal(preview.baseMatch, true);
+    assert.equal(preview.contentMatch, true);
+    assert.equal(preview.decision.mode, 'dry-run');
+    assert.equal(await readFile(join(root, 'film.html'), 'utf8'), baseHtml);
+    assert.equal((await readOpsLedger(root)).events.length, 0);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
