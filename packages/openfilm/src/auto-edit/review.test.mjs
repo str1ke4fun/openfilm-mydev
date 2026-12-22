@@ -654,9 +654,10 @@ test('deliverTask: unmanaged report writes nothing, managed needs authorization,
   assert.equal(replay.requestHash, receipt.requestHash);
   await expectError(() => review.deliverTask(root, { taskId, deliveryId: 'dl1', filmHash: `sha256:${'0'.repeat(64)}`, reviewIds: [rv.reviewId], hostAuthorize: { allow: true } }), 'delivery-id-conflict', 1);
 
-  const revBad = await expectError(() => review.deliverTask(root, { taskId, deliveryId: 'dl2', expectedRev: Number(report.taskRev) + 99, hostAuthorize: { allow: true } }), 'delivery-refused', 1);
-  assert.ok(revBad.data.reasons.some((r) => r.kind === 'task' && r.item === 'taskRev' && r.code === 'stale'));
-  assert.equal(revBad.data.status, 'stale');
+  const revBad = await expectError(() => review.deliverTask(root, { taskId, deliveryId: 'dl2', expectedRev: Number(report.taskRev) + 99, hostAuthorize: { allow: true } }), 'task-stale', 3);
+  assert.equal(revBad.data.code, 'task-stale');
+  assert.equal(revBad.data.expected, report.taskRev);
+  assert.equal(revBad.data.actual, Number(report.taskRev) + 99);
 
   const filmBad = await expectError(() => review.deliverTask(root, { taskId, deliveryId: 'dl3', filmHash: `sha256:${'0'.repeat(64)}`, hostAuthorize: { allow: true } }), 'delivery-refused', 1);
   assert.ok(filmBad.data.reasons.some((r) => r.kind === 'film' && r.code === 'stale' && r.cause === 'film-changed'));
@@ -880,5 +881,37 @@ test('T4 review keeps expected-hash-missing unverified for unbound preserve-file
     assert.equal(row.reason, 'expected-hash-missing');
     assert.ok(Array.isArray(row.nextActions));
     assert.ok(row.nextActions.includes('bind-file'));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+
+test('T16 task review and deliver reject stale expected-rev with task-stale exit 3', async () => {
+  const { root, taskId, taskRev } = await makeProject();
+  try {
+    let caught = null;
+    try { await review.runTaskReview(root, { taskId, expectedRev: Number(taskRev) + 7 }); } catch (e) { caught = e; }
+    assert.ok(caught);
+    assert.equal(caught.code, 'task-stale');
+    assert.equal(caught.exitCode, 3);
+    assert.equal(caught.data.code, 'task-stale');
+    assert.equal(caught.data.expected, taskRev);
+    assert.equal(caught.data.actual, Number(taskRev) + 7);
+    const st = await review.taskReviewStatus(root, { taskId });
+    assert.equal(st.reviews.length, 0, 'stale review writes nothing');
+
+    const { out, io } = ioFor(root);
+    assert.equal(await review.taskReviewCli(['run', '--task', taskId, '--expected-rev', '99', '--json'], io), 3);
+    const env = JSON.parse(out[0]);
+    assert.equal(env.schema, 'openfilm.cli-result/2');
+    assert.equal(env.ok, false);
+    assert.equal(env.status, 'error');
+    assert.equal(env.error.code, 'task-stale');
+    assert.equal(env.error.exitCode, 3);
+
+    const { out: out2, io: io2 } = ioFor(root);
+    assert.equal(await review.taskDeliverCli(['--task', taskId, '--delivery-id', 'stale-d', '--expected-rev', '99', '--managed', '--json'], io2), 3);
+    const env2 = JSON.parse(out2[0]);
+    assert.equal(env2.error.code, 'task-stale');
+    assert.equal(env2.error.exitCode, 3);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

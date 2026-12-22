@@ -585,11 +585,11 @@ export const FAMILIES = {
         details: ['Without a matching --confirm token the command returns needs-confirm (exit 4) with details.confirm.token.'],
         examples: ['openfilm task bind-file --task <taskId> --requirement <reqId> --expected-rev 1 --confirm <token> --json'],
       }),
-      sub('resume', 'openfilm task resume <taskId> [--json]', 'Reconcile pending work and continue.', {
-        sideEffects: TASK_DRAFT, examples: ['openfilm task resume <taskId> --json'],
+      sub('resume', 'openfilm task resume <taskId> [--expected-rev <n>] [--json]', 'Reconcile pending work and continue; --expected-rev is a taskRev CAS (task-stale exit 3).', {
+        sideEffects: TASK_DRAFT, examples: ['openfilm task resume <taskId> --expected-rev 1 --json'],
       }),
-      sub('cancel', 'openfilm task cancel <taskId> [--json]', 'Cancel future work; an in-flight commit stays.', {
-        sideEffects: TASK_DRAFT, examples: ['openfilm task cancel <taskId> --json'],
+      sub('cancel', 'openfilm task cancel <taskId> [--expected-rev <n>] [--json]', 'Cancel future work; an in-flight commit stays; --expected-rev is a taskRev CAS (task-stale exit 3).', {
+        sideEffects: TASK_DRAFT, examples: ['openfilm task cancel <taskId> --expected-rev 1 --json'],
       }),
       sub('review', 'openfilm task review run --task <taskId> [--target candidate:<id>|main] [--range <a:b>] [--provided <ref>] [--modality <file|image|audio|video|text>] [--check <id>=<state>] [--deps <path>] [--scope <axis|json>] [--review-id <id>] [--actor <name>] [--policy-rev <rev>] [--note <text>] [--root <dir>] [--json]', 'Run a task review (openfilm.task-review/1).', {
         sideEffects: TASK_DRAFT,

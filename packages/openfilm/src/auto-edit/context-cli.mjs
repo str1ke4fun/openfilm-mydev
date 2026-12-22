@@ -5,7 +5,7 @@
  * Subcommands: `project` and `material`. Both are read-only: no implicit analysis, cards, index or uploads. JSON
  * output is one `openfilm.cli-result/2` line whose `data` carries the `openfilm.context/1` payload plus
  * `data.familySchema`; a partial read keeps `ok: true` with `status: 'partial'`. A stale paging cursor surfaces as
- * the typed `cursor-stale` error with exit code 1.
+ * the typed `cursor-stale` error with exit code 3.
  */
 import { AutoEditError, asAutoEditError, cliError, cliResult, findProjectRoot } from './core.mjs';
 import { renderHelp } from './command-registry.mjs';

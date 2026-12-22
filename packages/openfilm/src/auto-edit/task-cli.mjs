@@ -115,7 +115,8 @@ export function parseTaskArgs(argv = []) {
   /** @type {Record<string, any>} */
   let opts;
   if (sub === 'create') opts = parseArgs(rest, { values: ['input'] });
-  else if (sub === 'status' || sub === 'resume' || sub === 'cancel') opts = parseArgs(rest, { allowPositionals: true });
+  else if (sub === 'status') opts = parseArgs(rest, { allowPositionals: true });
+  else if (sub === 'resume' || sub === 'cancel') opts = parseArgs(rest, { values: ['expected-rev'], allowPositionals: true });
   else if (sub === 'amend') opts = parseArgs(rest, { values: ['expected-rev', 'input'], allowPositionals: true });
   else if (sub === 'bind-file') opts = parseArgs(rest, { values: ['task', 'requirement', 'expected-rev', 'sha256', 'confirm'] });
   else {
@@ -224,16 +225,18 @@ export async function taskCli(argv = [], io = {}) {
       data = result;
       human = `task ${result.taskId} requirement ${result.requirementId} bound to ${result.sha256} at rev ${result.taskRev}${result.replayed ? ' (replayed)' : ''}`;
     } else if (sub === 'resume') {
-      const opts = parseArgs(rest, { allowPositionals: true });
+      const opts = parseArgs(rest, { values: ['expected-rev'], allowPositionals: true });
       if (opts._.length !== 1) throw argError('resume needs exactly one <taskId>', 'taskId', opts._);
-      const result = await resumeTask(root, opts._[0], { now: Date.now() });
+      const expectedRev = opts['expected-rev'] !== undefined ? parseExpectedRev(opts['expected-rev']) : null;
+      const result = await resumeTask(root, opts._[0], { now: Date.now(), expectedRev });
       data = result;
       human = `task ${result.taskId} resumed at phase ${result.phase} (seq ${result.resumedPoint.seq})`;
       if (result.pendingOperations.length) human += `\npending operations: ${result.pendingOperations.map((p) => p.opId).join(', ')}`;
     } else if (sub === 'cancel') {
-      const opts = parseArgs(rest, { allowPositionals: true });
+      const opts = parseArgs(rest, { values: ['expected-rev'], allowPositionals: true });
       if (opts._.length !== 1) throw argError('cancel needs exactly one <taskId>', 'taskId', opts._);
-      const result = await cancelTask(root, opts._[0], { now: Date.now() });
+      const expectedRev = opts['expected-rev'] !== undefined ? parseExpectedRev(opts['expected-rev']) : null;
+      const result = await cancelTask(root, opts._[0], { now: Date.now(), expectedRev });
       data = result;
       human = result.cancelled
         ? `task ${result.taskId} cancelled`

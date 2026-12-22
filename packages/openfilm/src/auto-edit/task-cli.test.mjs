@@ -58,6 +58,8 @@ test('task create --json emits one openfilm.task/1 envelope and writes the task 
     assert.deepEqual(Object.keys(env).sort(), ['command', 'data', 'nextActions', 'ok', 'schema', 'status', 'warnings']);
     assert.equal(env.data.familySchema, 'openfilm.task/1');
     assert.ok(env.nextActions.every((a) => a && ACTIONS[a.id]), 'nextActions are registered');
+    assert.ok(env.nextActions.some((a) => a.id === 'observe-project'));
+    assert.ok(env.nextActions.some((a) => a.id === 'propose-candidate'));
     assert.match(env.data.taskId, /^t[0-9a-f]{8}$/);
     assert.equal(env.data.taskRev, 1);
     assert.equal(env.data.task.goal, TASK_INPUT.goal);
@@ -111,23 +113,23 @@ test('task status/amend/resume/cancel round-trip through envelopes and exit code
     assert.equal(amendEnv.data.task.goal, 'Trim the opening more');
     assert.deepEqual(amendEnv.data.task.preferences, ['shorter']);
 
-    // stale amend: exit 1 with task-stale in the envelope
+    // stale amend: exit 3 with task-stale in the envelope
     const stale = capture(root);
-    assert.equal(await taskCli(['amend', taskId, '--expected-rev', '1', '--input', 'amend.json', '--json'], stale.io), 1);
+    assert.equal(await taskCli(['amend', taskId, '--expected-rev', '1', '--input', 'amend.json', '--json'], stale.io), 3);
     const staleEnv = parseEnvelope(stale.out);
     assert.equal(staleEnv.ok, false);
     assert.equal(staleEnv.schema, 'openfilm.cli-result/2');
     assert.equal(staleEnv.status, 'error');
     assert.equal(staleEnv.command, 'task amend');
     assert.equal(staleEnv.error.code, 'task-stale');
-    assert.equal(staleEnv.error.exitCode, 1);
+    assert.equal(staleEnv.error.exitCode, 3);
     assert.equal(staleEnv.error.expected, 1);
     assert.equal(staleEnv.error.actual, 2);
     assert.ok(staleEnv.nextActions.length > 0 && staleEnv.nextActions.every((a) => a && ACTIONS[a.id]));
 
     // human stale output goes to err
     const staleHuman = capture(root);
-    assert.equal(await taskCli(['amend', taskId, '--expected-rev', '1', '--input', 'amend.json'], staleHuman.io), 1);
+    assert.equal(await taskCli(['amend', taskId, '--expected-rev', '1', '--input', 'amend.json'], staleHuman.io), 3);
     assert.match(staleHuman.err[0], /task-stale/);
 
     // resume

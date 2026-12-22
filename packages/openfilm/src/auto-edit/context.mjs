@@ -24,6 +24,27 @@ export const DEFAULT_MAX_IMAGES = 2;
 export const DEFAULT_MATERIAL_LIMIT = 8;
 export const WINDOW_FIELDS = Object.freeze(['frames', 'captions', 'audio', 'evidence', 'coverage', 'gaps', 'limitations', 'sources', 'uses']);
 export const SEARCH_CATEGORIES = Object.freeze(['file-name', 'human-description', 'transcript', 'generation-prompt', 'model-description']);
+/** Projection fields per resource (SPEC-032 §5.9). Unknown fields are invalid-arguments (exit 2). */
+export const FIELDS = Object.freeze({
+  project: Object.freeze(['clipCount', 'clips', 'materials', 'tracks', 'film', 'tasks', 'candidates', 'changes']),
+  material: Object.freeze(['id', 'path', 'duration', 'streams', 'role', 'provenance', 'resolved', 'reason']),
+  window: WINDOW_FIELDS,
+});
+
+/** Return a shallow copy holding only the requested fields that exist on `obj` (order follows fields). */
+export function projectProjection(obj, fields) {
+  if (!isRecord(obj)) return {};
+  const list = fields == null || fields === ''
+    ? []
+    : (Array.isArray(fields) ? fields.map(String) : String(fields).split(',').map((f) => f.trim()).filter(Boolean));
+  const out = {};
+  for (const raw of list) {
+    const field = String(raw).trim();
+    if (!field) continue;
+    if (Object.prototype.hasOwnProperty.call(obj, field)) out[field] = obj[field];
+  }
+  return out;
+}
 const DEFAULT_QUERIED_FIELDS = Object.freeze(['frames', 'captions', 'audio', 'evidence', 'coverage', 'gaps', 'sources', 'uses']);
 const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'bmp', 'tif', 'tiff', 'svg']);
 const VIDEO_EXT = new Set(['mp4', 'mov', 'mkv', 'webm', 'm4v', 'avi', 'mpg', 'mpeg', 'ts']);
@@ -252,7 +273,9 @@ function formatValue(v) {
 
 function changeItemLine(item, sourceDefault) {
   if (!isRecord(item)) return `change: ${oneLine(String(item), 200)}`;
-  const source = item.source ?? sourceDefault ?? 'unknown';
+  const itemSource = typeof item.source === 'string' && item.source !== 'unknown' ? item.source : null;
+  const fallbackSource = typeof sourceDefault === 'string' && sourceDefault !== 'unknown' ? sourceDefault : 'none';
+  const source = itemSource ?? fallbackSource;
   const objectName = item.object ?? item.target ?? item.ref ?? item.clipId ?? item.path ?? 'film';
   const fields = Array.isArray(item.fields) ? item.fields.map(String) : [];
   const oldV = isRecord(item.old) ? item.old : {};
@@ -479,25 +502,30 @@ function buildContextLines(data) {
 
   /* changes */
   const changes = data?.changes;
-  let changeSource = 'unknown';
   if (changes != null) {
     if (Array.isArray(changes)) {
-      for (const item of changes) changeLines.push({ text: changeItemLine(item, 'unknown'), kind: 'change' });
+      for (const item of changes) changeLines.push({ text: changeItemLine(item, 'none'), kind: 'change' });
     } else if (isRecord(changes)) {
       const from = isRecord(changes.from) ? changes.from : {};
       const to = isRecord(changes.to) ? changes.to : {};
-      changeSource = typeof changes.source === 'string' ? changes.source : 'unknown';
+      const changeSource = typeof changes.source === 'string' && changes.source && changes.source !== 'unknown'
+        ? changes.source
+        : 'none';
       const keptNote = changes.keptNote ?? changes.note ?? null;
-      if (from.filmRev != null || to.filmRev != null || from.filmHash != null || to.filmHash != null) {
-        let line = `change: film ${from.filmRev ?? from.filmHash ?? '?'} -> ${to.filmRev ?? to.filmHash ?? '?'}`;
-        if (from.taskRev != null || to.taskRev != null) line += `; task ${from.taskRev ?? '?'} -> ${to.taskRev ?? '?'}`;
-        line += ` [${changeSource}]`;
-        changeLines.push({ text: line, kind: 'change' });
-      } else if (from.taskRev != null || to.taskRev != null) {
-        changeLines.push({ text: `change: task ${from.taskRev ?? '?'} -> ${to.taskRev ?? '?'} [${changeSource}]`, kind: 'change' });
+      const items = Array.isArray(changes.items) ? changes.items : [];
+      if (items.length > 0) {
+        if (from.filmRev != null || to.filmRev != null || from.filmHash != null || to.filmHash != null) {
+          let line = `change: film ${from.filmRev ?? from.filmHash ?? '?'} -> ${to.filmRev ?? to.filmHash ?? '?'}`;
+          if (from.taskRev != null || to.taskRev != null) line += `; task ${from.taskRev ?? '?'} -> ${to.taskRev ?? '?'}`;
+          line += ` [${changeSource}]`;
+          changeLines.push({ text: line, kind: 'change' });
+        } else if (from.taskRev != null || to.taskRev != null) {
+          changeLines.push({ text: `change: task ${from.taskRev ?? '?'} -> ${to.taskRev ?? '?'} [${changeSource}]`, kind: 'change' });
+        } else {
+          changeLines.push({ text: `change: ${items.length} item(s) [${changeSource}]`, kind: 'change' });
+        }
       }
       if (typeof keptNote === 'string' && keptNote.trim()) changeLines.push({ text: `human-note: ${oneLine(keptNote, 240)}`, kind: 'change' });
-      const items = Array.isArray(changes.items) ? changes.items : [];
       for (const item of items) changeLines.push({ text: changeItemLine(item, changeSource), kind: 'change' });
     }
   }
@@ -653,6 +681,8 @@ function buildContextLines(data) {
  */
 export function formatContext(data, { budget = DEFAULT_BUDGET, maxImages = DEFAULT_MAX_IMAGES } = {}) {
   const packed = packContext(data, { budget, maxImages });
+  const rawLimit = Number(budget);
+  const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.floor(rawLimit) : DEFAULT_BUDGET;
   return {
     summary: packed.summary,
     bytes: packed.bytes,
@@ -660,6 +690,8 @@ export function formatContext(data, { budget = DEFAULT_BUDGET, maxImages = DEFAU
     constraintsTruncated: packed.constraintsTruncated,
     omitted: packed.omitted,
     attachmentRefs: packed.attachmentRefs,
+    budget: { bytes: limit, unit: 'utf8-bytes', used: packed.bytes },
+    budgetUnit: 'utf8-bytes',
     ...(packed.cursor !== undefined ? { cursor: packed.cursor } : {}),
   };
 }
@@ -1395,8 +1427,9 @@ function compactState(snap, taskInfo) {
   };
 }
 
-function diffState(prev, cur, keptNote) {
-  const source = keptNote ? 'human' : 'unknown';
+function diffState(prev, cur, options = {}) {
+  const keptNote = options?.keptNote ?? null;
+  const source = options?.source === 'human' ? 'human' : 'none';
   const items = [];
   if (!isRecord(prev) || !isRecord(cur)) {
     return {
@@ -1508,9 +1541,9 @@ function diffState(prev, cur, keptNote) {
 async function readKeptNote(root, { keptNote, _lastMerge } = {}) {
   if (typeof keptNote === 'string') {
     const trimmed = keptNote.trim();
-    return { keptNote: trimmed || null, source: trimmed ? 'human' : 'unknown' };
+    return { keptNote: trimmed || null, source: trimmed ? 'human' : 'none' };
   }
-  if (keptNote === null) return { keptNote: null, source: 'unknown' };
+  if (keptNote === null) return { keptNote: null, source: 'none' };
   try {
     /** @type {any} */
     let merge = null;
@@ -1521,28 +1554,38 @@ async function readKeptNote(root, { keptNote, _lastMerge } = {}) {
     }
     const note = merge && typeof merge === 'object' ? (merge.keptNote ?? merge.note ?? merge.agent ?? null) : typeof merge === 'string' ? merge : null;
     const trimmed = typeof note === 'string' && note.trim() ? note.trim() : null;
-    return { keptNote: trimmed, source: trimmed ? 'human' : 'unknown' };
+    return { keptNote: trimmed, source: trimmed ? 'human' : 'none' };
   } catch {
-    return { keptNote: null, source: 'unknown' };
+    return { keptNote: null, source: 'none' };
   }
 }
 
 /* ── option parsing shared by both reads ──────────────────────────────────── */
 
-function parseWindowFields(fields, where = 'fields') {
+function invalidFieldsError(raw, allowed, where) {
+  return new AutoEditError('invalid-arguments', `unknown field ${JSON.stringify(raw)}; allowed values: ${allowed.join(', ')}`, {
+    where, expected: allowed.join('|'), actual: raw, exitCode: 2,
+    data: { code: 'invalid-arguments', allowed: [...allowed], actual: raw },
+  });
+}
+
+function parseFieldList(fields, allowed, where = 'fields') {
   if (fields == null || fields === '') return null;
   const list = Array.isArray(fields) ? fields.map(String) : String(fields).split(',').map((s) => s.trim()).filter(Boolean);
   if (!list.length) return null;
   const out = [];
-  for (const f of list) {
-    if (!WINDOW_FIELDS.includes(f)) {
-      throw new AutoEditError('invalid-args', `unknown field ${JSON.stringify(f)}; expected ${WINDOW_FIELDS.join(', ')}`, {
-        where, expected: WINDOW_FIELDS.join('|'), actual: f, exitCode: 2,
-      });
-    }
-    if (!out.includes(f)) out.push(f);
+  for (const raw of list) {
+    const token = String(raw).trim();
+    if (!token) continue;
+    const match = allowed.find((a) => a === token || a.toLowerCase() === token.toLowerCase());
+    if (!match) throw invalidFieldsError(raw, allowed, where);
+    if (!out.includes(match)) out.push(match);
   }
-  return out;
+  return out.length ? out : null;
+}
+
+function parseWindowFields(fields, where = 'fields') {
+  return parseFieldList(fields, WINDOW_FIELDS, where);
 }
 
 function normalizeSelection(options, task) {
@@ -1619,6 +1662,7 @@ function validateSince(rawSince, expect) {
   if ((dec.taskId ?? null) !== (expect.taskId ?? null)) return { used: false, resetReason: 'task-changed', state: null };
   if ((dec.target ?? 'main') !== expect.targetLabel) return { used: false, resetReason: 'target-changed', state: null };
   if (expect.sessionId != null && dec.sessionId !== expect.sessionId) return { used: false, resetReason: 'session-changed', state: null };
+  if (expect.filterHash != null && dec.filterHash !== expect.filterHash) return { used: false, resetReason: 'filter-changed', state: null };
   if (!isRecord(dec.state)) return { used: false, resetReason: 'state-missing', state: null };
   return { used: true, resetReason: null, state: dec.state };
 }
@@ -1642,7 +1686,8 @@ function validatePagingCursor(rawCursor, expect) {
   if (dec.f !== expect.filterKey) return { offset: 0, resetReason: 'filter-changed' };
   if (dec.s !== expect.stateKey) {
     throw new AutoEditError('cursor-stale', 'the cursor was issued for an older snapshot; re-query from the current snapshot', {
-      where: 'cursor', expected: dec.s ?? null, actual: expect.stateKey ?? null, exitCode: 1,
+      where: 'cursor', expected: dec.s ?? null, actual: expect.stateKey ?? null, exitCode: 3,
+      retryable: false, data: { code: 'cursor-stale', expected: dec.s ?? null, actual: expect.stateKey ?? null, nextActions: ['reopen-first-page'] },
     });
   }
   const offset = Number(dec.o);
@@ -1657,7 +1702,7 @@ function validatePagingCursor(rawCursor, expect) {
  * Reads the snapshot at the start and end of the query; if it changed in between it re-reads once and, if still
  * unstable, returns `status: 'partial'` with `snapshot-unstable` while keeping usable fields. `--since` produces an
  * incremental change summary; incompatible cursors reset to a full short summary with `resetReason`. A paging
- * cursor over changed data throws `cursor-stale` (exit 1).
+ * cursor over changed data throws `cursor-stale` (exit 3).
  *
  * @param {string} root
  * @param {any} [options]
@@ -1671,8 +1716,10 @@ export async function projectContext(root, options = {}) {
   const sinceRaw = opts.since ?? null;
   const cursorRaw = opts.cursor ?? null;
   const sessionId = opts.sessionId ?? opts.session ?? null;
-  const windowFields = parseWindowFields(opts.fields ?? null, 'fields');
-  const queriedFields = windowFields ?? [...DEFAULT_QUERIED_FIELDS];
+  const projectFields = parseFieldList(opts.fields ?? null, FIELDS.project, 'fields');
+  const windowFields = null;
+  const wantsMaterials = !projectFields || projectFields.includes('materials');
+  const queriedFields = projectFields ? [...new Set(projectFields)].sort() : [...DEFAULT_QUERIED_FIELDS];
   const rawBudget = Number(opts.budget);
   const budget = Number.isFinite(rawBudget) && rawBudget > 0 ? Math.floor(rawBudget) : DEFAULT_BUDGET;
   const rawSinceBudget = Number(opts.sinceBudget);
@@ -1732,7 +1779,7 @@ export async function projectContext(root, options = {}) {
   let selInfo = null;
   let selectionMode = null;
   let selectionSourceUsage = null;
-  if (selection) {
+  if (selection && wantsMaterials) {
     if (selection.source != null) {
       selectionMode = 'source';
       if (selection.range != null) {
@@ -1771,20 +1818,21 @@ export async function projectContext(root, options = {}) {
   }
 
   /* since (incremental) cursor */
-  const sinceCheck = validateSince(sinceRaw, { projectId, taskId, targetLabel, sessionId });
+  const fieldsKey = projectFields ? [...new Set(projectFields)].sort() : 'all';
+  const filterHash = hashCanonical({ view: 'project', taskId, target: targetLabel, fields: fieldsKey, selection });
+  const sinceCheck = validateSince(sinceRaw, { projectId, taskId, targetLabel, sessionId, filterHash });
   let resetReason = sinceCheck.resetReason;
   let sinceUsed = sinceCheck.used;
   let changes = null;
   const stateCursor = encodeCursor({
     v: 1, kind: 'project', projectId, taskId, target: targetLabel, snapshotId, filmHash, depsHash,
-    offset: 0, filterHash: hashCanonical({ view: 'project', taskId, target: targetLabel, fields: windowFields ?? 'all', selection }),
+    offset: 0, filterHash,
     ...(sessionId != null ? { sessionId: String(sessionId) } : {}),
     state,
   });
   if (sinceUsed) {
     const kept = await readKeptNote(dir, { keptNote: opts.keptNote, _lastMerge: opts._lastMerge });
-    changes = diffState(sinceCheck.state, state, kept.keptNote);
-    changes.source = kept.source;
+    changes = diffState(sinceCheck.state, state, { source: kept.source, keptNote: kept.keptNote });
   }
   if (resetReason) {
     sinceUsed = false;
@@ -1792,7 +1840,6 @@ export async function projectContext(root, options = {}) {
   }
 
   /* paging cursor */
-  const filterHash = hashCanonical({ view: 'project', taskId, target: targetLabel, fields: windowFields ?? 'all', selection });
   const pagingKeys = pagingKeysOf({ snapshotId, filmHash, depsHash, stateDigest, filterHash });
   const pagingCheck = validatePagingCursor(cursorRaw, {
     projectId, taskId, targetLabel, view: 'project', mode: null, filterKey: pagingKeys.filterKey, stateKey: pagingKeys.stateKey,
@@ -1874,10 +1921,14 @@ export async function projectContext(root, options = {}) {
   const nextCursor = remainingCount > 0 && included > 0
     ? encodeCursor({ ...cursorBase, o: nextOffset })
     : null;
-  if (remainingCount > 0 && included === 0) {
-    warnings.push({ code: 'page-budget-exhausted', message: 'the budget is too small to include the next material entry; raise the budget or lower --fields' });
+  const budgetExhausted = remainingCount > 0 && included === 0;
+  if (budgetExhausted) {
+    warnings.push({ code: 'page-budget-exhausted', message: 'the budget is too small to include the next material entry; raise the budget or reduce --fields' });
   }
-  const page = { omitted: remainingCount, nextCursor, complete: remainingCount === 0 };
+  const page = {
+    limit: included, offset, total: materialsFull.length, omitted: remainingCount,
+    nextCursor, complete: remainingCount === 0, resumable: nextCursor != null,
+  };
   const materialsPage = materialsFull.slice(offset, nextOffset);
 
   /* time coverage and unresolved items */
@@ -1949,6 +2000,7 @@ export async function projectContext(root, options = {}) {
   const actions = [];
   if (!stable) actions.push('retry-context');
   if (page.nextCursor) actions.push('page-context');
+  if (budgetExhausted) actions.push('reduce-fields-or-raise-budget');
   if (taskInfo) for (const a of nextActionsFor(taskInfo.phase, taskInfo.pending)) actions.push(a);
   if (!taskInfo) actions.push('bind-task');
   const nextActions = [...new Set(actions)];
@@ -1965,24 +2017,62 @@ export async function projectContext(root, options = {}) {
     changes,
     materials: materialsPage,
     coverage,
+    queriedFields,
     page,
     nextActions,
     warnings,
     cursor: stateCursor,
+    budgetUnit: 'utf8-bytes',
+    resumable: page.resumable,
     ...(resetReason ? { resetReason } : {}),
   };
   const packed = packContext(resultCore, { budget: effectiveBudget, maxImages });
   if (packed.constraintsTruncated && taskId) {
-    resultCore.nextActions = [...new Set([...nextActions, 'read-full-task'])];
+    resultCore.nextActions = [...new Set([...resultCore.nextActions, 'read-full-task'])];
   }
+  let publicCore = resultCore;
+  if (projectFields) {
+    const projectionSource = {
+      clipCount: state.clips.length,
+      clips: state.clips,
+      materials: materialsPage,
+      tracks: projectGroup.trackSummary,
+      film: { filmHash, filmRev, stage: projectGroup.stage, duration },
+      tasks: taskGroup ? [taskGroup] : [],
+      candidates: taskGroup?.activeCandidates ?? [],
+      changes,
+    };
+    const projected = projectProjection(projectionSource, projectFields);
+    publicCore = {
+      schema: CONTEXT_SCHEMA,
+      mode: 'project',
+      view: 'project',
+      status,
+      projectRoot: dir,
+      ...projected,
+      queriedFields: [...new Set(projectFields)].sort(),
+      page,
+      nextActions: resultCore.nextActions,
+      warnings,
+      cursor: stateCursor,
+      budgetUnit: 'utf8-bytes',
+      resumable: page.resumable,
+      ...(resetReason ? { resetReason } : {}),
+    };
+  }
+  const finalPacked = projectFields
+    ? packContext(publicCore, { budget: effectiveBudget, maxImages })
+    : packed;
   const result = {
-    ...resultCore,
-    summary: packed.summary,
-    bytes: packed.bytes,
-    truncated: packed.truncated,
-    constraintsTruncated: packed.constraintsTruncated,
-    omitted: packed.omitted,
-    attachmentRefs: packed.attachmentRefs,
+    ...publicCore,
+    summary: finalPacked.summary,
+    bytes: finalPacked.bytes,
+    truncated: finalPacked.truncated,
+    constraintsTruncated: finalPacked.constraintsTruncated,
+    omitted: finalPacked.omitted,
+    attachmentRefs: finalPacked.attachmentRefs,
+    budget: { bytes: effectiveBudget, unit: 'utf8-bytes', used: finalPacked.bytes },
+    budgetUnit: 'utf8-bytes',
   };
   return result;
 }
@@ -2005,37 +2095,46 @@ const SPEECH_KEYS = ['text', 'transcript', 'speech', 'sentence', 'line', 'uttera
 const MODEL_KEYS = ['description', 'desc', 'summary', 'about', 'scene', 'scenes', 'content', 'caption', 'captions', 'tags', 'objects', 'subjects', 'actions', 'mood', 'style', 'visual', 'appearance', 'keywords', 'labels', 'details', 'notes', 'text', 'title', 'name'];
 
 function parseMaterialFields(fields, queryMode) {
-  if (!queryMode) {
-    const windowFields = parseWindowFields(fields, 'fields');
-    return { searchCategories: [], windowFields };
-  }
   if (fields == null || fields === '') {
-    return { searchCategories: [...SEARCH_CATEGORIES], windowFields: null };
+    return { searchCategories: queryMode ? [...SEARCH_CATEGORIES] : [], windowFields: null, materialFields: [] };
   }
   const list = Array.isArray(fields) ? fields.map(String) : String(fields).split(',').map((s) => s.trim()).filter(Boolean);
-  if (!list.length) return { searchCategories: [...SEARCH_CATEGORIES], windowFields: null };
+  if (!list.length) {
+    return { searchCategories: queryMode ? [...SEARCH_CATEGORIES] : [], windowFields: null, materialFields: [] };
+  }
+  const allowed = queryMode
+    ? [...FIELDS.material, ...WINDOW_FIELDS, ...SEARCH_CATEGORIES]
+    : [...FIELDS.material, ...WINDOW_FIELDS];
   const search = [];
   const win = [];
+  const mat = [];
   for (const raw of list) {
-    const token = raw.trim().toLowerCase();
+    const token = String(raw).trim();
     if (!token) continue;
-    if (WINDOW_FIELDS.includes(token)) {
-      if (!win.includes(token)) win.push(token);
+    const lower = token.toLowerCase();
+    const matMatch = FIELDS.material.find((f) => f === token || f.toLowerCase() === lower);
+    if (matMatch) {
+      if (!mat.includes(matMatch)) mat.push(matMatch);
       continue;
     }
-    const cat = SEARCH_ALIASES.get(token);
-    if (!cat) {
-      throw new AutoEditError('invalid-args', `unknown field ${JSON.stringify(raw)}; expected a search category (${SEARCH_CATEGORIES.join(', ')}) or a window field (${WINDOW_FIELDS.join(', ')})`, {
-        where: 'fields', expected: [...SEARCH_CATEGORIES, ...WINDOW_FIELDS].join('|'), actual: raw, exitCode: 2,
-      });
+    const winMatch = WINDOW_FIELDS.find((f) => f === token || f.toLowerCase() === lower);
+    if (winMatch) {
+      if (!win.includes(winMatch)) win.push(winMatch);
+      continue;
     }
+    if (!queryMode) throw invalidFieldsError(raw, allowed, 'fields');
+    const cat = SEARCH_ALIASES.get(lower) ?? (SEARCH_CATEGORIES.includes(lower) ? lower : null);
+    if (!cat) throw invalidFieldsError(raw, allowed, 'fields');
     if (!search.includes(cat)) search.push(cat);
   }
-  if (!search.length) {
-    // window-only projection: the query still matches across every registered category
-    return { searchCategories: [...SEARCH_CATEGORIES], windowFields: win.length ? win : null };
+  if (!queryMode) {
+    return { searchCategories: [], windowFields: win.length ? win : null, materialFields: mat };
   }
-  return { searchCategories: SEARCH_CATEGORIES.filter((c) => search.includes(c)), windowFields: win };
+  if (!search.length) {
+    // window-only / material-only projection: the query still matches across every registered category
+    return { searchCategories: [...SEARCH_CATEGORIES], windowFields: win.length ? win : null, materialFields: mat };
+  }
+  return { searchCategories: SEARCH_CATEGORIES.filter((c) => search.includes(c)), windowFields: win, materialFields: mat };
 }
 
 function collectSearchStrings(value, depth = 0) {
@@ -2532,13 +2631,13 @@ export async function materialContext(root, options = {}) {
   const rawNeighbors = opts.neighbors ?? 0;
   const neighborsNum = typeof rawNeighbors === 'number' ? rawNeighbors : (/^\d+$/.test(String(rawNeighbors).trim()) ? Number(String(rawNeighbors).trim()) : NaN);
   if (!Number.isInteger(neighborsNum) || neighborsNum < 0) {
-    throw new AutoEditError('invalid-args', 'neighbors must be a non-negative integer', { where: 'neighbors', actual: rawNeighbors, exitCode: 2 });
+    throw new AutoEditError('invalid-arguments', 'neighbors must be a non-negative integer', { where: 'neighbors', actual: rawNeighbors, exitCode: 2, data: { code: 'invalid-arguments', actual: rawNeighbors } });
   }
   const neighbors = neighborsNum;
   const rawLimit = opts.limit ?? DEFAULT_MATERIAL_LIMIT;
   const limitNum = typeof rawLimit === 'number' ? rawLimit : (/^\d+$/.test(String(rawLimit).trim()) ? Number(String(rawLimit).trim()) : NaN);
   if (!Number.isInteger(limitNum) || limitNum < 1) {
-    throw new AutoEditError('invalid-args', 'limit must be a positive integer', { where: 'limit', actual: rawLimit, exitCode: 2 });
+    throw new AutoEditError('invalid-arguments', 'limit must be a positive integer', { where: 'limit', actual: rawLimit, exitCode: 2, data: { code: 'invalid-arguments', actual: rawLimit } });
   }
   const limit = limitNum;
   const rawBudget = Number(opts.budget);
@@ -2547,7 +2646,10 @@ export async function materialContext(root, options = {}) {
   const parsedFields = parseMaterialFields(opts.fields ?? null, mode === 'query');
   const searchCategories = parsedFields.searchCategories;
   const windowFields = parsedFields.windowFields;
-  const queriedFields = windowFields ?? [...DEFAULT_QUERIED_FIELDS];
+  const materialFields = Array.isArray(parsedFields.materialFields) ? parsedFields.materialFields : [];
+  const queriedFields = materialFields.length
+    ? [...new Set(materialFields)].sort()
+    : (windowFields ?? [...DEFAULT_QUERIED_FIELDS]);
   const obs = await resolveObservation(opts._observation);
 
   const readBundle = async () => {
@@ -2595,6 +2697,7 @@ export async function materialContext(root, options = {}) {
     query: mode === 'query' ? queryRaw : null,
     searchCategories: mode === 'query' ? searchCategories : null,
     windowFields: windowFields ?? 'all',
+    materialFields: materialFields.length ? [...new Set(materialFields)].sort() : null,
     neighbors, limit,
   });
   const pagingKeys = pagingKeysOf({ snapshotId, filmHash, depsHash, stateDigest, filterHash });
@@ -2717,7 +2820,7 @@ export async function materialContext(root, options = {}) {
   const nextCursor = remainingCount > 0 && pageMaterials.length > 0
     ? encodeCursor({ ...cursorBase, o: nextOffset })
     : null;
-  const page = { omitted: remainingCount, nextCursor, complete: remainingCount === 0, limit, offset, total };
+  let page = { limit, offset, total, omitted: remainingCount, nextCursor, complete: remainingCount === 0, resumable: nextCursor != null };
 
   const readFailed = materialsFull.some((m) => Array.isArray(m.gaps) && m.gaps.some((g) => g?.code === 'window-error' || g?.code === 'uses-error'));
   const indexFailed = mode === 'query' && registry != null && registry.issues.length > 0;
@@ -2753,7 +2856,7 @@ export async function materialContext(root, options = {}) {
     && unresolvedOut.length === 0
     && timeCoverage.complete === true
     && !(selInfo && selInfo.complete === false);
-  const coverage = {
+  let coverage = {
     queriedFields,
     ...(mode === 'query' ? {
       searchCategories: searchCategories.slice(), scope: 'registered-fields',
@@ -2781,35 +2884,99 @@ export async function materialContext(root, options = {}) {
     if (usage && (usage.complete === false || (Array.isArray(usage.uncovered) && usage.uncovered.length > 0))) actions.push('widen-window');
   }
   if (mode === 'timeline' && selInfo && (selInfo.complete === false || (Array.isArray(selInfo.uncovered) && selInfo.uncovered.length > 0))) actions.push('widen-window');
-  const nextActions = [...new Set(actions)];
+  let nextActions = [...new Set(actions)];
 
-  const coreResult = {
+  const projectMaterial = (m) => {
+    const flat = { ...m, ...metadataFor(m), ...(isRecord(m?.meta) ? m.meta : {}) };
+    const fields = {
+      id: flat.id ?? flat.ref ?? null,
+      path: flat.path ?? flat.ref ?? null,
+      duration: flat.duration ?? flat.stream?.duration ?? null,
+      streams: flat.streams ?? null,
+      role: flat.role ?? null,
+      provenance: flat.provenance ?? ((flat.declaredBy || flat.origin)
+        ? { declaredBy: flat.declaredBy ?? null, origin: flat.origin ?? null }
+        : null),
+      resolved: flat.resolved !== undefined
+        ? Boolean(flat.resolved)
+        : !(Array.isArray(flat.gaps) && flat.gaps.some((g) => g?.code === 'clip-unresolved')),
+      reason: flat.reason ?? flat.hitReason ?? null,
+    };
+    const projected = projectProjection({ ...flat, ...fields }, materialFields);
+    /* keep the source ref available to the summary packer without making it part of the projection */
+    if (flat.ref != null) Object.defineProperty(projected, 'ref', { value: flat.ref, enumerable: false });
+    return projected;
+  };
+  const projectMaterials = (list) => (materialFields.length ? list.map(projectMaterial) : list);
+  const buildCore = (materialsOut, pageObj, coverageObj, actionsArr) => ({
     schema: CONTEXT_SCHEMA,
     mode,
     view: 'material',
     status,
     target: snap?.target ?? (targetLabel === 'main' ? { kind: 'main' } : null),
     query: queryInfo,
-    materials: pageMaterials,
-    coverage,
-    page,
-    nextActions,
+    materials: projectMaterials(materialsOut),
+    coverage: coverageObj,
+    queriedFields,
+    page: pageObj,
+    nextActions: actionsArr,
     warnings,
+    budgetUnit: 'utf8-bytes',
+    resumable: pageObj.resumable,
     ...(resetReason ? { resetReason } : {}),
-  };
-  if (budget != null && (typeof opts.format === 'function' || opts.summarize === true)) {
-    const packed = packContext(coreResult, { budget, maxImages });
+  });
+  let coreResult = buildCore(pageMaterials, page, coverage, nextActions);
+  /** @type {any} */
+  let packed = null;
+  if (budget != null) {
+    let pass = packContext(coreResult, { budget, maxImages });
+    const includedMats = pass._includedMaterials.length;
+    if (includedMats < pageMaterials.length) {
+      const nextOff = offset + includedMats;
+      const rem = total - nextOff;
+      let newCursor = null;
+      let newActions = [...nextActions];
+      if (includedMats > 0) {
+        newCursor = encodeCursor({ ...cursorBase, o: nextOff });
+        newActions = [...new Set([...newActions, 'page-materials'])];
+      } else {
+        newActions = [...new Set([...newActions, 'reduce-fields-or-raise-budget'])];
+        if (!warnings.some((w) => w.code === 'page-budget-exhausted')) {
+          warnings.push({ code: 'page-budget-exhausted', message: 'the budget is too small to include the next material entry; raise the budget or reduce --fields' });
+        }
+      }
+      page = {
+        limit, offset, total, omitted: rem, nextCursor: newCursor,
+        complete: rem === 0, resumable: newCursor != null,
+      };
+      coverage = { ...coverage, omitted: page.omitted, nextCursor: page.nextCursor };
+      nextActions = newActions;
+      coreResult = buildCore(pageMaterials.slice(0, includedMats), page, coverage, nextActions);
+      pass = packContext(coreResult, { budget, maxImages });
+    }
+    packed = pass;
+  }
+  const publicCore = coreResult;
+  if (packed) {
     return {
-      ...coreResult,
+      ...publicCore,
       summary: packed.summary,
       bytes: packed.bytes,
       truncated: packed.truncated,
       constraintsTruncated: packed.constraintsTruncated,
       omitted: packed.omitted,
       attachmentRefs: packed.attachmentRefs,
+      budget: { bytes: budget, unit: 'utf8-bytes', used: packed.bytes },
+      budgetUnit: 'utf8-bytes',
+      resumable: publicCore.page.resumable,
     };
   }
-  return coreResult;
+  return {
+    ...publicCore,
+    budget: { bytes: null, unit: 'utf8-bytes', used: null },
+    budgetUnit: 'utf8-bytes',
+    resumable: publicCore.page.resumable,
+  };
 }
 
-export default { formatContext, projectContext, materialContext, encodeCursor, decodeCursor };
+export default { formatContext, projectContext, materialContext, encodeCursor, decodeCursor, FIELDS, projectProjection };

@@ -547,6 +547,13 @@ export async function runTaskReview(root, options = /** @type {any} */ ({})) {
   const o = options;
   const { task } = await readTask(project, o.taskId);
   const taskId = task.taskId;
+  const reviewRevWanted = o.expectedRev ?? o.taskRev ?? null;
+  if (reviewRevWanted != null && String(reviewRevWanted) !== String(task.taskRev)) {
+    throw new AutoEditError('task-stale', `task ${taskId} is at rev ${task.taskRev}, not ${reviewRevWanted}`, {
+      where: 'expectedRev', expected: task.taskRev, actual: reviewRevWanted, exitCode: 3, retryable: false,
+      data: { code: 'task-stale', taskId, expected: task.taskRev, actual: reviewRevWanted },
+    });
+  }
   const targetSpec = o.target === undefined || o.target === null ? 'main' : o.target;
   const parsed = parseTarget(targetSpec, { taskId });
   const view = targetView(project, parsed, { taskId });
@@ -2163,6 +2170,13 @@ export async function deliverTask(root, options = /** @type {any} */ ({})) {
   const explicitFilm = o.filmHash != null ? requireHash(o.filmHash, 'filmHash') : null;
   const state = await computeTaskState(project, { taskId: o.taskId, now: o.now });
   const { task, taskId, taskRev, current, now } = state;
+  const deliverRevWanted = o.expectedRev ?? o.taskRev ?? null;
+  if (deliverRevWanted != null && String(deliverRevWanted) !== String(taskRev)) {
+    throw new AutoEditError('task-stale', `task ${taskId} is at rev ${taskRev}, not ${deliverRevWanted}`, {
+      where: 'expectedRev', expected: taskRev, actual: deliverRevWanted, exitCode: 3, retryable: false,
+      data: { code: 'task-stale', taskId, expected: taskRev, actual: deliverRevWanted },
+    });
+  }
   const normFilm = explicitFilm ?? current.filmHash ?? null;
   const sortedArtifacts = [...new Set(artifactIdsInput.map(String))].sort();
   const sortedReviews = [...new Set(reviewIdsInput.map(String))].sort();
@@ -2217,10 +2231,6 @@ export async function deliverTask(root, options = /** @type {any} */ ({})) {
   /** @type {any[]} */ const reasons = [];
   /** @type {any[]} */ const warnings = [];
 
-  const revWanted = o.expectedRev ?? o.taskRev ?? null;
-  if (revWanted != null && String(revWanted) !== String(taskRev)) {
-    reasons.push({ kind: 'task', item: 'taskRev', code: 'stale', cause: 'task-revised', expected: taskRev, actual: revWanted });
-  }
   for (const b of state.blocked) {
     reasons.push({ kind: 'task', item: `block:${b.code}${b.opId ? `:${b.opId}` : ''}`, code: 'blocked', cause: b.code, ...(b.opId ? { opId: b.opId } : {}), ...(b.phase ? { phase: b.phase } : {}), ...(b.reason ? { message: String(b.reason) } : {}) });
   }
@@ -2597,7 +2607,7 @@ export function parseTaskReviewArgs(argv = []) {
   let opts;
   if (sub === 'run') {
     opts = parseFlags(rest, {
-      values: ['task', 'target', 'range', 'timeline-range', 'scope', 'note', 'actor', 'policy-rev', 'review-id', 'root', 'modality'],
+      values: ['task', 'target', 'range', 'timeline-range', 'scope', 'note', 'actor', 'policy-rev', 'review-id', 'root', 'modality', 'expected-rev', 'task-rev'],
       repeat: ['provided', 'check', 'deps'],
     });
   } else if (sub === 'assess') {
@@ -2690,8 +2700,10 @@ export async function taskReviewCli(argv = [], io = {}) {
         } else if (text) scope = { axis: text };
         else throw argError('--scope must not be empty', '--scope', opts.scope);
       }
+      const reviewExpectedRev = opts['expected-rev'] ?? opts['task-rev'];
       const review = await runTaskReview(root, {
         taskId: opts.task,
+        ...(reviewExpectedRev !== undefined ? { expectedRev: reviewExpectedRev } : {}),
         ...(opts.target !== undefined ? { target: opts.target } : {}),
         ...(opts.range !== undefined ? { timelineRange: opts.range } : {}),
         ...(opts['timeline-range'] !== undefined ? { timelineRange: opts['timeline-range'] } : {}),
