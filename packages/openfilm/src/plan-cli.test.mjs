@@ -316,10 +316,11 @@ test('draft --write writes revision 1 and refuses to overwrite without --replace
 
   const shown = await cli(['show', dir, '--json'], { cwd: dir });
   ok(shown);
-  assert.equal(shown.json().status, 'draft');
-  assert.equal(shown.json().revision, 1);
-  assert.equal(shown.json().planHash, written.planHash);
-  assert.deepEqual(shown.json().preserve, []);
+  assert.equal(shown.json().schema, 'openfilm.cli-result/2');
+  assert.equal(shown.json().data.status, 'draft');
+  assert.equal(shown.json().data.revision, 1);
+  assert.equal(shown.json().data.planHash, written.planHash);
+  assert.deepEqual(shown.json().data.preserve, []);
 
   const again = await cli(['draft', '--from-ref', 'assets/ref.mp4', '--goal', 'g', '--write'], { cwd: dir });
   assert.equal(again.code, 1);
@@ -657,30 +658,47 @@ test('check --coverage reports filled, skipped and empty slots and applies the 0
 test('decidedBy is inferred: OPENFILM_AGENT is an agent, a terminal is the host, anything else is cli', async (t) => {
   const copilotHash = autonomySettingsHash({ mode: 'copilot', budget: DEFAULT_BUDGET });
 
+  // SPEC-032 §5.12: an agent approve in copilot is ignored (exit 4), writes nothing, and the plan stays pending.
   const agentDir = project(t, { plan: plan() });
-  const agent = await cli(['approve', agentDir], { cwd: agentDir, env: { OPENFILM_AGENT: 'claude' } });
-  ok(agent);
-  assert.match(agent.text, /plan: pending/);
-  assert.match(agent.text, /plan = approve \(agent\) by agent:claude/);
-  const agentDisk = JSON.parse(readFileSync(join(agentDir, '.film', 'plan.json'), 'utf8'));
-  assert.equal(agentDisk.decisions.length, 1);
-  assert.equal(agentDisk.decisions[0].via, 'agent');
-  assert.equal(agentDisk.decisions[0].decidedBy, 'agent:claude');
-  assert.deepEqual(agentDisk.decisions[0].policy, { mode: 'copilot', settingsHash: copilotHash });
+  const agentPlanBefore = readFileSync(join(agentDir, '.film', 'plan.json'), 'utf8');
+  const agent = await cli(['approve', agentDir, '--json'], { cwd: agentDir, env: { OPENFILM_AGENT: 'claude' } });
+  assert.equal(agent.code, 4);
+  assert.equal(agent.json().error.code, 'approval-ignored');
+  assert.equal(agent.json().error.exitCode, 4);
+  assert.equal(agent.json().data.approvalOutcome, 'ignored');
+  assert.equal(agent.json().data.reason, 'copilot-mode');
+  assert.equal(agent.json().data.status, 'pending');
+  assert.equal(agent.json().data.effectiveDecision, null);
+  const agentText = await cli(['approve', agentDir], { cwd: agentDir, env: { OPENFILM_AGENT: 'claude' } });
+  assert.equal(agentText.code, 4);
+  assert.match(agentText.text, /approval: ignored \(copilot-mode\)/);
+  assert.doesNotMatch(agent.text, /plan: approved/);
+  assert.equal(readFileSync(join(agentDir, '.film', 'plan.json'), 'utf8'), agentPlanBefore, 'ignored approve must not write the plan');
+  assert.equal(JSON.parse(agentPlanBefore).decisions?.length ?? 0, 0);
   const agentView = await cli(['show', agentDir, '--json'], { cwd: agentDir, env: {} });
   ok(agentView);
-  assert.equal(agentView.json().status, 'pending');
-  assert.equal(agentView.json().effective, null);
-  assert.equal(agentView.json().effectiveDecision, null);
-  assert.equal(agentView.json().autonomy.mode, 'copilot');
-  assert.equal(agentView.json().autonomy.policyRev, null);
-  assert.deepEqual(agentView.json().autonomy.spent, { usd: 0, min: 0, reviewRounds: 0, destructiveOps: 0 });
-  assert.deepEqual(agentView.json().autonomy.exhausted, []);
+  assert.equal(agentView.json().schema, 'openfilm.cli-result/2');
+  assert.equal(agentView.json().data.status, 'pending');
+  assert.equal(agentView.json().data.effective, null);
+  assert.equal(agentView.json().data.effectiveDecision, null);
+  assert.equal(agentView.json().data.autonomy.mode, 'copilot');
+  assert.equal(agentView.json().data.autonomy.policyRev, null);
+  assert.deepEqual(agentView.json().data.autonomy.spent, { usd: 0, min: 0, reviewRounds: 0, destructiveOps: 0 });
+  assert.deepEqual(agentView.json().data.autonomy.exhausted, []);
+  // Repeating the same request returns the same ignored result with no side effect.
+  const agentAgain = await cli(['approve', agentDir, '--json'], { cwd: agentDir, env: { OPENFILM_AGENT: 'claude' } });
+  assert.equal(agentAgain.json().schema, 'openfilm.cli-result/2');
+  assert.equal(agentAgain.code, 4);
+  assert.equal(agentAgain.json().error.code, 'approval-ignored');
+  assert.equal(agentAgain.json().data.approvalOutcome, 'ignored');
+  assert.equal(agentAgain.json().data.reason, 'copilot-mode');
+  assert.equal(readFileSync(join(agentDir, '.film', 'plan.json'), 'utf8'), agentPlanBefore);
+  assert.equal(copilotHash, autonomySettingsHash({ mode: 'copilot', budget: DEFAULT_BUDGET }));
 
   const namedDir = project(t, { plan: plan() });
   const named = await cli(['approve', namedDir], { cwd: namedDir, env: { OPENFILM_AGENT: 'claude', OPENFILM_AGENT_NAME: 'planner' } });
-  ok(named);
-  assert.equal(JSON.parse(readFileSync(join(namedDir, '.film', 'plan.json'), 'utf8')).decisions[0].decidedBy, 'agent:planner');
+  assert.equal(named.code, 4);
+  assert.equal(JSON.parse(readFileSync(join(namedDir, '.film', 'plan.json'), 'utf8')).decisions?.length ?? 0, 0);
 
   const ttyDir = project(t, { plan: plan() });
   const tty = await cli(['approve', ttyDir], { cwd: ttyDir, env: {}, tty: true });
@@ -692,23 +710,20 @@ test('decidedBy is inferred: OPENFILM_AGENT is an agent, a terminal is the host,
   assert.equal(ttyDisk.decisions[0].decidedBy, 'person');
   assert.equal('policy' in ttyDisk.decisions[0], false);
   const ttyView = await cli(['show', ttyDir, '--json'], { cwd: ttyDir, env: {} });
-  assert.equal(ttyView.json().status, 'approved');
-  assert.equal(ttyView.json().effective.answer, 'approve');
+  assert.equal(ttyView.json().data.status, 'approved');
+  assert.equal(ttyView.json().data.effective.answer, 'approve');
 
   const cliDir = project(t, { plan: plan() });
   const cliRun = await cli(['approve', cliDir], { cwd: cliDir, env: {}, stdinTTY: false, stdoutTTY: false });
-  ok(cliRun);
-  assert.match(cliRun.text, /plan: pending/);
-  assert.match(cliRun.text, /plan = approve \(agent\) by cli/);
-  const cliDisk = JSON.parse(readFileSync(join(cliDir, '.film', 'plan.json'), 'utf8'));
-  assert.equal(cliDisk.decisions[0].via, 'agent');
-  assert.equal(cliDisk.decisions[0].decidedBy, 'cli');
-  assert.equal((await cli(['show', cliDir, '--json'], { cwd: cliDir, env: {} })).json().status, 'pending');
+  assert.equal(cliRun.code, 4);
+  assert.match(cliRun.text, /approval: ignored \(copilot-mode\)/);
+  assert.equal(JSON.parse(readFileSync(join(cliDir, '.film', 'plan.json'), 'utf8')).decisions?.length ?? 0, 0);
+  assert.equal((await cli(['show', cliDir, '--json'], { cwd: cliDir, env: {} })).json().data.status, 'pending');
 
   const bothDir = project(t, { plan: plan() });
   const both = await cli(['approve', bothDir], { cwd: bothDir, env: { OPENFILM_AGENT: 'claude' }, tty: true });
-  ok(both);
-  assert.equal(JSON.parse(readFileSync(join(bothDir, '.film', 'plan.json'), 'utf8')).decisions[0].decidedBy, 'agent:claude', 'agent env wins over a terminal');
+  assert.equal(both.code, 4);
+  assert.equal(JSON.parse(readFileSync(join(bothDir, '.film', 'plan.json'), 'utf8')).decisions?.length ?? 0, 0, 'agent env wins over a terminal');
 
   const flagDir = project(t, { plan: plan() });
   const flag = await cli(['approve', flagDir, '--decided-by', 'agent:me'], { cwd: flagDir, env: {} });
@@ -745,7 +760,7 @@ test('autopilot: an agent approval counts only while settings hash and mode matc
 
   const shown = await cli(['show', dir, '--json'], { cwd: dir, env: {} });
   ok(shown);
-  const view = shown.json();
+  const view = shown.json().data;
   assert.equal(view.status, 'approved');
   assert.equal(view.effective.answer, 'approve');
   assert.equal(view.autonomy.mode, 'autopilot');
@@ -755,10 +770,10 @@ test('autopilot: an agent approval counts only while settings hash and mode matc
 
   const downgraded = await cli(['show', dir, '--json'], { cwd: dir, env: { OPENFILM_AUTONOMY: 'copilot' } });
   ok(downgraded);
-  assert.equal(downgraded.json().status, 'pending');
-  assert.equal(downgraded.json().effective, null);
-  assert.equal(downgraded.json().autonomy.mode, 'copilot');
-  assert.deepEqual(downgraded.json().autonomy.spent, { usd: 0, min: 0, reviewRounds: 0, destructiveOps: 0 });
+  assert.equal(downgraded.json().data.status, 'pending');
+  assert.equal(downgraded.json().data.effective, null);
+  assert.equal(downgraded.json().data.autonomy.mode, 'copilot');
+  assert.deepEqual(downgraded.json().data.autonomy.spent, { usd: 0, min: 0, reviewRounds: 0, destructiveOps: 0 });
   assert.equal(JSON.parse(readFileSync(join(dir, '.film', 'plan.json'), 'utf8')).decisions.length, 1, 'the decision on disk is untouched');
 
   const settings = JSON.parse(readFileSync(join(dir, '.film', 'settings.json'), 'utf8'));
@@ -766,14 +781,117 @@ test('autopilot: an agent approval counts only while settings hash and mode matc
 
   await writeAutonomy(dir, { mode: 'copilot' });
   const afterSwitch = await cli(['show', dir, '--json'], { cwd: dir, env: {} });
-  assert.equal(afterSwitch.json().status, 'pending', 'switching settings changes the hash and retracts the agent approval');
-  assert.equal(afterSwitch.json().autonomy.mode, 'copilot');
+  assert.equal(afterSwitch.json().data.status, 'pending', 'switching settings changes the hash and retracts the agent approval');
+  assert.equal(afterSwitch.json().data.autonomy.mode, 'copilot');
 
   const copilotDir = project(t, { plan: plan() });
-  const copilotAgent = await cli(['approve', copilotDir], { cwd: copilotDir, env: { OPENFILM_AGENT: 'claude' } });
-  ok(copilotAgent);
+  const copilotAgent = await cli(['approve', copilotDir, '--json'], { cwd: copilotDir, env: { OPENFILM_AGENT: 'claude' } });
+  assert.equal(copilotAgent.code, 4);
+  assert.equal(copilotAgent.json().error.code, 'approval-ignored');
   const noUpgrade = await cli(['show', copilotDir, '--json'], { cwd: copilotDir, env: { OPENFILM_AUTONOMY: 'autopilot' } });
   ok(noUpgrade);
-  assert.equal(noUpgrade.json().autonomy.mode, 'copilot', 'OPENFILM_AUTONOMY=autopilot cannot upgrade copilot');
-  assert.equal(noUpgrade.json().status, 'pending');
+  assert.equal(noUpgrade.json().data.autonomy.mode, 'copilot', 'OPENFILM_AUTONOMY=autopilot cannot upgrade copilot');
+  assert.equal(noUpgrade.json().data.status, 'pending');
+
+  // A CLI caller cannot form an effective approval even under autopilot; repeated call is still ignored.
+  const cliAutoDir = project(t, { plan: plan() });
+  await writeAutonomy(cliAutoDir, { mode: 'autopilot' });
+  const cliAuto = await cli(['approve', cliAutoDir, '--json'], { cwd: cliAutoDir, env: {}, stdinTTY: false, stdoutTTY: false });
+  assert.equal(cliAuto.code, 4);
+  assert.equal(cliAuto.json().error.code, 'approval-ignored');
+  assert.equal(JSON.parse(readFileSync(join(cliAutoDir, '.film', 'plan.json'), 'utf8')).decisions?.length ?? 0, 0);
+});
+
+test('plan check: an approved plan with a stale baseline is plan-stale exit 3 and read-only', async (t) => {
+  const dir = project(t, { plan: plan({ status: 'approved', baseRev: 'sha256:' + '0'.repeat(64) }) });
+  // Record a human approval against the old baseline.
+  const planFile = join(dir, '.film', 'plan.json');
+  const before = JSON.parse(readFileSync(planFile, 'utf8'));
+  before.decisions = [{ id: 'd1', questionId: null, answer: 'approve', via: 'host', at: FIXED, decidedBy: 'person' }];
+  writeFileSync(planFile, JSON.stringify(before, null, 2));
+  const planBytes = readFileSync(planFile);
+  const filmBytes = readFileSync(join(dir, 'film.html'));
+
+  const human = await cli(['check', dir], { cwd: dir });
+  assert.equal(human.code, 3);
+  assert.match(human.text, /^plan: stale \(approved, baseline mismatch\)/);
+  assert.match(human.text, /baseline: plan sha256:0{64} -> current sha256:[0-9a-f]{64}/);
+  assert.match(human.text, /next: /);
+  assert.doesNotMatch(human.text, /plan: approved/);
+
+  const json = await cli(['check', dir, '--json'], { cwd: dir });
+  assert.equal(json.code, 3);
+  const body = json.json();
+  assert.equal(body.schema, 'openfilm.cli-result/2');
+  assert.equal(body.status, 'error');
+  assert.equal(body.ok, false);
+  assert.equal(body.error.code, 'plan-stale');
+  assert.equal(body.error.exitCode, 3);
+  assert.equal(body.error.details.code, 'plan-stale');
+  assert.equal(body.error.details.planBaseline.baseRev, 'sha256:' + '0'.repeat(64));
+  assert.match(body.error.details.currentBaseline.baseRev, /^sha256:[0-9a-f]{64}$/);
+  assert.equal(body.error.details.planBaseline.approvedBy, 'person');
+  assert.deepEqual(body.nextActions.map((a) => a.id), ['observe-project', 'request-studio-approval']);
+  assert.equal(body.data.baseline.plan.baseRev, 'sha256:' + '0'.repeat(64));
+  assert.equal(body.data.baseline.current.baseRev, body.error.details.currentBaseline.baseRev);
+
+  // Read-only: plan, film and approval records are byte-identical after check.
+  assert.deepEqual(readFileSync(planFile), planBytes);
+  assert.deepEqual(readFileSync(join(dir, 'film.html')), filmBytes);
+
+  // Valid approved plan (matching baseline) exits 0.
+  const { filmRevision } = await import('./plan.mjs');
+  const fresh = project(t, { plan: plan() });
+  const freshPlan = join(fresh, '.film', 'plan.json');
+  const freshData = JSON.parse(readFileSync(freshPlan, 'utf8'));
+  freshData.baseRev = filmRevision(fresh, freshData);
+  freshData.decisions = [{ id: 'd1', questionId: null, answer: 'approve', via: 'host', at: FIXED, decidedBy: 'person' }];
+  writeFileSync(freshPlan, JSON.stringify(freshData, null, 2));
+  const okFresh = await cli(['check', fresh, '--json'], { cwd: fresh });
+  assert.equal(okFresh.code, 0);
+  assert.equal(okFresh.json().status, 'ok');
+  assert.equal(okFresh.json().data.status, 'approved');
+
+  // Non-approved stale stays expired (exit 1) and is not reported as plan-stale.
+  const expired = project(t, { plan: plan({ baseRev: 'sha256:' + '1'.repeat(64) }) });
+  const expiredResult = await cli(['check', expired, '--json'], { cwd: expired });
+  assert.equal(expiredResult.code, 1);
+  assert.equal(expiredResult.json().error.code, 'plan-expired');
+  assert.equal(expiredResult.json().data.status, 'expired');
+
+  // Invalid stays invalid (exit 1).
+  const invalid = project(t, { plan: plan({ schema: 'wrong' }) });
+  const invalidResult = await cli(['check', invalid, '--json'], { cwd: invalid });
+  assert.equal(invalidResult.code, 1);
+  assert.equal(invalidResult.json().error.code, 'plan-invalid');
+  assert.equal(invalidResult.json().data.status, 'invalid');
+
+  // Draft and rejected keep their own status semantics (exit 0).
+  const draft = project(t, { plan: plan({ status: 'draft', baseRev: 'sha256:' + '2'.repeat(64) }) });
+  const draftResult = await cli(['check', draft, '--json'], { cwd: draft });
+  assert.equal(draftResult.code, 0);
+  assert.equal(draftResult.json().data.status, 'draft');
+  const rejected = project(t, { plan: plan({ baseRev: 'sha256:' + '3'.repeat(64) }) });
+  const rejectedPlan = join(rejected, '.film', 'plan.json');
+  const rejectedData = JSON.parse(readFileSync(rejectedPlan, 'utf8'));
+  rejectedData.decisions = [{ id: 'd1', questionId: null, answer: 'reject', via: 'host', at: FIXED, decidedBy: 'person' }];
+  writeFileSync(rejectedPlan, JSON.stringify(rejectedData, null, 2));
+  const rejectedResult = await cli(['check', rejected, '--json'], { cwd: rejected });
+  assert.equal(rejectedResult.code, 0);
+  assert.equal(rejectedResult.json().data.status, 'rejected');
+});
+
+test('plan help: --help, help and -h render the same registry definition without a self loop', async () => {
+  const outputs = await Promise.all([
+    cli(['--help']), cli(['help']), cli(['-h']), cli(['check', '--help']),
+  ]);
+  for (const [i, result] of outputs.entries()) {
+    assert.equal(result.code, 0, `form ${i}`);
+    assert.match(result.text, /openfilm plan show\|check\|answer\|approve\|reject/);
+    assert.match(result.text, /plan check/);
+    assert.match(result.text, /stale/);
+    assert.doesNotMatch(result.text, /openfilm plan --help\nSee/);
+  }
+  assert.equal(outputs[0].text, outputs[1].text);
+  assert.equal(outputs[0].text, outputs[2].text);
 });
