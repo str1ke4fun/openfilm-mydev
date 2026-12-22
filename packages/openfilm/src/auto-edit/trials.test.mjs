@@ -735,6 +735,70 @@ test('T15 refresh is deterministic and idempotent, and baseline changes mint a n
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test('refreshed candidates commit from their own drift base and formatRebase after later formatting drift', async () => {
+  const { root, taskId, trial } = await setup();
+  try {
+    await proposeCandidate(root, { trialId: trial.trialId, candidateId: 'cA', ops: OPS_A, now: 10 });
+    const driftedValue = structuredClone(sampleValue);
+    driftedValue.stage.w = 1280;
+    const driftedText = filmHtml(driftedValue, BASE_HTML);
+    await writeFile(join(root, 'film.html'), driftedText);
+    assert.equal((await getCandidate(root, 'cA')).state, 'stale');
+
+    const refreshed = await refreshCandidate(root, 'cA', { now: 30 });
+    const refreshedDir = candidateDir(root, taskId, trial.trialId, refreshed.candidateId);
+    assert.equal(await readFile(join(refreshedDir, 'base.html'), 'utf8'), driftedText);
+    const receipt = await commitCandidate(root, {
+      candidateId: refreshed.candidateId, opId: 'op_ref_commit', baseHash: refreshed.baseHash,
+      actor: { kind: 'user', id: 'person' }, now: 100,
+    });
+    assert.equal(receipt.replayed, false);
+    assert.equal(receipt.beforeHash, refreshed.baseHash);
+    assert.equal(receipt.filmHash, refreshed.candidateHash);
+    const committed = await readFile(join(root, 'film.html'), 'utf8');
+    assert.equal(committed, await readFile(join(refreshedDir, 'film.html'), 'utf8'));
+    assert.equal(readFilmFile(committed).value.stage.w, 1280, 'the drift base survives in the committed film');
+    const event = (await readOpsLedger(root)).events[0];
+    assert.equal(event.baseHash, refreshed.baseHash);
+    assert.ok(!(event.diff?.changed ?? []).some((/** @type {any} */ c) => c.property === 'stage'), 'diff is against the refresh base');
+    assert.equal((await getCandidate(root, refreshed.candidateId)).state, 'committed');
+
+    // a second refreshed candidate whose base later receives formatting-only drift commits with formatRebase
+    const base2Hash = filmHashOf(committed);
+    const trial2 = await createTrial(root, { taskId, baseHash: base2Hash, now: 40 });
+    await proposeCandidate(root, { trialId: trial2.trialId, candidateId: 'cB', ops: OPS_B, now: 41 });
+    const drift2Value = structuredClone(readFilmFile(committed).value);
+    drift2Value.stage.w = 1440;
+    const drift2Text = filmHtml(drift2Value, committed);
+    await writeFile(join(root, 'film.html'), drift2Text);
+    const refreshed2 = await refreshCandidate(root, 'cB', { now: 50 });
+    assert.ok(drift2Text.includes('assets/talk.mp4#t=2,14'), 'the untouched audio clip is written as before');
+    const formattedText = drift2Text.replace('assets/talk.mp4#t=2,14', 'assets/talk.mp4#t=2.000,14.000');
+    assert.notEqual(formattedText, drift2Text);
+    assert.equal(filmContentHashOf(readFilmFile(formattedText).value), filmContentHashOf(readFilmFile(drift2Text).value));
+    await writeFile(join(root, 'film.html'), formattedText);
+    const receipt2 = await commitCandidate(root, {
+      candidateId: refreshed2.candidateId, opId: 'op_ref_fmt', baseHash: refreshed2.baseHash,
+      actor: { kind: 'user', id: 'person' }, now: 110,
+    });
+    assert.equal(receipt2.formatRebase, true);
+    assert.equal(receipt2.proposedBaseHash, refreshed2.baseHash);
+    assert.equal(receipt2.beforeHash, filmHashOf(formattedText));
+    const committed2 = await readFile(join(root, 'film.html'), 'utf8');
+    assert.ok(committed2.includes('#t=2.000,14.000'), 'formatting drift after refresh is preserved');
+    assert.equal(readFilmFile(committed2).value.stage.w, 1440);
+    assert.equal(receipt2.filmHash, filmHashOf(committed2));
+    const replay2 = await commitCandidate(root, {
+      candidateId: refreshed2.candidateId, opId: 'op_ref_fmt', baseHash: refreshed2.baseHash,
+      actor: { kind: 'user', id: 'person' }, now: 111,
+    });
+    assert.equal(replay2.replayed, true);
+    assert.equal(replay2.formatRebase, true);
+    assert.equal(replay2.proposedBaseHash, refreshed2.baseHash);
+    assert.equal((await readOpsLedger(root)).events.length, 2);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test('T15 refresh id changes with rendererRev, dependencies and taskRev and records them on the candidate', async () => {
   const { root, taskId, trial } = await setup();
   try {

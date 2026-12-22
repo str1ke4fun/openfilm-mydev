@@ -19,6 +19,7 @@ import {
   asAutoEditError,
   envelope,
   errorEnvelope,
+  filmContentHashOf,
   filmHashOf,
   hashCanonical,
   isoNow,
@@ -1080,13 +1081,34 @@ async function verifyCandidateContent(candidate) {
     throw new AutoEditError('target-missing', `candidate ${candidateId} has no film.html snapshot`, { where: 'candidateId', actual: candidateId, exitCode: 2 });
   }
   const basePath = candidate.trialDir ? join(candidate.trialDir, 'base.html') : null;
-  const baseText = basePath ? await readTextOrNull(basePath) : null;
+  let baseText = basePath ? await readTextOrNull(basePath) : null;
   if (baseText == null) {
     throw new AutoEditError('trial-missing', `candidate ${candidateId} has no trial base snapshot`, { where: 'trialId', actual: candidate.trialId ?? null, exitCode: 2 });
+  }
+  const trialBaseHash = filmHashOf(baseText);
+  if (typeof candidate.baseHash === 'string' && candidate.baseHash && candidate.baseHash !== trialBaseHash) {
+    /* Refreshed candidate: verify against the base snapshot stored beside the candidate at refresh time. */
+    const refreshBasePath = candidate.dir ? join(candidate.dir, 'base.html') : null;
+    const refreshBaseText = refreshBasePath ? await readTextOrNull(refreshBasePath) : null;
+    if (refreshBaseText == null) {
+      throw new AutoEditError('candidate-invalid', `candidate ${candidateId} has no refresh base snapshot`, { where: 'candidateId', exitCode: 4, data: { candidateId, reason: 'refresh-base-missing' } });
+    }
+    if (filmHashOf(refreshBaseText) !== candidate.baseHash) {
+      throw new AutoEditError('content-mismatch', `candidate ${candidateId} refresh base.html does not match its baseHash`, {
+        where: 'candidateId', expected: candidate.baseHash, actual: filmHashOf(refreshBaseText), exitCode: 2, data: { candidateId },
+      });
+    }
+    baseText = refreshBaseText;
   }
   const baseParsed = readFilmFile(baseText);
   if (!baseParsed?.value) {
     throw new AutoEditError('film-invalid', `the trial base for candidate ${candidateId} is not a readable film`, { where: 'base', exitCode: 1 });
+  }
+  if (typeof candidate.baseContentHash === 'string' && candidate.baseContentHash
+    && filmContentHashOf(baseParsed.value) !== candidate.baseContentHash) {
+    throw new AutoEditError('content-mismatch', `candidate ${candidateId} base content does not match baseContentHash`, {
+      where: 'candidateId', expected: candidate.baseContentHash, actual: filmContentHashOf(baseParsed.value), exitCode: 2, data: { candidateId },
+    });
   }
   let afterValue;
   try {
@@ -1109,7 +1131,31 @@ async function verifyCandidateContent(candidate) {
       where: 'candidateId', expected: candidate.candidateHash, actual: expectedHash, exitCode: 2, data: { candidateId },
     });
   }
-  const expectedRequestHash = hashCanonical({ taskId: candidate.taskId, candidateId: candidate.candidateId, ops });
+  let expectedRequestHash;
+  if (candidate.parentCandidateId) {
+    const explicit = candidate.refreshReason != null || candidate.refreshRevision != null;
+    /** @type {Record<string, any>} */
+    const refreshInput = {
+      kind: 'refresh',
+      parentCandidateId: candidate.parentCandidateId,
+      taskId: candidate.taskId,
+      trialId: candidate.trialId,
+      ops,
+      baseHash: candidate.baseHash,
+      baseContentHash: candidate.baseContentHash ?? null,
+      depsHash: candidate.depsHash ?? null,
+      taskRev: candidate.taskRev ?? null,
+      rendererRev: candidate.rendererRev != null ? String(candidate.rendererRev) : null,
+      intent: explicit ? 'explicit' : 'default',
+    };
+    if (explicit) {
+      refreshInput.reason = candidate.refreshReason;
+      refreshInput.revision = candidate.refreshRevision;
+    }
+    expectedRequestHash = hashCanonical(refreshInput);
+  } else {
+    expectedRequestHash = hashCanonical({ taskId: candidate.taskId, candidateId: candidate.candidateId, ops });
+  }
   if (typeof candidate.requestHash === 'string' && candidate.requestHash !== expectedRequestHash) {
     throw new AutoEditError('content-mismatch', `candidate ${candidateId} requestHash does not match its stored ops`, {
       where: 'candidateId', expected: candidate.requestHash, actual: expectedRequestHash, exitCode: 2, data: { candidateId },

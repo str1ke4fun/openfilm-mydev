@@ -743,6 +743,8 @@ export async function refreshCandidate(root, candidateId, opts = {}) {
   const diff = diffFilm(baseParsed.value, checked.value);
   const at = isoNow(typeof opts.now === 'number' ? opts.now : Date.now());
   await mkdir(dir, { recursive: true });
+  /* Keep the refresh base beside the snapshot so commit/verify can guard and diff against the real drift base. */
+  await writeAtomic(join(dir, 'base.html'), currentText);
   await writeAtomic(join(dir, FILM_FILE), text);
   await writeJsonAtomic(join(dir, 'dependencies.json'), {
     schema: TRIAL_DEPENDENCIES_SCHEMA, candidateId: newId, baseHash: currentHash, baseContentHash, candidateHash,
@@ -1104,21 +1106,56 @@ export async function commitCandidate(root, args = /** @type {any} */ ({})) {
   let candValue = null;
   if (!replayLike) {
     /* Fail closed when the trial base or candidate snapshot is missing/unreadable: never skip the guard/diff. */
-    const baseText = await readTextSafe(join(c.trialDir, 'base.html'));
-    if (baseText == null) {
+    const trialBaseText = await readTextSafe(join(c.trialDir, 'base.html'));
+    if (trialBaseText == null) {
       throw new AutoEditError('reconcile-required', `trial ${c.trialId ?? ''} has no base snapshot to guard candidate ${candidateId} against`, {
         exitCode: 1, where: 'trialId', retryable: false,
         data: { code: 'reconcile-required', candidateId, trialId: c.trialId ?? null, reason: 'base-missing' },
       });
     }
-    const baseParsed = readFilmFile(baseText);
-    baseValue = baseParsed && baseParsed.value ? baseParsed.value : null;
-    if (!baseValue) {
+    const trialBaseParsed = readFilmFile(trialBaseText);
+    if (!trialBaseParsed || !trialBaseParsed.value) {
       throw new AutoEditError('reconcile-required', `trial ${c.trialId ?? ''} base snapshot is not a readable film`, {
-        exitCode: 1, where: 'trialId', retryable: false,
-        data: { code: 'reconcile-required', candidateId, trialId: c.trialId ?? null, reason: 'base-unreadable', problems: baseParsed?.problems ?? [] },
+        exitCode: 1, where: 'trialId', retryable: true,
+        data: { code: 'reconcile-required', candidateId, trialId: c.trialId ?? null, reason: 'base-unreadable', problems: trialBaseParsed?.problems ?? [] },
       });
     }
+    let baseParsed = trialBaseParsed;
+    let baseText = trialBaseText;
+    if (typeof c.baseHash === 'string' && c.baseHash && c.baseHash !== filmHashOf(trialBaseText)) {
+      /* Refreshed candidate: its guard base is the snapshot stored at refresh time, not the original trial base. */
+      const refreshBaseText = await readTextSafe(join(c.dir, 'base.html'));
+      if (refreshBaseText == null) {
+        throw new AutoEditError('candidate-invalid', `candidate ${candidateId} has no refresh base snapshot`, {
+          exitCode: 4, where: 'candidateId', retryable: false,
+          data: { code: 'candidate-invalid', candidateId, reason: 'refresh-base-missing' },
+        });
+      }
+      const refreshBaseParsed = readFilmFile(refreshBaseText);
+      if (!refreshBaseParsed || !refreshBaseParsed.value) {
+        throw new AutoEditError('candidate-invalid', `candidate ${candidateId} refresh base snapshot is not a readable film`, {
+          exitCode: 4, where: 'candidateId', retryable: false,
+          data: { code: 'candidate-invalid', candidateId, reason: 'refresh-base-unreadable', problems: refreshBaseParsed?.problems ?? [] },
+        });
+      }
+      if (filmHashOf(refreshBaseText) !== c.baseHash) {
+        throw new AutoEditError('candidate-invalid', `candidate ${candidateId} refresh base snapshot does not match its baseHash`, {
+          exitCode: 4, where: 'candidateId', retryable: false,
+          expected: c.baseHash, actual: filmHashOf(refreshBaseText),
+          data: { code: 'candidate-invalid', candidateId, reason: 'refresh-base-mismatch' },
+        });
+      }
+      if (typeof c.baseContentHash === 'string' && c.baseContentHash && filmContentHashOf(refreshBaseParsed.value) !== c.baseContentHash) {
+        throw new AutoEditError('candidate-invalid', `candidate ${candidateId} refresh base content does not match baseContentHash`, {
+          exitCode: 4, where: 'candidateId', retryable: false,
+          expected: c.baseContentHash, actual: filmContentHashOf(refreshBaseParsed.value),
+          data: { code: 'candidate-invalid', candidateId, reason: 'refresh-base-content-mismatch' },
+        });
+      }
+      baseText = refreshBaseText;
+      baseParsed = refreshBaseParsed;
+    }
+    baseValue = baseParsed.value;
     const candText = await readTextSafe(join(c.dir, FILM_FILE));
     if (candText == null) {
       throw new AutoEditError('candidate-invalid', `candidate ${candidateId} has no film snapshot to commit`, {

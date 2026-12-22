@@ -1202,6 +1202,36 @@ test('trials: create/propose/compare/refresh/discard and commit with stale, auth
   assert.equal(filmHashOf(readFileSync(join(root, 'film.html'), 'utf8')), cC.candidateHash, 'discard never touches the main film');
 });
 
+test('refreshed candidate commits through the route after semantic drift', async (t) => {
+  const root = makeProject(t);
+  const created = await createTaskViaRoute(root);
+  const taskId = created.taskId;
+  const baseHash = filmHashOf(readFileSync(join(root, 'film.html'), 'utf8'));
+  const trialRes = await call(root, `auto-edit/tasks/${taskId}/trials`, { method: 'POST', body: { baseHash, taskRev: 1, trialId: 'trR' } });
+  assert.equal(trialRes.status, 200, JSON.stringify(trialRes.body));
+  const proposed = await call(root, 'auto-edit/trials/trR/candidates', { method: 'POST', body: { ops: [{ op: 'move', clip: 'door', at: 3 }], candidateId: 'cR0' } });
+  assert.equal(proposed.status, 200, JSON.stringify(proposed.body));
+  const drifted = structuredClone(DOOR);
+  drifted.tracks[0].clips[0].at = 9;
+  const driftedText = filmHtml(drifted);
+  writeFileSync(join(root, 'film.html'), driftedText);
+  const refreshed = await call(root, 'auto-edit/candidates/cR0/refresh', { method: 'POST', body: {} });
+  assert.equal(refreshed.status, 200, JSON.stringify(refreshed.body));
+  const cR = refreshed.body.data;
+  assert.equal(cR.parentCandidateId, 'cR0');
+  assert.equal(cR.baseHash, filmHashOf(driftedText));
+  const committed = await call(root, `auto-edit/tasks/${taskId}/commit`, {
+    method: 'POST', body: { candidateId: cR.candidateId, baseHash: cR.baseHash, taskRev: 1, opId: 'op-refresh-c' },
+  });
+  assert.equal(committed.status, 200, JSON.stringify(committed.body));
+  assert.equal(committed.body.data.opId, 'op-refresh-c');
+  assert.equal(committed.body.data.filmHash, cR.candidateHash);
+  assert.equal(committed.body.data.actor, 'user:person');
+  assert.equal(readFileSync(join(root, 'film.html'), 'utf8'), readFileSync(join(cR.dir, 'film.html'), 'utf8'));
+  const read = readFilmFile(readFileSync(join(root, 'film.html'), 'utf8')).value;
+  assert.equal(read.tracks[0].clips[0].at, 3, 'the refreshed candidate op is applied on top of the semantic drift');
+});
+
 test('trial commit route enforces destructive confirmation and autopilot budget, then replays', async (t) => {
   const root = makeProject(t);
   const created = await createTaskViaRoute(root);
