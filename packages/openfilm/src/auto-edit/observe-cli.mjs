@@ -21,7 +21,7 @@ const USAGE = `usage: openfilm observe snapshot|uses|sources|window|sample [opti
   sources --timeline a:b [--neighbors n]
   window --timeline a:b [--neighbors n] [--fields f1,f2]
   window --source <ref> --range a:b [--neighbors n] [--fields f1,f2]
-  sample --times t,... | --range a:b [--stream video|audio]
+  sample --times t,... | --range a:b [--stream video|audio] [--include-muted]
 
 Options:
   --project DIR     project folder; defaults to the current folder or a parent
@@ -29,6 +29,7 @@ Options:
   --task ID         task context for candidate or artifact reads
   --neighbors n     caption cues to include on each side (non-negative integer)
   --fields f1,f2    limit expanded window sections
+  --include-muted   include muted clips in audio samples (marked muted:true, audible:false, reason)
   --json            print one openfilm.auto-edit/1 envelope line on stdout
   --help            show this help
 `;
@@ -57,6 +58,7 @@ export function parseObserveArgs(argv) {
     const body = token.slice(2);
     if (body === 'json') { flags.json = true; continue; }
     if (body === 'help') { flags.help = true; continue; }
+    if (body === 'include-muted') { flags['include-muted'] = true; continue; }
     const eq = body.indexOf('=');
     if (eq > 0) {
       const name = body.slice(0, eq);
@@ -151,7 +153,7 @@ function humanLines(sub, data) {
     for (const c of data.captions ?? []) lines.push(`  captions ${c.timeline} ${c.file}: ${c.cues.map((q) => q.text).join(' | ') || '(none)'}`);
   } else if (sub === 'sample') {
     lines.push(`sample ${data.stream} ${data.precision} (${data.mode}) cache ${data.cache.dir}${data.cache.written ? ' written' : ''}`);
-    for (const item of data.items) lines.push(`  requested ${item.requestedTime ?? `${item.requestedRange?.[0]}–${item.requestedRange?.[1]}`} → actual ${item.actualTime ?? item.actualRange?.[1] ?? 'n/a'} ${item.precision} ${item.output?.path ?? ''}`.trimEnd());
+    for (const item of data.items) lines.push(`  requested ${item.requestedTimelineTime ?? item.requestedTime ?? `${item.requestedRange?.[0]}–${item.requestedRange?.[1]}`} → actual ${item.actualTimelineTime ?? item.actualTime ?? item.actualRange?.[1] ?? 'n/a'} ${item.precision} ${item.output?.path ?? ''}`.trimEnd());
     for (const g of data.gaps ?? []) lines.push(`  gap ${g.code}: ${g.message}`);
   }
   return lines;
@@ -238,8 +240,8 @@ export async function observeCli(argv, io = {}) {
       status = data.coverage?.complete === false || (data.uses && data.uses.complete === false) ? 'partial' : 'ok';
     } else if (command === 'sample') {
       if (times == null && rangeFlag == null) throw badArgs('sample needs --times t1,t2 or --range from:to', 'times', null);
-      data = await sample(root, { target, taskId, stream, times, range: rangeFlag });
-      status = data.gaps.length ? 'partial' : 'ok';
+      data = await sample(root, { target, taskId, stream, times, range: rangeFlag, includeMuted: flags['include-muted'] === true });
+      status = data.gaps.some((g) => g.code !== 'mix-unavailable') ? 'partial' : 'ok';
     }
 
     const warnings = warningsOf(data);

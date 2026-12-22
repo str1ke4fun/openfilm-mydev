@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
@@ -467,7 +467,7 @@ test('sample returns structure for stills and gaps for missing clips without cra
   assert.equal(still.actualTime, 1);
   assert.equal(still.sourceTime, null);
   const miss = out.items.find((i) => i.requestedTime === 5);
-  assert.equal(miss.precision, 'none');
+  assert.equal(miss.precision, 'unavailable');
   assert.equal(miss.output, null);
   assert.ok(out.gaps.some((g) => g.code === 'no-clip-at-time'));
   assert.ok(out.cache.dir.startsWith('.film/cache/auto-edit/'));
@@ -510,7 +510,9 @@ test('sample audio reports range actualTime as null and labels the segment preci
   assert.equal(pointItem.precision, 'source-audio-segment');
   assert.equal(pointItem.output.cached, true);
   assert.match(pointItem.estimate, /estimated/);
-  assert.equal(point.items.find((i) => i.kind === 'mix').actualTime, null);
+  assert.ok(!point.items.some((i) => i.kind === 'mix'), 'no mix placeholder item is emitted');
+  assert.equal(point.mixAvailable, false);
+  assert.ok(point.gaps.some((g) => g.code === 'mix-unavailable' && g.stream === 'mix'));
 
   const rangeFirst = await sample(dir, { stream: 'audio', range: [2, 2.5] });
   const rangeName = 'a2000-2500-a.m4a';
@@ -525,4 +527,347 @@ test('sample audio reports range actualTime as null and labels the segment preci
   assert.equal(rangeItem.actualTime, null, 'a range result has no single exact actualTime without decoded timestamps');
   assert.equal(rangeItem.precision, 'source-audio-segment');
   assert.match(rangeItem.estimate, /actualRange/);
+});
+
+
+test('T7 legacy projects: media.json and library aliases resolve with provenance and stable counts', async (t) => {
+  const stage = { w: 320, h: 180 };
+  const videos = Array.from({ length: 25 }, (_, i) => ({
+    id: `v${String(i).padStart(2, '0')}`,
+    src: `assets/video/v${String(i).padStart(2, '0')}.mp4`,
+    at: i * 2,
+    time: [0, 2],
+  }));
+  const voLib = Array.from({ length: 5 }, (_, i) => ({ id: `vo${i}`, src: `lib:vo-${i}.wav`, at: i * 3 }));
+  const voMedia = Array.from({ length: 4 }, (_, j) => ({ id: `vo${5 + j}`, src: `assets/vo/legacy/vo${5 + j}.wav`, at: 15 + j * 4 }));
+  const bgm = [{ id: 'bgm', src: 'assets/music/bed.mp3', at: 0 }];
+  const film = filmHtml({ stage, tracks: [
+    { clips: videos },
+    { clips: [...voLib, ...voMedia] },
+    { clips: bgm },
+  ] });
+  const cards = {
+    schema: 'cards-index/0', version: 1,
+    media: Object.fromEntries(videos.map((v) => [v.src, { sha256: sha256Hex(v.src), duration: 10, state: 'done' }])),
+  };
+  const mediaJson = {
+    files: {
+      'assets/music/bed.mp3': { duration: 30, sha256: sha256Hex('bed') },
+      'assets/vo/legacy/vo5.wav': { duration: 4, sha256: sha256Hex('vo5') },
+      'assets/vo/legacy/vo6.wav': { duration: 4, sha256: sha256Hex('vo6') },
+      'assets/vo/legacy/vo7.wav': { duration: 4, sha256: sha256Hex('vo7') },
+      'assets/vo/legacy/vo8.wav': { duration: 4, sha256: sha256Hex('vo8') },
+    },
+  };
+  const library = {
+    schema: 'openfilm.library/1',
+    entries: Array.from({ length: 5 }, (_, i) => ({
+      path: `assets/vo/vo${i}.wav`, source: `lib:vo-${i}.wav`, duration: 3, kind: 'audio', sha256: sha256Hex(`vo${i}`),
+    })),
+  };
+  const dir = await project(t, {
+    'film.html': film,
+    '.film/cards.json': JSON.stringify(cards),
+    '.film/media.json': JSON.stringify(mediaJson),
+    'assets/library.json': JSON.stringify(library),
+  });
+  const snap = await readSnapshot(dir);
+  assert.equal(snap.film.clipCount, 35);
+  assert.equal(snap.film.clipCount, 25 + 9 + 1);
+  assert.equal(snap.coverage.clips.total, snap.film.clipCount);
+  assert.equal(snap.coverage.clips.resolved, 35);
+  assert.equal(snap.coverage.clips.unresolved, 0);
+  assert.equal(snap.tracks.reduce((n, tr) => n + tr.counts.clips, 0), snap.film.clipCount);
+  assert.deepEqual(snap.tracks.map((tr) => tr.counts.clips), [25, 9, 1]);
+  assert.equal(snap.tracks[0].stream, 'video');
+  assert.equal(snap.tracks[1].stream, 'audio');
+  assert.equal(snap.tracks[1].kind, 'sound');
+
+  const clip = (id) => snap.film.clips.find((c) => c.id === id);
+  const v0 = clip('v00');
+  assert.equal(v0.resolved, true);
+  assert.equal(v0.sourcePath, 'assets/video/v00.mp4');
+  assert.equal(v0.provenance.duration, 'cards');
+  const vo0 = clip('vo0');
+  assert.equal(vo0.resolved, true);
+  assert.equal(vo0.sourcePath, 'assets/vo/vo0.wav');
+  assert.equal(vo0.provenance.duration, 'library-alias');
+  assert.equal(vo0.stream, 'audio');
+  assert.deepEqual(vo0.sourceRange, [0, 3]);
+  const vo5 = clip('vo5');
+  assert.equal(vo5.resolved, true);
+  assert.equal(vo5.sourcePath, 'assets/vo/legacy/vo5.wav');
+  assert.equal(vo5.provenance.duration, 'media');
+  assert.equal(clip('bgm').provenance.duration, 'media');
+  assert.deepEqual(clip('bgm').sourceRange, [0, 30]);
+
+  const audioTrack = snap.tracks[1];
+  assert.equal(audioTrack.clips.length, 9);
+  for (const c of audioTrack.clips) {
+    assert.equal(typeof c.muted, 'boolean');
+    assert.equal(typeof c.audible, 'boolean');
+    assert.equal(c.stream, 'audio');
+    assert.equal(c.resolved, true);
+  }
+});
+
+test('T7 unresolved clips keep attempted paths, reject escapes, stay deduplicated, and summarize warnings', async (t) => {
+  const stage = { w: 320, h: 180 };
+  const film = filmHtml({ stage, tracks: [
+    { clips: [
+      { id: 'amb', src: 'alias:amb.mp4', at: 0 },
+      { id: 'escape', src: '../outside.mp4', at: 0 },
+      { id: 'external', src: 'https://example.com/a.mp4', at: 0 },
+      { id: 'outside', src: 'C:/outside/a.mp4', at: 0 },
+      { id: 'missing', src: 'assets/none/x.mp3', at: 0 },
+      { id: 'dup2', src: 'assets/none/dup.mp3', at: 0 },
+    ] },
+  ] });
+  const library = {
+    schema: 'openfilm.library/1',
+    entries: [
+      { path: 'assets/a.mp4', source: 'alias:amb.mp4', duration: 5, kind: 'video' },
+      { path: 'assets/b.mp4', source: 'alias:amb.mp4', duration: 5, kind: 'video' },
+    ],
+  };
+  const dir = await project(t, { 'film.html': film, 'assets/library.json': JSON.stringify(library) });
+  const snap = await readSnapshot(dir);
+  const byId = new Map(snap.film.unresolved.map((u) => [u.clipId, u]));
+  assert.equal(byId.get('amb').reason, 'ambiguous-path');
+  assert.equal(byId.get('escape').reason, 'invalid-path');
+  assert.equal(byId.get('external').reason, 'external-path');
+  assert.equal(byId.get('outside').reason, 'path-outside-project');
+  assert.equal(byId.get('missing').reason, 'unresolved-path');
+  assert.ok(byId.get('missing').attempted.includes('assets/none/x.mp3'));
+  const keys = snap.film.unresolved.map((u) => [u.clipId, u.path, u.reason].join('|'));
+  assert.equal(new Set(keys).size, keys.length, 'unresolved detail is unique by clipId, path and reason');
+  assert.equal(snap.film.unresolved.filter((u) => u.reason === 'unresolved-path').length, 2);
+  assert.equal(snap.film.clipCount, snap.film.clips.length);
+  assert.equal(snap.film.clipCount, snap.coverage.clips.total);
+  assert.equal(snap.film.clipCount, snap.coverage.clips.resolved + snap.coverage.clips.unresolved);
+  assert.equal(snap.tracks.reduce((n, tr) => n + tr.counts.clips, 0), snap.film.clipCount);
+  assert.equal(snap.tracks[0].counts.unresolved, snap.film.unresolved.length);
+  assert.equal(snap.film.unresolved[0].resolved, false);
+  const missingRow = snap.tracks[0].clips.find((c) => c.id === 'missing');
+  assert.equal(missingRow.resolved, false);
+  assert.equal(missingRow.stream, 'audio');
+  assert.equal(snap.warnings.filter((w) => w.code === 'clip-unresolved').length, 1);
+  const warning = snap.warnings.find((w) => w.code === 'clip-unresolved');
+  assert.equal(warning.count, snap.film.unresolved.length);
+  assert.equal(warning.reasons['ambiguous-path'], 1);
+});
+
+test('T7 resolution does not guess by basename; ffprobe is injectable and failures stay unresolved', async (t) => {
+  const stage = { w: 320, h: 180 };
+  const film = filmHtml({ stage, tracks: [{ clips: [
+    { id: 'b', src: 'assets/b/vo.mp3', at: 0 },
+    { id: 'bare', src: 'vo.mp3', at: 0 },
+  ] }] });
+  const mediaJson = { files: {
+    'assets/a/vo.mp3': { duration: 3, sha256: sha256Hex('a') },
+    'assets/b/vo.mp3': { duration: 8, sha256: sha256Hex('b') },
+  } };
+  const dir = await project(t, { 'film.html': film, '.film/media.json': JSON.stringify(mediaJson) });
+  const snap = await readSnapshot(dir);
+  const b = snap.film.clips.find((c) => c.id === 'b');
+  assert.equal(b.sourcePath, 'assets/b/vo.mp3');
+  assert.equal(b.provenance.duration, 'media');
+  assert.deepEqual(b.sourceRange, [0, 8]);
+  assert.equal(snap.film.unresolved.find((u) => u.clipId === 'bare').reason, 'unresolved-path');
+
+  const rawFilm = filmHtml({ stage, tracks: [{ clips: [{ id: 'probe', src: 'assets/raw/voice.wav', at: 0 }] }] });
+  const rawDir = await project(t, { 'film.html': rawFilm, 'assets/raw/voice.wav': 'wav-bytes' });
+  let seenMeta = null;
+  let seenArgs = null;
+  const okRunner = (args, meta) => {
+    seenArgs = args;
+    seenMeta = meta;
+    return { status: 0, stdout: JSON.stringify({ format: { duration: '7.5' }, streams: [{ codec_type: 'audio' }] }) };
+  };
+  const probed = await readSnapshot(rawDir, { probeRunner: okRunner });
+  assert.equal(seenMeta.command, 'ffprobe');
+  assert.ok(seenArgs.includes('-show_entries'));
+  const p = probed.film.clips.find((c) => c.id === 'probe');
+  assert.equal(p.resolved, true);
+  assert.equal(p.provenance.duration, 'ffprobe');
+  assert.deepEqual(p.sourceRange, [0, 7.5]);
+
+  const failed = await readSnapshot(rawDir, { probeRunner: () => ({ status: 1, stderr: 'probe exploded' }) });
+  const failedRow = failed.film.clips.find((c) => c.id === 'probe');
+  assert.equal(failedRow.resolved, false);
+  const u = failed.film.unresolved.find((item) => item.clipId === 'probe');
+  assert.equal(u.reason, 'ffprobe-error');
+  assert.equal(failed.coverage.clips.resolved, 0);
+  assert.equal(failed.coverage.clips.unresolved, 1);
+  assert.equal(failed.coverage.clips.total, 1);
+});
+
+test('T8 video sample decodes once, reads showinfo pts, maps speed, caches with sha and keeps aliases', async (t) => {
+  const stage = { w: 320, h: 180 };
+  const film = filmHtml({ stage, tracks: [{ clips: [{ id: 'take', src: 'assets/take.mp4', at: 5, time: [2, 6], speed: 2 }] }] });
+  const cards = { schema: 'cards-index/0', version: 1, media: { 'assets/take.mp4': { duration: 10, fps: 25, state: 'done', sha256: sha256Hex('take') } } };
+  const dir = await project(t, { 'film.html': film, 'assets/take.mp4': 'video-bytes', '.film/cards.json': JSON.stringify(cards) });
+  const calls = [];
+  const runner = (args, meta) => {
+    calls.push({ args, meta });
+    const tmp = args[args.length - 1];
+    writeFileSync(tmp, 'PNG-BYTES');
+    return {
+      status: 0,
+      stderr: '[Parsed_showinfo_0 @ 0x1] n: 0 pts: 3504 pts_time:3.504\n[Parsed_showinfo_0 @ 0x1] config in time_base: 1/1000, codec: h264\n',
+    };
+  };
+  const out = await sample(dir, { target: 'main', times: [5.5], ffmpegRunner: runner });
+  assert.equal(calls.length, 1, 'one ffmpeg decode per requested frame');
+  const call = calls[0];
+  assert.equal(call.meta.command, 'ffmpeg');
+  assert.ok(call.args.includes('-hide_banner'));
+  assert.ok(call.args.includes('-nostats'));
+  assert.equal(call.args[call.args.indexOf('-frames:v') + 1], '1');
+  assert.ok(call.args.includes('-vf'));
+  assert.match(call.args[call.args.indexOf('-vf') + 1], /showinfo/);
+  assert.equal(call.args[call.args.indexOf('-f') + 1], 'image2');
+  const item = out.items.find((i) => i.clipId === 'take');
+  assert.equal(item.decodedPts, 3.504);
+  assert.equal(item.precision, 'decoded-pts');
+  assert.equal(item.timeBase, '1/1000');
+  assert.equal(item.seekMethod, 'input-seek');
+  assert.equal(item.requestedTimelineTime, 5.5);
+  assert.equal(item.sourceTargetTime, 3);
+  assert.equal(item.actualTimelineTime, 5.752);
+  assert.equal(item.requestedTime, item.requestedTimelineTime);
+  assert.equal(item.actualTime, item.actualTimelineTime);
+  assert.equal(item.output.kind, 'png');
+  assert.equal(item.output.cached, false);
+  assert.equal(item.output.sha256, sha256Hex('PNG-BYTES'));
+  assert.equal(out.overall, 'exact');
+  assert.equal(out.precision, 'pts');
+  assert.deepEqual(out.gaps, []);
+
+  const again = await sample(dir, { target: 'main', times: [5.5], ffmpegRunner: runner });
+  assert.equal(calls.length, 1, 'second call serves the verified cache');
+  const cached = again.items.find((i) => i.clipId === 'take');
+  assert.equal(cached.output.cached, true);
+  assert.equal(cached.decodedPts, 3.504);
+  assert.equal(cached.precision, 'decoded-pts');
+  assert.equal(cached.output.sha256, sha256Hex('PNG-BYTES'));
+
+  const scaled = await sample(dir, { target: 'main', times: [5.5], width: 160, ffmpegRunner: runner });
+  const scaledCall = calls[calls.length - 1];
+  assert.equal(scaledCall.args[scaledCall.args.indexOf('-vf') + 1], 'showinfo,scale=160:-2');
+  assert.equal(scaled.items[0].precision, 'decoded-pts');
+});
+
+test('T8 video sample without showinfo pts never claims decoded-pts (fps frame-estimate, then seek-estimate)', async (t) => {
+  const stage = { w: 320, h: 180 };
+  const film = filmHtml({ stage, tracks: [{ clips: [{ id: 'take', src: 'assets/take.mp4', at: 5, time: [2, 6], speed: 2 }] }] });
+  const makeRunner = () => (args) => {
+    writeFileSync(args[args.length - 1], 'PNG-BYTES');
+    return { status: 0, stderr: 'no frame info here\n' };
+  };
+  const withFps = await project(t, {
+    'film.html': film,
+    'assets/take.mp4': 'video-bytes',
+    '.film/cards.json': JSON.stringify({ schema: 'cards-index/0', version: 1, media: { 'assets/take.mp4': { duration: 10, fps: 25, state: 'done' } } }),
+  });
+  const frame = await sample(withFps, { times: [5.5], ffmpegRunner: makeRunner() });
+  const fItem = frame.items.find((i) => i.clipId === 'take');
+  assert.equal(fItem.decodedPts, null);
+  assert.equal(fItem.precision, 'frame-estimate');
+  assert.deepEqual(fItem.estimate, { fps: 25, errorBound: 0.04 });
+  assert.notEqual(fItem.precision, 'decoded-pts');
+  assert.equal(frame.overall, 'partial');
+  assert.equal(frame.precision, 'frame-estimate');
+
+  const noFps = await project(t, {
+    'film.html': film,
+    'assets/take.mp4': 'video-bytes',
+    '.film/cards.json': JSON.stringify({ schema: 'cards-index/0', version: 1, media: { 'assets/take.mp4': { duration: 10, state: 'done' } } }),
+  });
+  const seek = await sample(noFps, { times: [5.5], ffmpegRunner: makeRunner() });
+  const sItem = seek.items.find((i) => i.clipId === 'take');
+  assert.equal(sItem.decodedPts, null);
+  assert.equal(sItem.precision, 'seek-estimate');
+  assert.deepEqual(sItem.estimate, { sourceTargetTime: 3 });
+  assert.equal(seek.overall, 'partial');
+  assert.equal(seek.precision, 'seek-estimate');
+
+  const broken = await sample(noFps, { times: [5.6], ffmpegRunner: () => ({ status: 1, stderr: 'decode failed' }) });
+  assert.ok(broken.gaps.some((g) => g.code === 'sampler-failed'));
+  assert.equal(broken.items[0].precision, 'unavailable');
+  assert.equal(broken.items[0].output, null);
+  assert.equal(broken.overall, 'unavailable');
+});
+
+test('T8 audio sample filters muted and disabled clips, reports skipped, mix gap and optional mix item', async (t) => {
+  const stage = { w: 320, h: 180 };
+  const film = filmHtml({ stage, tracks: [
+    { clips: [{ id: 'a', src: 'assets/take.mp4', at: 0, time: [0, 4] }] },
+    { clips: [
+      { id: 'vo', src: 'assets/vo.mp3', at: 0, time: [0, 4] },
+      { id: 'mutevol', src: 'assets/m1.mp3', at: 0, time: [0, 4], volume: 0 },
+      { id: 'dev', src: 'assets/dev.mp3', at: 0, time: [0, 4], disabled: true },
+    ] },
+    { muted: true, clips: [{ id: 'tm', src: 'assets/m2.mp3', at: 0, time: [0, 4] }] },
+    { hidden: true, clips: [{ id: 'th', src: 'assets/m3.mp3', at: 0, time: [0, 4] }] },
+    { clips: [{ id: 'still', src: 'assets/pic.png', at: 0, time: [0, 4] }] },
+  ] });
+  const media = {};
+  for (const name of ['take.mp4', 'vo.mp3', 'm1.mp3', 'm2.mp3', 'm3.mp3', 'dev.mp3']) {
+    media[`assets/${name}`] = { duration: 4, state: 'done' };
+  }
+  const files = {
+    'film.html': film,
+    'assets/take.mp4': 'a', 'assets/vo.mp3': 'vo', 'assets/m1.mp3': 'm1', 'assets/m2.mp3': 'm2',
+    'assets/m3.mp3': 'm3', 'assets/dev.mp3': 'dev', 'assets/pic.png': 'png', 'assets/mix.m4a': 'MIXDATA',
+    '.film/cards.json': JSON.stringify({ schema: 'cards-index/0', version: 1, media }),
+  };
+  const dir = await project(t, files);
+  const audioRunner = (args) => {
+    const tmp = args[args.length - 1];
+    writeFileSync(tmp, `AUDIO:${args[args.indexOf('-i') + 1]}`);
+    return { status: 0, stderr: '' };
+  };
+  const out = await sample(dir, { stream: 'audio', times: [1], ffmpegRunner: audioRunner });
+  assert.deepEqual(out.items.map((i) => i.clipId).sort(), ['a', 'vo']);
+  assert.deepEqual(out.skipped, { muted: 3, disabled: 2 });
+  assert.equal(out.mixAvailable, false);
+  assert.ok(!out.items.some((i) => i.kind === 'mix'));
+  const mixGap = out.gaps.find((g) => g.code === 'mix-unavailable');
+  assert.ok(mixGap);
+  assert.equal(mixGap.stream, 'mix');
+  assert.equal(out.precision, 'source-audio-segment');
+  assert.equal(out.overall, 'partial');
+  const vo = out.items.find((i) => i.clipId === 'vo');
+  assert.equal(vo.muted, false);
+  assert.equal(vo.audible, true);
+  assert.match(vo.output.sha256, /^[0-9a-f]{64}$/);
+  const saved = readFileSync(join(dir, vo.output.path));
+  assert.equal(vo.output.sha256, sha256Hex(saved));
+  assert.equal(vo.requestedTimelineTime, 1);
+  assert.equal(vo.requestedTime, 1);
+
+  const included = await sample(dir, { stream: 'audio', times: [1], includeMuted: true, ffmpegRunner: audioRunner });
+  assert.deepEqual(included.items.map((i) => i.clipId).sort(), ['a', 'mutevol', 'th', 'tm', 'vo']);
+  assert.deepEqual(included.skipped, { muted: 0, disabled: 2 });
+  const byId = (id) => included.items.find((i) => i.clipId === id);
+  assert.equal(byId('mutevol').muted, true);
+  assert.equal(byId('mutevol').audible, false);
+  assert.equal(byId('mutevol').reason, 'muted');
+  assert.equal(byId('tm').reason, 'track-muted');
+  assert.equal(byId('tm').muted, true);
+  assert.equal(byId('th').reason, 'track-hidden');
+  assert.equal(byId('th').audible, false);
+
+  const mixed = await sample(dir, {
+    stream: 'audio', times: [1], ffmpegRunner: audioRunner,
+    mixRenderer: () => ({ ok: true, path: 'assets/mix.m4a', actualTime: 1, precision: 'mix-render' }),
+  });
+  assert.equal(mixed.mixAvailable, true);
+  assert.ok(!mixed.gaps.some((g) => g.code === 'mix-unavailable'));
+  const mixItem = mixed.items.find((i) => i.kind === 'mix');
+  assert.ok(mixItem);
+  assert.equal(mixItem.output.sha256, sha256Hex('MIXDATA'));
+  assert.equal(mixItem.output.kind, 'mix');
+  assert.equal(mixItem.actualTimelineTime, 1);
 });

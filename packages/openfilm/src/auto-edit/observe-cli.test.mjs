@@ -275,3 +275,49 @@ test('observe accepts documented flag forms, including source-axis window and sa
   assert.equal(retired.code, 2);
   assert.equal(retired.json.error.code, 'bad-args');
 });
+
+
+test('observe snapshot exposes T7 clip provenance/counts; sample --include-muted wires muted clips and mix gap', async (t) => {
+  const snaps = [];
+  const snapDir = await project(t, { 'film.html': filmHtml(DOOR) });
+  const snapRes = await (async () => {
+    const code = await observeCli(['snapshot', '--project', snapDir, '--json'], { out: (l) => snaps.push(l), err: () => {} });
+    return { code, json: JSON.parse(snaps.join('')) };
+  })();
+  assert.equal(snapRes.code, 0);
+  const data = snapRes.json.data;
+  assert.equal(data.film.clipCount, 1);
+  assert.equal(data.coverage.clips.total, 1);
+  assert.equal(data.film.clipCount, data.coverage.clips.total);
+  assert.equal(data.tracks[0].counts.clips, 1);
+  assert.equal(data.film.clips[0].resolved, true);
+  assert.equal(data.film.clips[0].sourcePath, 'assets/take.mp4');
+  assert.ok('provenance' in data.film.clips[0]);
+
+  const film = filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+    { clips: [{ id: 'vo', src: 'assets/vo.mp3', at: 0, time: [0, 4] }] },
+    { clips: [{ id: 'muted', src: 'assets/m1.mp3', at: 0, time: [0, 4], volume: 0 }] },
+  ] });
+  const cards = { schema: 'cards-index/0', version: 1, media: {
+    'assets/vo.mp3': { duration: 4, state: 'done' },
+    'assets/m1.mp3': { duration: 4, state: 'done' },
+  } };
+  const dir = await project(t, { 'film.html': film, 'assets/vo.mp3': 'vo', 'assets/m1.mp3': 'm1', '.film/cards.json': JSON.stringify(cards) });
+  const plain = await run(['sample', '--project', dir, '--stream', 'audio', '--times', '1', '--json']);
+  assert.equal(plain.code, 0);
+  assert.equal(plain.json.schema, 'openfilm.auto-edit/1');
+  assert.ok(!plain.json.data.items.some((i) => i.clipId === 'muted'));
+  assert.equal(plain.json.data.skipped.muted, 1);
+  assert.equal(plain.json.data.mixAvailable, false);
+  assert.ok(!plain.json.data.items.some((i) => i.kind === 'mix'));
+  assert.ok(plain.json.data.gaps.some((g) => g.code === 'mix-unavailable' && g.stream === 'mix'));
+
+  const included = await run(['sample', '--project', dir, '--stream', 'audio', '--times', '1', '--include-muted', '--json']);
+  assert.equal(included.code, 0);
+  const muted = included.json.data.items.find((i) => i.clipId === 'muted');
+  assert.ok(muted, '--include-muted includes the muted clip');
+  assert.equal(muted.muted, true);
+  assert.equal(muted.audible, false);
+  assert.equal(muted.reason, 'muted');
+  assert.equal(included.json.data.skipped.muted, 0);
+});
