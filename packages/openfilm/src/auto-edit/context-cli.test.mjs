@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { filmHtml } from '../film-doc.mjs';
 import { sha256Hex } from './core.mjs';
+import { ACTIONS, renderHelp } from './command-registry.mjs';
 import { contextCli } from './context-cli.mjs';
 
 const FILM_VALUE = {
@@ -74,17 +75,20 @@ test('context project --json emits one openfilm.context/1 envelope from a nested
   assert.equal(code, 0);
   assert.deepEqual(nested.err, []);
   const env = parseEnvelope(nested.out);
-  assert.equal(env.schema, 'openfilm.context/1');
+  assert.equal(env.schema, 'openfilm.cli-result/2');
   assert.equal(env.command, 'context project');
   assert.equal(env.ok, true);
   assert.equal(env.status, 'ok');
+  assert.deepEqual(Object.keys(env).sort(), ['command', 'data', 'nextActions', 'ok', 'schema', 'status', 'warnings']);
+  assert.equal(env.data.familySchema, 'openfilm.context/1');
   assert.equal(env.data.schema, 'openfilm.context/1');
   assert.equal(env.data.mode, 'project');
   assert.equal(env.data.projectRoot, root);
   assert.ok(env.data.bytes <= 4096);
   assert.ok(env.data.summary.length > 0);
   assert.equal(env.data.summary.includes('assets/take.mp4'), true);
-  assert.ok(Array.isArray(env.nextActions) && env.nextActions.includes('bind-task'));
+  assert.ok(Array.isArray(env.nextActions) && env.nextActions.some((a) => a && a.id === 'bind-task'));
+  assert.ok(env.nextActions.every((a) => a && ACTIONS[a.id]));
 
   /* --json accepted anywhere */
   const anywhere = capture(root);
@@ -111,7 +115,8 @@ test('context material subcommands handle source, timeline and query modes with 
   const query = capture(root);
   assert.equal(await contextCli(['material', '--query', 'door', '--json'], query.io), 0);
   const qenv = parseEnvelope(query.out);
-  assert.equal(qenv.schema, 'openfilm.context/1');
+  assert.equal(qenv.schema, 'openfilm.cli-result/2');
+  assert.equal(qenv.data.familySchema, 'openfilm.context/1');
   assert.equal(qenv.command, 'context material');
   assert.equal(qenv.ok, true);
   assert.equal(qenv.data.mode, 'query');
@@ -176,10 +181,13 @@ test('context argument, range and target errors map to exit 2 envelopes', async 
     const code = await contextCli(argv, c.io);
     assert.equal(code, 2, `exit code for ${argv.join(' ')}`);
     const env = parseEnvelope(c.out);
-    assert.equal(env.schema, 'openfilm.context/1');
+    assert.equal(env.schema, 'openfilm.cli-result/2');
     assert.equal(env.ok, false);
-    assert.equal(env.status, 'failed');
+    assert.equal(env.status, 'error');
     assert.equal(env.error.code, expected, `error code for ${argv.join(' ')}`);
+    assert.equal(env.error.exitCode, code, `error.exitCode equals the process exit for ${argv.join(' ')}`);
+    assert.ok(env.nextActions.length > 0, `error nextActions for ${argv.join(' ')}`);
+    assert.ok(env.nextActions.every((a) => a && ACTIONS[a.id]), `error nextActions registered for ${argv.join(' ')}`);
     assert.equal(c.err.length, 0);
   }
 
@@ -192,13 +200,17 @@ test('context argument, range and target errors map to exit 2 envelopes', async 
   /* help */
   const help = capture(root);
   assert.equal(await contextCli(['--help'], help.io), 0);
-  assert.match(help.out[0], /openfilm context/);
+  assert.equal(help.out[0], renderHelp('context'));
   const helpSub = capture(root);
   assert.equal(await contextCli(['material', '--help'], helpSub.io), 0);
-  assert.match(helpSub.out[0], /openfilm context/);
+  assert.equal(helpSub.out[0], renderHelp('context'));
   const helpJson = capture(root);
   assert.equal(await contextCli(['--json', '--help'], helpJson.io), 0);
-  assert.equal(parseEnvelope(helpJson.out).ok, true);
+  const helpEnv = parseEnvelope(helpJson.out);
+  assert.equal(helpEnv.schema, 'openfilm.cli-result/2');
+  assert.equal(helpEnv.ok, true);
+  assert.equal(helpEnv.data.usage, renderHelp('context'));
+  assert.equal(helpEnv.data.familySchema, 'openfilm.context/1');
 });
 
 test('context material pages by cursor and a stale paging cursor maps to an exit 1 envelope', async (t) => {
@@ -234,11 +246,13 @@ test('context material pages by cursor and a stale paging cursor maps to an exit
   const code = await contextCli(['material', '--query', 'assets', '--limit', '1', '--cursor', firstEnv.data.page.nextCursor, '--json'], stale.io);
   assert.equal(code, 1);
   const staleEnv = parseEnvelope(stale.out);
-  assert.equal(staleEnv.schema, 'openfilm.context/1');
+  assert.equal(staleEnv.schema, 'openfilm.cli-result/2');
   assert.equal(staleEnv.command, 'context material');
   assert.equal(staleEnv.ok, false);
   assert.equal(staleEnv.error.code, 'cursor-stale');
-  assert.equal(staleEnv.status, 'failed');
+  assert.equal(staleEnv.error.exitCode, code);
+  assert.equal(staleEnv.status, 'error');
+  assert.ok(staleEnv.nextActions.length > 0 && staleEnv.nextActions.every((a) => a && ACTIONS[a.id]));
 
   const staleHuman = capture(root);
   assert.equal(await contextCli(['material', '--query', 'assets', '--limit', '1', '--cursor', firstEnv.data.page.nextCursor], staleHuman.io), 1);

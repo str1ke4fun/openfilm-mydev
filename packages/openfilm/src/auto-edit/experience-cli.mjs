@@ -6,27 +6,58 @@
  *   openfilm experience find --task t17 --query <text> --limit 3 [--home dir] --json
  *   openfilm experience show <cardId> [--version 2] [--home dir] --json
  *
- * `--json` prints one JSON object (schema `openfilm.experience/1`, command `experience find|show`); text mode prints
- * human-readable lines. Exit status: 0 success, 1 runtime failure, 2 wrong arguments / not a project / card missing.
+ * `--json` prints one `openfilm.cli-result/2` line (SPEC-032 §5.8) whose `data` carries the `openfilm.experience/1`
+ * payload plus `data.familySchema`; text mode prints human-readable lines. Exit status: 0 success, 1 runtime failure,
+ * 2 wrong arguments / not a project / card missing.
  */
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { AutoEditError, asAutoEditError, envelope, errorEnvelope, findProjectRoot } from './core.mjs';
+import { AutoEditError, asAutoEditError, cliError, cliResult, findProjectRoot } from './core.mjs';
+import { renderHelp } from './command-registry.mjs';
 import { CARD_SCHEMA, EXPERIENCE_SCHEMA, findCases, resolveExperienceHome, showCard } from './experience.mjs';
 
-const HELP = `openfilm experience — read published local experience cards and cases (SPEC-031 §8)
+const HELP = renderHelp('experience');
 
-  openfilm experience find --query <text> [--task <taskId>] [--limit 3] [--home <dir>] [--json]
-  openfilm experience show <cardId> [--version <n>] [--home <dir>] [--json]
-
-  find     search text + structure routes; returns only published, authorized, unrevoked cards/cases.
-           --query may be plain text; use a JSON object ({"text":"…","structure":{"cutOffsetSec":{"value":0.33,"tolerance":0.05},"shotSize":"medium","actionPhase":"reach"}}) for structure criteria.
-           --limit  default 3; --task only tags the request and requires a project unless --home is given.
-  show     show one published, still-usable card version (highest published version unless --version).
-  --home   experience library home; default $OPENFILM_EXPERIENCE_HOME, else <project>/.film/experience, else the user data dir.
-  --json   print one JSON envelope (schema ${EXPERIENCE_SCHEMA}, command experience find|show).
-
-  Exit status: 0 done (empty results included), 1 runtime failure, 2 wrong arguments, not a project, card missing.`;
+/**
+ * Parse `openfilm experience` arguments without reading the experience library. Exposed for the registry parser
+ * smoke test (SPEC-032 §5.8); value semantics are validated by `experienceCli`.
+ * @param {string[]} argv
+ * @returns {{ sub: string, command: string, help: 'top' | 'sub' | false, json: boolean, opts: Record<string, any> }}
+ */
+export function parseExperienceArgs(argv = []) {
+  const words = Array.isArray(argv) ? argv.map(String) : [];
+  const json = words.includes('--json');
+  const sub = words[0] ?? '';
+  if (!sub || sub === '--help' || sub === '-h' || sub === 'help') {
+    return { sub: 'experience', command: 'experience', help: 'top', json, opts: { _: [] } };
+  }
+  if (sub !== 'find' && sub !== 'show') {
+    throw new AutoEditError('invalid-argument', `unknown command "openfilm experience ${sub}"; use find or show`, { where: sub, exitCode: 2 });
+  }
+  const rest = words.slice(1);
+  if (rest.includes('--help') || rest.includes('-h')) {
+    return { sub, command: `experience ${sub}`, help: 'sub', json, opts: { _: [] } };
+  }
+  let parsed;
+  try {
+    parsed = parseArgs({
+      args: rest,
+      allowPositionals: true,
+      options: {
+        json: { type: 'boolean' },
+        task: { type: 'string' },
+        query: { type: 'string' },
+        limit: { type: 'string' },
+        home: { type: 'string' },
+        root: { type: 'string' },
+        version: { type: 'string' },
+      },
+    });
+  } catch (e) {
+    throw new AutoEditError('invalid-argument', e instanceof Error ? e.message : String(e), { exitCode: 2 });
+  }
+  return { sub, command: `experience ${sub}`, help: false, json, opts: { ...parsed.values, _: parsed.positionals ?? [] } };
+}
 
 function writer(io, key) {
   const sink = io?.[key];
@@ -55,7 +86,7 @@ export async function experienceCli(argv = [], io = {}) {
 
   const fail = (/** @type {unknown} */ e) => {
     const typed = asAutoEditError(e);
-    const payload = errorEnvelope({ schema: EXPERIENCE_SCHEMA, command, error: typed });
+    const payload = cliError({ command, error: typed });
     if (wantsJson) out(JSON.stringify(payload));
     else {
       err(`${run} ${command}: ${typed.code}: ${typed.message}`);
@@ -71,34 +102,14 @@ export async function experienceCli(argv = [], io = {}) {
       const ok = sub === '--help' || sub === '-h' || sub === 'help';
       return ok ? 0 : 2;
     }
-    if (sub !== 'find' && sub !== 'show') {
-      throw new AutoEditError('invalid-argument', `unknown command \`${run} experience ${sub}\`; use find or show`, { where: sub, exitCode: 2 });
-    }
-    const rest = words.slice(1);
-    if (rest.includes('--help') || rest.includes('-h')) {
+    const parsed = parseExperienceArgs(words);
+    command = parsed.command;
+    if (parsed.help) {
       for (const line of HELP.split('\n')) out(line);
       return 0;
     }
-    let parsed;
-    try {
-      parsed = parseArgs({
-        args: rest,
-        allowPositionals: true,
-        options: {
-          json: { type: 'boolean' },
-          task: { type: 'string' },
-          query: { type: 'string' },
-          limit: { type: 'string' },
-          home: { type: 'string' },
-          root: { type: 'string' },
-          version: { type: 'string' },
-        },
-      });
-    } catch (e) {
-      throw new AutoEditError('invalid-argument', e instanceof Error ? e.message : String(e), { exitCode: 2 });
-    }
-    const opts = parsed.values;
-    const positionals = parsed.positionals ?? [];
+    const opts = parsed.opts;
+    const positionals = opts._;
 
     let root = opts.root ? resolve(String(opts.root)) : null;
     if (!root) {
@@ -134,11 +145,10 @@ export async function experienceCli(argv = [], io = {}) {
         limit = Number(opts.limit);
       }
       const data = await findCases({ root: root ?? undefined, home, taskId: opts.task, query: queryValue, limit, now: io.now });
-      const payload = envelope({
-        schema: EXPERIENCE_SCHEMA,
+      const payload = cliResult({
         command,
         status: 'ok',
-        data,
+        data: { ...data, familySchema: EXPERIENCE_SCHEMA },
         warnings: data.warnings ?? [],
         nextActions: [],
       });
@@ -162,7 +172,9 @@ export async function experienceCli(argv = [], io = {}) {
     }
     const card = await showCard({ cardId: String(cardId), version, home, root: root ?? undefined, now: io.now });
     const data = { schema: CARD_SCHEMA, ...card };
-    const payload = envelope({ schema: EXPERIENCE_SCHEMA, command, status: 'ok', data, warnings: [], nextActions: [] });
+    const payload = cliResult({
+      command, status: 'ok', data: { ...data, familySchema: EXPERIENCE_SCHEMA }, warnings: [], nextActions: [],
+    });
     if (wantsJson) out(JSON.stringify(payload));
     else for (const line of humanCard(data)) out(line);
     return 0;

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { installPackage } from './experience.mjs';
+import { ACTIONS, renderHelp } from './command-registry.mjs';
+import { EXPERIENCE_SCHEMA, installPackage } from './experience.mjs';
 import { experienceCli } from './experience-cli.mjs';
 
 const tempDir = (prefix) => mkdtemp(join(tmpdir(), prefix));
@@ -56,10 +57,12 @@ test('experience find --json emits one envelope line and supports --task without
   assert.deepEqual(err, []);
   assert.equal(out.length, 1, 'JSON mode prints a single line');
   const env = JSON.parse(out[0]);
-  assert.equal(env.schema, 'openfilm.experience/1');
+  assert.equal(env.schema, 'openfilm.cli-result/2');
   assert.equal(env.command, 'experience find');
   assert.equal(env.ok, true);
   assert.equal(env.status, 'ok');
+  assert.deepEqual(Object.keys(env).sort(), ['command', 'data', 'nextActions', 'ok', 'schema', 'status', 'warnings']);
+  assert.equal(env.data.familySchema, EXPERIENCE_SCHEMA);
   assert.equal(env.data.schema, 'openfilm.experience/1');
   assert.equal(env.data.results.length, 1);
   assert.equal(env.data.results[0].card.cardId, 'c-1');
@@ -124,10 +127,13 @@ test('experience find fails with not-a-project when task-bound without project o
   assert.deepEqual(err, []);
   const env = JSON.parse(out[0]);
   assert.equal(env.ok, false);
-  assert.equal(env.status, 'failed');
-  assert.equal(env.schema, 'openfilm.experience/1');
+  assert.equal(env.status, 'error');
+  assert.equal(env.schema, 'openfilm.cli-result/2');
   assert.equal(env.command, 'experience find');
+  assert.equal(env.data, null);
   assert.equal(env.error.code, 'not-a-project');
+  assert.equal(env.error.exitCode, status);
+  assert.ok(env.nextActions.length > 0 && env.nextActions.every((a) => a && ACTIONS[a.id]));
 
   const { out: out2, io: io2 } = collector();
   const status2 = await experienceCli(['find', '--task', 't17', '--query', 'exposure', '--json'], { ...io2, cwd, env: { OPENFILM_EXPERIENCE_HOME: home } });
@@ -152,9 +158,10 @@ test('experience show returns card JSON, honours --version, and fails card-missi
     assert.equal(status, 0);
     assert.equal(out.length, 1);
     const env = JSON.parse(out[0]);
-    assert.equal(env.schema, 'openfilm.experience/1');
+    assert.equal(env.schema, 'openfilm.cli-result/2');
     assert.equal(env.command, 'experience show');
     assert.equal(env.ok, true);
+    assert.equal(env.data.familySchema, EXPERIENCE_SCHEMA);
     assert.equal(env.data.schema, 'openfilm.experience.card/1');
     assert.equal(env.data.cardId, 'c-1');
     assert.equal(env.data.version, 2);
@@ -245,6 +252,7 @@ test('experience CLI argument validation, exit codes, help and text mode', async
     const status = await experienceCli(['--help'], { ...io, cwd });
     assert.equal(status, 0);
     assert.ok(out.join('\n').includes('experience find'));
+    assert.equal(out.join('\n'), renderHelp('experience'));
     assert.deepEqual(err, []);
   }
   {
@@ -309,7 +317,7 @@ test('the auto-edit CLI router dispatches experience through experienceCli and r
   assert.deepEqual(err, []);
   assert.equal(out.length, 1);
   const env = JSON.parse(out[0]);
-  assert.equal(env.schema, 'openfilm.experience/1');
+  assert.equal(env.schema, 'openfilm.cli-result/2');
   assert.equal(env.command, 'experience find');
   assert.equal(env.data.results.length, 1);
 

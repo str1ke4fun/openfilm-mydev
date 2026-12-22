@@ -14,7 +14,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { mkdir, readdir, readFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import {
-  AutoEditError, asAutoEditError, coveredSeconds, dependencySummary, depsKeyOf, envelope, errorEnvelope, filmRevOf,
+  AutoEditError, asAutoEditError, cliError, cliResult, coveredSeconds, dependencySummary, depsKeyOf, filmRevOf,
   findProjectRoot,
   hashCanonical, isoNow, normalizeHash, parseRange, projectRel, readJsonFile, requireHash, roundSec, safeProjectPath,
   sha256File, sha256Hex, shortId, statOrNull, uncoveredRanges, writeAtomic, writeJsonAtomic,
@@ -24,6 +24,7 @@ import { artifactFiles, parseTarget, targetView } from './target.mjs';
 import { readSnapshot, uses } from './observation.mjs';
 import { probeMedia, reviewStatus as legacyReviewStatus } from '../review.mjs';
 import { readFilmFile } from '../film-doc.mjs';
+import { renderHelp } from './command-registry.mjs';
 
 export const TASK_REVIEW_SCHEMA = 'openfilm.task-review/1';
 export const TASK_ASSESSMENT_SCHEMA = 'openfilm.task-assessment/1';
@@ -2430,81 +2431,8 @@ export async function observeResult(root, options = /** @type {any} */ ({})) {
 
 /* ── CLI ───────────────────────────────────────────────────────────────────── */
 
-export const TASK_REVIEW_CLI_HELP = `openfilm task review — run, assess and inspect task review rounds
-
-usage:
-  openfilm task review run --task <taskId> [options]
-  openfilm task review assess --task <taskId> --review <reviewId> [options]
-  openfilm task review status --task <taskId> [options]
-  openfilm task review help
-
-options for run:
-  --task <taskId>            task to review (required)
-  --target <spec>            main (default), candidate:<candidateId> or artifact:<artifactId>
-  --range <from:to>          review a timeline window (timeline scope)
-  --scope <axis|json>        scope object; a bare word becomes {"axis": "<word>"}
-  --provided <ref>           material the reviewer was shown; repeatable
-  --modality <name>          modality for --provided (file, image, audio, video, text)
-  --check <id>=<state>       extra check; state is pass, fail, unknown, skip or unreviewed; repeatable
-  --deps <path>              project dependency to hash with the review; repeatable
-  --review-id <id>           explicit review id (records are immutable; an existing id is refused)
-  --actor <name>             who ran the review (default agent)
-  --policy-rev <rev>         authorization policy revision to bind
-  --note <text>              free-form note
-  --root <dir>               project folder (default: nearest folder with film.html)
-  --json                     print one JSON line
-
-options for assess:
-  --task <taskId>            task id (required)
-  --review <reviewId>        review to assess (required)
-  --question <text>          question being assessed (required without --input)
-  --answer <text>            free-form answer
-  --state <state>            pass, fail, unknown, unreviewed or partial
-  --by <agent|human|host>    who answered (default agent)
-  --ref <ref>                evidence reference; repeatable
-  --window <from:to>         coverage window inside the target timeline
-  --reason <text>            reason for the state
-  --basis <text>             basis for the judgement
-  --blocking                 the assessment blocks delivery unless it passes
-  --event-id <id>            explicit event id; replaying the same content is idempotent
-  --input <json|@file>       full assessment input (one object, an array, or {"assessments": [...]})
-  --actor <name>             actor recorded on the event
-  --root <dir>               project folder
-  --json                     print one JSON line
-
-options for status:
-  --task <taskId>            task id (required)
-  --root <dir>               project folder
-  --json                     print one JSON line
-
-exit status: 0 ok, 1 the review or delivery was refused, 2 usage or project error`;
-
-export const TASK_DELIVER_CLI_HELP = `openfilm task deliver — authorize and record a task delivery
-
-usage:
-  openfilm task deliver --task <taskId> --delivery-id <id> [options]
-  openfilm task deliver help
-
-options:
-  --task <taskId>        task to deliver (required)
-  --delivery-id <id>     idempotency key for this delivery (required)
-  --film-hash <sha256>   film hash the host reviewed (default: current film.html)
-  --expected-rev <rev>   task revision the host expects; a mismatch refuses the delivery
-  --artifact <id>        artifact to deliver; repeatable (default: latest current artifact per deliverable)
-  --review <id>          review to cite; repeatable (default: latest fresh review per deliverable)
-  --managed              require host authorization and write a delivery receipt
-  --unmanaged            report readiness only; never writes a receipt
-  --note <text>          free-form note stored on the receipt
-  --root <dir>           project folder (default: nearest folder with film.html)
-  --json                 print one JSON line
-
-A delivery is managed only when the host supplies an authorization decision (io.hostAuthorize) or --managed is
-given; without either, deliver runs as an unmanaged readiness report and writes nothing. Managed delivery needs a
-host authorization that allows the exact request; a missing authorizer or a denial exits 4. Every condition is
-re-derived from disk at delivery time: fresh reviews for every deliverable, current artifacts, met requirements,
-no pending operations, no blocking assessments and a matching task revision.
-
-exit status: 0 delivered or ready report, 1 refused or not ready, 2 usage or project error, 4 not authorized`;
+export const TASK_REVIEW_CLI_HELP = renderHelp('task', { sub: 'review' });
+export const TASK_DELIVER_CLI_HELP = renderHelp('task', { sub: 'deliver' });
 
 /** @param {any} io @param {boolean} isErr @param {string} line */
 function ioLine(io, isErr, line) {
@@ -2635,6 +2563,82 @@ function deliverHuman(r, receiptPath) {
 }
 
 /**
+ * Build the aggregated missing-arguments error (SPEC-032 §5.1): every discoverable missing flag is listed at once.
+ * @param {string} command @param {string[]} missing
+ */
+function missingArgsError(command, missing) {
+  return new AutoEditError('invalid-arguments', `${command} is missing required arguments: ${missing.join(', ')}`, {
+    where: 'arguments', exitCode: 2, data: { code: 'invalid-arguments', missing },
+  });
+}
+
+/**
+ * Parse `openfilm task review` arguments without reading the project. Exposed for the registry parser smoke test
+ * (SPEC-032 §5.8); value semantics are validated by `taskReviewCli`.
+ * @param {string[]} argv
+ * @returns {{ sub: string, command: string, help: 'top' | 'sub' | false, json: boolean, opts: Record<string, any> }}
+ */
+export function parseTaskReviewArgs(argv = []) {
+  const raw = Array.isArray(argv) ? argv.map(String) : [];
+  const json = raw.includes('--json');
+  const args = raw.filter((a) => a !== '--json');
+  const first = args[0] ?? '';
+  let sub;
+  let rest;
+  if (['run', 'assess', 'status', 'help'].includes(first)) { sub = first; rest = args.slice(1); }
+  else if (first === '' || first.startsWith('-')) { sub = 'run'; rest = args; }
+  else { sub = first; rest = args.slice(1); }
+  if (sub === 'help' || args.includes('--help') || args.includes('-h')) {
+    return { sub: sub === 'help' ? 'run' : sub, command: 'task review', help: 'top', json, opts: { _: [] } };
+  }
+  if (!['run', 'assess', 'status'].includes(sub)) {
+    throw argError(`unknown task review subcommand "${first}"; expected run, assess or status`, 'subcommand', first);
+  }
+  let opts;
+  if (sub === 'run') {
+    opts = parseFlags(rest, {
+      values: ['task', 'target', 'range', 'timeline-range', 'scope', 'note', 'actor', 'policy-rev', 'review-id', 'root', 'modality'],
+      repeat: ['provided', 'check', 'deps'],
+    });
+  } else if (sub === 'assess') {
+    opts = parseFlags(rest, {
+      values: ['task', 'review', 'question', 'answer', 'state', 'by', 'reason', 'basis', 'window', 'event-id', 'input', 'actor', 'root'],
+      repeat: ['ref'],
+      flags: ['blocking'],
+    });
+  } else {
+    opts = parseFlags(rest, { values: ['task', 'root'] });
+  }
+  return { sub, command: sub === 'run' ? 'task review run' : `task review ${sub}`, help: false, json, opts };
+}
+
+/**
+ * Parse `openfilm task deliver` arguments without reading the project. Exposed for the registry parser smoke test
+ * (SPEC-032 §5.8); a repeated `deliver` token is accepted as a deprecated alias.
+ * @param {string[]} argv
+ * @returns {{ sub: string, command: string, help: 'top' | 'sub' | false, json: boolean, opts: Record<string, any> }}
+ */
+export function parseTaskDeliverArgs(argv = []) {
+  const raw = Array.isArray(argv) ? argv.map(String) : [];
+  const json = raw.includes('--json');
+  const args = raw.filter((a) => a !== '--json');
+  const first = args[0] ?? '';
+  if (first === 'help' || args.includes('--help') || args.includes('-h')) {
+    return { sub: 'deliver', command: 'task deliver', help: 'top', json, opts: { _: [] } };
+  }
+  const rest = first === 'deliver' ? args.slice(1) : args;
+  if (first && first !== 'deliver' && !first.startsWith('-')) {
+    throw argError(`unknown task deliver subcommand "${first}"; expected deliver or help`, 'subcommand', first);
+  }
+  const opts = parseFlags(rest, {
+    values: ['task', 'delivery-id', 'delivery', 'film-hash', 'film', 'expected-rev', 'task-rev', 'note', 'root'],
+    repeat: ['artifact', 'review'],
+    flags: ['managed', 'unmanaged'],
+  });
+  return { sub: 'deliver', command: 'task deliver', help: false, json, opts };
+}
+
+/**
  * Run one `openfilm task review` invocation (argv after `task review`, including `--json`).
  * Exit status: 0 ok, 1 review/assessment refused or failed, 2 usage or project error.
  * @param {string[]} argv
@@ -2648,26 +2652,24 @@ export async function taskReviewCli(argv = [], io = {}) {
   const env = /** @type {any} */ (io)?.env ?? process.env;
   const now = /** @type {any} */ (io)?.now;
   const first = args[0] ?? '';
-  let sub;
-  let rest;
-  if (['run', 'assess', 'status', 'help'].includes(first)) { sub = first; rest = args.slice(1); }
-  else if (first === '' || first.startsWith('-')) { sub = 'run'; rest = args; }
-  else { sub = first; rest = args.slice(1); }
-  const command = sub === 'run' ? 'task review run' : sub === 'help' ? 'task review' : `task review ${sub}`;
+  const subGuess = ['run', 'assess', 'status', 'help'].includes(first) ? first : (first && !first.startsWith('-') ? first : 'run');
+  let command = subGuess === 'help' ? 'task review' : `task review ${subGuess}`;
   try {
-    if (sub === 'help' || args.includes('--help') || args.includes('-h')) {
-      if (json) ioLine(io, false, JSON.stringify(envelope({ schema: TASK_ENVELOPE_SCHEMA, command: 'task review', status: 'ok', data: { usage: TASK_REVIEW_CLI_HELP } })));
-      else ioLine(io, false, TASK_REVIEW_CLI_HELP);
+    const parsed = parseTaskReviewArgs(raw);
+    if (parsed.help) {
+      if (json) {
+        ioLine(io, false, JSON.stringify(cliResult({ command: 'task review', data: { usage: TASK_REVIEW_CLI_HELP, familySchema: TASK_ENVELOPE_SCHEMA } })));
+      } else ioLine(io, false, TASK_REVIEW_CLI_HELP);
       return 0;
     }
-    if (!['run', 'assess', 'status'].includes(sub)) throw argError(`unknown task review subcommand "${first}"; expected run, assess, status or help`, 'subcommand', first);
+    const sub = parsed.sub;
+    const opts = parsed.opts;
+    command = parsed.command;
 
     if (sub === 'run') {
-      const opts = parseFlags(rest, {
-        values: ['task', 'target', 'range', 'timeline-range', 'scope', 'note', 'actor', 'policy-rev', 'review-id', 'root', 'modality'],
-        repeat: ['provided', 'check', 'deps'],
-      });
-      if (typeof opts.task !== 'string' || !opts.task.trim()) throw argError('task review run needs --task <taskId>', '--task');
+      const missing = [];
+      if (typeof opts.task !== 'string' || !opts.task.trim()) missing.push('--task');
+      if (missing.length) throw missingArgsError('task review run', missing);
       if (opts.modality !== undefined && !String(opts.modality).trim()) throw argError('--modality must not be empty', '--modality', opts.modality);
       const root = resolveCliRoot(cwd, opts.root);
       const provided = (Array.isArray(opts.provided) ? opts.provided : []).map((ref) => ({ ref: String(ref), modality: opts.modality == null ? 'file' : String(opts.modality) }));
@@ -2703,19 +2705,29 @@ export async function taskReviewCli(argv = [], io = {}) {
         ...(opts.note !== undefined ? { note: opts.note } : {}),
         ...(now !== undefined ? { now } : {}),
       });
-      if (json) ioLine(io, false, JSON.stringify(envelope({ schema: TASK_ENVELOPE_SCHEMA, command: 'task review run', status: 'ok', data: review, nextActions: ['task-review-status', 'task-review-assess'] })));
-      else ioLine(io, false, reviewHuman(review));
+      if (json) {
+        ioLine(io, false, JSON.stringify(cliResult({
+          command: 'task review run',
+          status: 'ok',
+          data: { ...review, familySchema: TASK_ENVELOPE_SCHEMA },
+          warnings: [],
+          nextActions: ['task-review-status', 'task-review-assess'],
+        })));
+      } else ioLine(io, false, reviewHuman(review));
       return 0;
     }
 
     if (sub === 'assess') {
-      const opts = parseFlags(rest, {
-        values: ['task', 'review', 'question', 'answer', 'state', 'by', 'reason', 'basis', 'window', 'event-id', 'input', 'actor', 'root'],
-        repeat: ['ref'],
-        flags: ['blocking'],
-      });
-      if (typeof opts.task !== 'string' || !opts.task.trim()) throw argError('task review assess needs --task <taskId>', '--task');
-      if (typeof opts.review !== 'string' || !opts.review.trim()) throw argError('task review assess needs --review <reviewId>', '--review');
+      const missing = [];
+      if (typeof opts.task !== 'string' || !opts.task.trim()) missing.push('--task');
+      if (typeof opts.review !== 'string' || !opts.review.trim()) missing.push('--review');
+      if (opts.input === undefined) {
+        if (typeof opts.question !== 'string' || !opts.question.trim()) missing.push('--question');
+        const hasAnswer = typeof opts.answer === 'string' && Boolean(opts.answer.trim());
+        const hasState = typeof opts.state === 'string' && Boolean(opts.state.trim());
+        if (!hasAnswer && !hasState) missing.push('--answer|--state');
+      }
+      if (missing.length) throw missingArgsError('task review assess', missing);
       const root = resolveCliRoot(cwd, opts.root);
       /** @type {any} */
       let input;
@@ -2729,7 +2741,6 @@ export async function taskReviewCli(argv = [], io = {}) {
         try { input = JSON.parse(rawText); }
         catch { throw argError('--input is not valid JSON', '--input', text); }
       } else {
-        if (typeof opts.question !== 'string' || !opts.question.trim()) throw argError('task review assess needs --question <text> or --input <json|@file>', '--question');
         input = {
           question: opts.question,
           ...(opts.answer !== undefined ? { answer: opts.answer } : {}),
@@ -2744,21 +2755,36 @@ export async function taskReviewCli(argv = [], io = {}) {
         };
       }
       const result = await assessTaskReview(root, { taskId: opts.task, reviewId: opts.review, input, ...(opts.actor !== undefined ? { actor: opts.actor } : {}), ...(now !== undefined ? { now } : {}) });
-      if (json) ioLine(io, false, JSON.stringify(envelope({ schema: TASK_ENVELOPE_SCHEMA, command: 'task review assess', status: 'ok', data: result, nextActions: ['task-review-status'] })));
-      else ioLine(io, false, assessHuman(result));
+      if (json) {
+        ioLine(io, false, JSON.stringify(cliResult({
+          command: 'task review assess',
+          status: 'ok',
+          data: { ...result, familySchema: TASK_ENVELOPE_SCHEMA },
+          warnings: [],
+          nextActions: ['task-review-status'],
+        })));
+      } else ioLine(io, false, assessHuman(result));
       return 0;
     }
 
-    const opts = parseFlags(rest, { values: ['task', 'root'] });
-    if (typeof opts.task !== 'string' || !opts.task.trim()) throw argError('task review status needs --task <taskId>', '--task');
+    const missing = [];
+    if (typeof opts.task !== 'string' || !opts.task.trim()) missing.push('--task');
+    if (missing.length) throw missingArgsError('task review status', missing);
     const root = resolveCliRoot(cwd, opts.root);
     const st = await taskReviewStatus(root, { taskId: opts.task, env, ...(now !== undefined ? { now } : {}) });
-    if (json) ioLine(io, false, JSON.stringify(envelope({ schema: TASK_ENVELOPE_SCHEMA, command: 'task review status', status: 'ok', data: st, nextActions: st.nextActions ?? [] })));
-    else ioLine(io, false, statusHuman(st));
+    if (json) {
+      ioLine(io, false, JSON.stringify(cliResult({
+        command: 'task review status',
+        status: 'ok',
+        data: { ...st, familySchema: TASK_ENVELOPE_SCHEMA },
+        warnings: [],
+        nextActions: st.nextActions ?? [],
+      })));
+    } else ioLine(io, false, statusHuman(st));
     return 0;
   } catch (e) {
     const err = asAutoEditError(e);
-    if (json) ioLine(io, false, JSON.stringify(errorEnvelope({ schema: TASK_ENVELOPE_SCHEMA, command, error: err, data: err.data ?? null })));
+    if (json) ioLine(io, false, JSON.stringify(cliError({ command, error: err })));
     else ioLine(io, true, `openfilm ${command}: ${err.code}: ${err.message}`);
     return typeof err.exitCode === 'number' ? err.exitCode : 1;
   }
@@ -2773,28 +2799,24 @@ export async function taskReviewCli(argv = [], io = {}) {
 export async function taskDeliverCli(argv = [], io = {}) {
   const raw = Array.isArray(argv) ? argv.map(String) : [];
   const json = raw.includes('--json');
-  const args = raw.filter((a) => a !== '--json');
   const cwd = /** @type {any} */ (io)?.cwd ?? process.cwd();
   const now = /** @type {any} */ (io)?.now;
-  const first = args[0] ?? '';
-  const rest = first === 'deliver' ? args.slice(1) : args;
   const command = 'task deliver';
   try {
-    if (first === 'help' || args.includes('--help') || args.includes('-h')) {
-      if (json) ioLine(io, false, JSON.stringify(envelope({ schema: TASK_ENVELOPE_SCHEMA, command, status: 'ok', data: { usage: TASK_DELIVER_CLI_HELP } })));
-      else ioLine(io, false, TASK_DELIVER_CLI_HELP);
+    const parsed = parseTaskDeliverArgs(raw);
+    if (parsed.help) {
+      if (json) {
+        ioLine(io, false, JSON.stringify(cliResult({ command, data: { usage: TASK_DELIVER_CLI_HELP, familySchema: TASK_ENVELOPE_SCHEMA } })));
+      } else ioLine(io, false, TASK_DELIVER_CLI_HELP);
       return 0;
     }
-    if (first && first !== 'deliver' && !first.startsWith('-')) throw argError(`unknown task deliver subcommand "${first}"; expected deliver or help`, 'subcommand', first);
-    const opts = parseFlags(rest, {
-      values: ['task', 'delivery-id', 'delivery', 'film-hash', 'film', 'expected-rev', 'task-rev', 'note', 'root'],
-      repeat: ['artifact', 'review'],
-      flags: ['managed', 'unmanaged'],
-    });
+    const opts = parsed.opts;
     if (opts.managed === true && opts.unmanaged === true) throw argError('--managed and --unmanaged are mutually exclusive', '--managed');
-    if (typeof opts.task !== 'string' || !opts.task.trim()) throw argError('task deliver needs --task <taskId>', '--task');
+    const missing = [];
+    if (typeof opts.task !== 'string' || !opts.task.trim()) missing.push('--task');
     const deliveryId = opts['delivery-id'] ?? opts.delivery;
-    if (typeof deliveryId !== 'string' || !deliveryId.trim()) throw argError('task deliver needs --delivery-id <id>', '--delivery-id');
+    if (typeof deliveryId !== 'string' || !deliveryId.trim()) missing.push('--delivery-id');
+    if (missing.length) throw missingArgsError('task deliver', missing);
     const root = resolveCliRoot(cwd, opts.root);
     const filmHash = opts['film-hash'] ?? opts.film;
     const expectedRev = opts['expected-rev'] ?? opts['task-rev'];
@@ -2815,7 +2837,13 @@ export async function taskDeliverCli(argv = [], io = {}) {
       ...(now !== undefined ? { now } : {}),
     });
     if (json) {
-      ioLine(io, false, JSON.stringify(envelope({ schema: TASK_ENVELOPE_SCHEMA, command, status: 'ok', data: result, nextActions: result.nextActions ?? [] })));
+      ioLine(io, false, JSON.stringify(cliResult({
+        command,
+        status: 'ok',
+        data: { ...result, familySchema: TASK_ENVELOPE_SCHEMA },
+        warnings: [],
+        nextActions: result.nextActions ?? [],
+      })));
     } else {
       const receiptRel = result.delivered ? `.film/auto-edit/tasks/${result.taskId}/deliveries/${result.deliveryId}.json` : null;
       ioLine(io, false, deliverHuman(result, receiptRel));
@@ -2824,7 +2852,7 @@ export async function taskDeliverCli(argv = [], io = {}) {
     return result.ready ? 0 : 1;
   } catch (e) {
     const err = asAutoEditError(e);
-    if (json) ioLine(io, false, JSON.stringify(errorEnvelope({ schema: TASK_ENVELOPE_SCHEMA, command, error: err, data: err.data ?? null })));
+    if (json) ioLine(io, false, JSON.stringify(cliError({ command, error: err })));
     else ioLine(io, true, `openfilm ${command}: ${err.code}: ${err.message}`);
     return typeof err.exitCode === 'number' ? err.exitCode : 1;
   }

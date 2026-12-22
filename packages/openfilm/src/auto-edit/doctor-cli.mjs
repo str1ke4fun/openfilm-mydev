@@ -67,6 +67,20 @@ function parseDoctorArgs(rest) {
   return out;
 }
 
+/**
+ * Parse `openfilm auto-edit doctor` arguments without reading the project. Exposed for the registry parser smoke
+ * test (SPEC-032 §5.8).
+ * @param {string[]} argv
+ * @returns {{ sub: string, command: string, help: 'top' | 'sub' | false, json: boolean, opts: Record<string, any> }}
+ */
+export function parseAutoEditDoctorArgs(argv = []) {
+  const raw = Array.isArray(argv) ? argv.map(String) : [];
+  if (raw[0] === 'doctor') raw.shift();
+  const json = raw.includes('--json');
+  const opts = parseDoctorArgs(raw);
+  return { sub: 'doctor', command: DOCTOR_COMMAND, help: opts.help ? 'top' : false, json, opts };
+}
+
 function probeTool(name, io) {
   if (io?.tools && typeof io.tools[name] === 'boolean') return io.tools[name];
   try {

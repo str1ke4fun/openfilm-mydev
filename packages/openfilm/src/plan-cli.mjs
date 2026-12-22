@@ -354,6 +354,37 @@ export async function runPlan(argv = [], io = {}) {
 }
 
 /**
+ * Parse `openfilm plan` arguments without touching the project. Exposed for the registry parser smoke test
+ * (SPEC-032 §5.8); value semantics are validated by `runPlan`.
+ * @param {string[]} argv
+ * @returns {{ sub: string, command: string, help: 'top' | 'sub' | false, json: boolean, opts: Record<string, any> }}
+ */
+export function parsePlanArgs(argv = []) {
+  const raw = Array.isArray(argv) ? argv.map(String) : [];
+  const json = raw.includes('--json');
+  if (!raw.length || raw[0] === '--help' || raw[0] === '-h' || raw[0] === 'help') {
+    return { sub: '', command: 'plan', help: 'top', json, opts: { _: [] } };
+  }
+  let parsed;
+  try {
+    parsed = parseArgs({ args: raw, allowPositionals: true, options: OPTIONS });
+  } catch (e) {
+    throw new AutoEditError('invalid-arguments', e instanceof Error ? e.message : String(e), { exitCode: 2, where: 'arguments' });
+  }
+  const { values: o, positionals } = parsed;
+  const [sub, ...rest] = positionals;
+  if (o.help || !sub || sub === 'help') return { sub: sub ?? '', command: 'plan', help: 'top', json, opts: { ...o, _: rest } };
+  if (!ALLOWED[sub]) {
+    throw new AutoEditError('invalid-arguments', `openfilm plan: no such command "${sub}"`, { exitCode: 2, where: 'subcommand', actual: sub });
+  }
+  const badFlag = Object.keys(o).find((key) => key !== 'help' && !ALLOWED[sub].includes(key));
+  if (badFlag) {
+    throw new AutoEditError('invalid-arguments', `openfilm plan ${sub}: unknown option --${badFlag}`, { exitCode: 2, where: `--${badFlag}`, actual: badFlag });
+  }
+  return { sub, command: `plan ${sub}`, help: false, json, opts: { ...o, _: rest } };
+}
+
+/**
  * The CLI router handler for `openfilm plan <subcommand>` (SPEC-026 §5.2). Prints to `io.out`/`io.err`, infers the
  * caller for decisions, and returns the exit status (0, 1 or 2).
  * @param {string[]} argv

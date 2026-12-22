@@ -10,6 +10,7 @@ import { readOpsLedger } from './commit.mjs';
 import { TASK_INPUT_SCHEMA, createTask } from './tasks.mjs';
 import { TRIAL_SCHEMA } from './trials.mjs';
 import { confirmToken } from './edits.mjs';
+import { ACTIONS, renderHelp } from './command-registry.mjs';
 import { trialCli, TRIAL_CLI_HELP } from './trial-cli.mjs';
 
 const NOW = Date.UTC(2026, 11, 17, 9, 0, 0);
@@ -131,20 +132,28 @@ test('trial help, usage errors and not-a-project exit codes', async () => {
     const help = await runText(root, []);
     assert.equal(help.code, 0);
     assert.equal(help.out[0], TRIAL_CLI_HELP);
+    assert.equal(help.out[0], renderHelp('trial'));
     assert.match(help.out[0], /^openfilm trial <command>/);
     assert.equal((await runText(root, ['help'])).code, 0);
     assert.equal((await runText(root, ['status', '--help'])).code, 0);
     const jsonHelp = await run(root, ['help']);
     assert.equal(jsonHelp.code, 0);
-    assert.equal(jsonHelp.env.schema, TRIAL_SCHEMA);
+    assert.equal(jsonHelp.env.schema, 'openfilm.cli-result/2');
+    assert.equal(jsonHelp.env.command, 'trial');
+    assert.equal(jsonHelp.env.ok, true);
     assert.equal(jsonHelp.env.data.usage, TRIAL_CLI_HELP);
+    assert.equal(jsonHelp.env.data.familySchema, TRIAL_SCHEMA);
 
     const bogus = await run(root, ['bogus']);
     assert.equal(bogus.code, 2);
-    assert.equal(bogus.env.schema, TRIAL_SCHEMA);
+    assert.equal(bogus.env.schema, 'openfilm.cli-result/2');
     assert.equal(bogus.env.ok, false);
+    assert.equal(bogus.env.status, 'error');
+    assert.equal(bogus.env.data, null);
     assert.equal(bogus.env.command, 'trial bogus');
     assert.equal(bogus.env.error.code, 'invalid-arguments');
+    assert.equal(bogus.env.error.exitCode, 2);
+    assert.ok(bogus.env.nextActions.length > 0 && bogus.env.nextActions.every((a) => a && ACTIONS[a.id]));
 
     const noTask = await run(root, ['create', '--base-hash', BASE_HASH]);
     assert.equal(noTask.code, 2);
@@ -198,14 +207,15 @@ test('trial create writes trial.json and base.html and requires the current base
     const taskId = await makeTask(root);
     const made = await run(root, ['create', '--task', taskId, '--base-hash', BASE_HASH, '--trial-id', 'tr1', '--task-rev', '1']);
     assert.equal(made.code, 0, JSON.stringify(made.env?.error));
-    assert.equal(made.env.schema, TRIAL_SCHEMA);
+    assert.equal(made.env.schema, 'openfilm.cli-result/2');
+    assert.equal(made.env.data.familySchema, TRIAL_SCHEMA);
     assert.equal(made.env.ok, true);
     assert.equal(made.env.command, 'trial create');
-    assert.equal(made.env.trialId, 'tr1');
-    assert.equal(made.env.taskId, taskId);
-    assert.equal(made.env.baseHash, BASE_HASH);
-    assert.equal(made.env.baseRev, filmRevOf(BASE_HASH));
-    assert.equal(made.env.taskRev, 1);
+    assert.equal(made.env.data.trialId, 'tr1');
+    assert.equal(made.env.data.taskId, taskId);
+    assert.equal(made.env.data.baseHash, BASE_HASH);
+    assert.equal(made.env.data.baseRev, filmRevOf(BASE_HASH));
+    assert.equal(made.env.data.taskRev, 1);
     assert.equal(made.env.data.trialId, 'tr1');
     assert.match(made.env.data.createdAt, /^\d{4}-\d{2}-\d{2}T/);
     assert.equal(await readFile(join(root, '.film', 'auto-edit', 'tasks', taskId, 'trials', 'tr1', 'base.html'), 'utf8'), BASE_HTML);
@@ -222,8 +232,9 @@ test('trial create writes trial.json and base.html and requires the current base
     const stale = await run(root, ['create', '--task', taskId, '--base-hash', staleHash, '--trial-id', 'tr3']);
     assert.equal(stale.code, 3);
     assert.equal(stale.env.error.code, 'base-stale');
-    assert.equal(stale.env.filmRev, filmRevOf(BASE_HASH));
-    assert.equal(stale.env.error.filmRev, filmRevOf(BASE_HASH));
+    assert.equal(stale.env.data, null);
+    assert.equal(stale.env.error.details.filmRev, filmRevOf(BASE_HASH));
+    assert.equal(stale.env.error.exitCode, 3);
     const staleHuman = await runText(root, ['create', '--task', taskId, '--base-hash', staleHash]);
     assert.equal(staleHuman.code, 3);
     assert.match(staleHuman.err[0], /^openfilm trial: base-stale: /);
@@ -238,7 +249,7 @@ test('trial create writes trial.json and base.html and requires the current base
 
     const auto = await run(root, ['create', '--task', taskId, '--base-hash', BASE_HASH]);
     assert.equal(auto.code, 0, JSON.stringify(auto.env?.error));
-    assert.match(auto.env.trialId, /^tr_[0-9a-f]{8}$/);
+    assert.match(auto.env.data.trialId, /^tr_[0-9a-f]{8}$/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -248,23 +259,24 @@ test('trial propose creates immutable candidates without touching the film; stat
     await writeOps(root, 'ops-a.json', OPS_A);
     const a = await run(root, ['propose', 'tr1', '--ops', 'ops-a.json', '--candidate-id', 'cA']);
     assert.equal(a.code, 0, JSON.stringify(a.env?.error));
-    assert.equal(a.env.schema, TRIAL_SCHEMA);
+    assert.equal(a.env.schema, 'openfilm.cli-result/2');
+    assert.equal(a.env.data.familySchema, TRIAL_SCHEMA);
     assert.equal(a.env.command, 'trial propose');
-    assert.equal(a.env.candidateId, 'cA');
-    assert.equal(a.env.trialId, 'tr1');
-    assert.equal(a.env.taskId, taskId);
-    assert.equal(a.env.state, 'proposed');
-    assert.equal(a.env.baseHash, BASE_HASH);
-    assert.ok(Array.isArray(a.env.changed) && a.env.changed.length > 0);
-    assert.ok(a.env.diff && Array.isArray(a.env.diff.changed));
-    assert.match(a.env.candidateHash, /^sha256:[0-9a-f]{64}$/);
-    assert.match(a.env.requestHash, /^sha256:[0-9a-f]{64}$/);
-    assert.ok(Array.isArray(a.env.ops) && a.env.ops.length === 1);
+    assert.equal(a.env.data.candidateId, 'cA');
+    assert.equal(a.env.data.trialId, 'tr1');
+    assert.equal(a.env.data.taskId, taskId);
+    assert.equal(a.env.data.state, 'proposed');
+    assert.equal(a.env.data.baseHash, BASE_HASH);
+    assert.ok(Array.isArray(a.env.data.changed) && a.env.data.changed.length > 0);
+    assert.ok(a.env.data.diff && Array.isArray(a.env.data.diff.changed));
+    assert.match(a.env.data.candidateHash, /^sha256:[0-9a-f]{64}$/);
+    assert.match(a.env.data.requestHash, /^sha256:[0-9a-f]{64}$/);
+    assert.ok(Array.isArray(a.env.data.ops) && a.env.data.ops.length === 1);
     assert.equal(a.env.data.candidateId, 'cA');
 
     const b = await run(root, ['propose', 'tr1', '--ops', '-', '--candidate-id', 'cB'], { stdin: JSON.stringify({ ops: OPS_B }) });
     assert.equal(b.code, 0, JSON.stringify(b.env?.error));
-    assert.equal(b.env.candidateId, 'cB');
+    assert.equal(b.env.data.candidateId, 'cB');
 
     const human = await runText(root, ['propose', 'tr1', '--ops', 'ops-a.json', '--candidate-id', 'cC']);
     assert.equal(human.code, 0, JSON.stringify(human.err));
@@ -292,15 +304,17 @@ test('trial propose creates immutable candidates without touching the film; stat
 
     const st = await run(root, ['status', 'tr1']);
     assert.equal(st.code, 0);
-    assert.equal(st.env.schema, TRIAL_SCHEMA);
+    assert.equal(st.env.schema, 'openfilm.cli-result/2');
+    assert.equal(st.env.data.familySchema, TRIAL_SCHEMA);
     assert.equal(st.env.command, 'trial status');
-    assert.equal(st.env.status, 'active');
-    assert.equal(st.env.trialId, 'tr1');
-    assert.equal(st.env.taskId, taskId);
-    assert.equal(st.env.stale, false);
-    assert.equal(st.env.baseRev, filmRevOf(BASE_HASH));
-    assert.equal(st.env.counts.proposed, 3);
-    assert.equal(st.env.candidates.length, 3);
+    assert.equal(st.env.status, 'ok');
+    assert.equal(st.env.data.status, 'active');
+    assert.equal(st.env.data.trialId, 'tr1');
+    assert.equal(st.env.data.taskId, taskId);
+    assert.equal(st.env.data.stale, false);
+    assert.equal(st.env.data.baseRev, filmRevOf(BASE_HASH));
+    assert.equal(st.env.data.counts.proposed, 3);
+    assert.equal(st.env.data.candidates.length, 3);
     assert.equal(st.env.data.candidates.length, 3);
 
     const stHuman = await runText(root, ['status', 'tr1']);
@@ -312,7 +326,7 @@ test('trial propose creates immutable candidates without touching the film; stat
     const list = await run(root, ['list', 'tr1', '--task-id', taskId]);
     assert.equal(list.code, 0);
     assert.equal(list.env.command, 'trial list');
-    assert.equal(list.env.count, 3);
+    assert.equal(list.env.data.count, 3);
     const listHuman = await runText(root, ['list', 'tr1', '--task-id', taskId]);
     assert.equal(listHuman.code, 0);
     const listLines = listHuman.out.join('\n').split('\n');
@@ -322,8 +336,8 @@ test('trial propose creates immutable candidates without touching the film; stat
     assert.equal((await run(root, ['create', '--task', taskId, '--base-hash', BASE_HASH, '--trial-id', 'tr2'])).code, 0);
     const emptyList = await run(root, ['list', 'tr2']);
     assert.equal(emptyList.code, 0);
-    assert.equal(emptyList.env.count, 0);
-    assert.deepEqual(emptyList.env.candidates, []);
+    assert.equal(emptyList.env.data.count, 0);
+    assert.deepEqual(emptyList.env.data.candidates, []);
     assert.equal((await runText(root, ['list', 'tr2'])).out[0], 'no candidates');
 
     const missing = await run(root, ['status', 'tr_nope']);
@@ -349,34 +363,37 @@ test('trial preview renders candidates through the preview capability without to
     };
     const rendered = await run(root, ['preview', 'cA', '--timeline', '0:5', '--mode', 'sheet,mix'], { render });
     assert.equal(rendered.code, 0, JSON.stringify(rendered.env?.error));
-    assert.equal(rendered.env.schema, TRIAL_SCHEMA);
+    assert.equal(rendered.env.schema, 'openfilm.cli-result/2');
+    assert.equal(rendered.env.data.familySchema, TRIAL_SCHEMA);
     assert.equal(rendered.env.command, 'trial preview');
     assert.equal(rendered.env.ok, true);
-    assert.equal(rendered.env.target, 'candidate:cA');
-    assert.equal(rendered.env.origin.kind, 'candidate');
-    assert.equal(rendered.env.origin.id, 'cA');
-    assert.equal(rendered.env.filmHash, a.env.candidateHash);
-    assert.equal(rendered.env.filmRev, filmRevOf(a.env.candidateHash));
-    assert.equal(rendered.env.status, 'exact');
-    assert.deepEqual(rendered.env.requestedRange, [0, 5]);
-    assert.deepEqual(rendered.env.actualRange, [0, 5]);
-    assert.equal(rendered.env.previews.sheet.files.length, 1);
-    assert.equal(rendered.env.previews.sheet.files[0].split(/[\\/]/).pop(), 'sheet.out');
-    assert.equal(rendered.env.previews.mix.precision, 'sample');
-    assert.ok(rendered.env.cacheKey);
-    assert.match(rendered.env.cacheDir, /^\.film\/auto-edit\/cache\/auto-edit\//);
+    assert.equal(rendered.env.data.target, 'candidate:cA');
+    assert.equal(rendered.env.data.origin.kind, 'candidate');
+    assert.equal(rendered.env.data.origin.id, 'cA');
+    assert.equal(rendered.env.data.filmHash, a.env.data.candidateHash);
+    assert.equal(rendered.env.data.filmRev, filmRevOf(a.env.data.candidateHash));
+    assert.equal(rendered.env.status, 'ok');
+    assert.equal(rendered.env.data.status, 'exact');
+    assert.deepEqual(rendered.env.data.requestedRange, [0, 5]);
+    assert.deepEqual(rendered.env.data.actualRange, [0, 5]);
+    assert.equal(rendered.env.data.previews.sheet.files.length, 1);
+    assert.equal(rendered.env.data.previews.sheet.files[0].split(/[\\/]/).pop(), 'sheet.out');
+    assert.equal(rendered.env.data.previews.mix.precision, 'sample');
+    assert.ok(rendered.env.data.cacheKey);
+    assert.match(rendered.env.data.cacheDir, /^\.film\/auto-edit\/cache\/auto-edit\//);
 
     const human = await runText(root, ['preview', 'cA', '--mode', 'sheet'], { render });
     assert.equal(human.code, 0, JSON.stringify(human.err));
     const lines = human.out.join('\n').split('\n');
-    assert.equal(lines[0], `candidate:cA  exact  rev ${filmRevOf(a.env.candidateHash)}`);
+    assert.equal(lines[0], `candidate:cA  exact  rev ${filmRevOf(a.env.data.candidateHash)}`);
     assert.match(lines[1], /^→ .*sheet\.out$/);
 
     const partial = await run(root, ['preview', 'cA']);
     assert.equal(partial.code, 0);
     assert.equal(partial.env.ok, true);
-    assert.equal(partial.env.status, 'unavailable');
-    assert.equal(partial.env.previews.sheet.error, 'render-unavailable');
+    assert.equal(partial.env.status, 'partial');
+    assert.equal(partial.env.data.status, 'unavailable');
+    assert.equal(partial.env.data.previews.sheet.error, 'render-unavailable');
     assert.ok(partial.env.warnings.some((w) => w.code === 'render-unavailable'));
 
     assert.equal(await readFile(join(root, 'film.html'), 'utf8'), BASE_HTML);
@@ -391,7 +408,9 @@ test('trial preview renders candidates through the preview capability without to
     const unsup = await run(root, ['preview', 'cGhost'], { render });
     assert.equal(unsup.code, 1);
     assert.equal(unsup.env.ok, false);
-    assert.equal(unsup.env.status, 'unsupported');
+    assert.equal(unsup.env.status, 'error');
+    assert.equal(unsup.env.data.status, 'unsupported');
+    assert.equal(unsup.env.data.ok, false);
     assert.ok(unsup.env.warnings.some((w) => w.code === 'resource-missing'));
     const unsupHuman = await runText(root, ['preview', 'cGhost']);
     assert.equal(unsupHuman.code, 1);
@@ -403,8 +422,8 @@ test('trial preview renders candidates through the preview capability without to
 
     const main = await run(root, ['preview', '--target', 'main', '--mode', 'sheet'], { render });
     assert.equal(main.code, 0, JSON.stringify(main.env?.error));
-    assert.equal(main.env.target, 'main');
-    assert.equal(main.env.filmHash, BASE_HASH);
+    assert.equal(main.env.data.target, 'main');
+    assert.equal(main.env.data.filmHash, BASE_HASH);
     assert.equal(await readFile(join(root, 'film.html'), 'utf8'), BASE_HTML);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -421,15 +440,17 @@ test('trial compare maps the anchor window across base and candidates', async ()
 
     const res = await run(root, ['compare', 'tr1', '--targets', 'base,cA,cB', '--anchor', 'a2', '--source-time', '10.73', '--before', '1', '--after', '1']);
     assert.equal(res.code, 0, JSON.stringify(res.env?.error));
-    assert.equal(res.env.schema, TRIAL_SCHEMA);
+    assert.equal(res.env.schema, 'openfilm.cli-result/2');
+    assert.equal(res.env.data.familySchema, TRIAL_SCHEMA);
     assert.equal(res.env.command, 'trial compare');
     assert.equal(res.env.ok, true);
     assert.equal(res.env.status, 'ok');
-    assert.deepEqual(res.env.anchor, { clipId: 'a2', sourceTime: 10.73, before: 1, after: 1 });
-    assert.deepEqual(res.env.windows.base, [7.73, 9.73]);
-    assert.deepEqual(res.env.windows.cA, [7.73, 9.73]);
-    assert.deepEqual(res.env.windows.cB, [7.73, 9.73]);
-    assert.equal(res.env.targets.length, 3);
+    assert.equal(res.env.data.status, 'ok');
+    assert.deepEqual(res.env.data.anchor, { clipId: 'a2', sourceTime: 10.73, before: 1, after: 1 });
+    assert.deepEqual(res.env.data.windows.base, [7.73, 9.73]);
+    assert.deepEqual(res.env.data.windows.cA, [7.73, 9.73]);
+    assert.deepEqual(res.env.data.windows.cB, [7.73, 9.73]);
+    assert.equal(res.env.data.targets.length, 3);
 
     const human = await runText(root, ['compare', 'tr1', '--targets', 'base,cA', '--anchor', 'a2', '--source-time', '10.73', '--before', '1', '--after', '1']);
     assert.equal(human.code, 0);
@@ -442,10 +463,11 @@ test('trial compare maps the anchor window across base and candidates', async ()
     assert.equal(part.code, 0, JSON.stringify(part.env?.error));
     assert.equal(part.env.ok, true);
     assert.equal(part.env.status, 'partial');
-    assert.deepEqual(part.env.windows.base, [9.23, 10.23]);
-    assert.equal(part.env.windows.cCut, null);
-    assert.deepEqual(part.env.missing, ['cCut']);
-    const cut = part.env.targets.find((t) => t.target === 'cCut');
+    assert.equal(part.env.data.status, 'partial');
+    assert.deepEqual(part.env.data.windows.base, [9.23, 10.23]);
+    assert.equal(part.env.data.windows.cCut, null);
+    assert.deepEqual(part.env.data.missing, ['cCut']);
+    const cut = part.env.data.targets.find((t) => t.target === 'cCut');
     assert.equal(cut.status, 'anchor-missing');
     assert.equal(cut.reason, 'clip-not-found');
     const partHuman = await runText(root, ['compare', 'tr1', '--targets', 'base,cCut', '--anchor', 'door', '--source-time', '13', '--before', '0.5', '--after', '0.5']);
@@ -454,7 +476,7 @@ test('trial compare maps the anchor window across base and candidates', async ()
 
     const all = await run(root, ['compare', 'tr1', '--anchor', 'a2', '--source-time', '10.73']);
     assert.equal(all.code, 0, JSON.stringify(all.env?.error));
-    assert.deepEqual(all.env.targets.map((t) => t.target).sort(), ['base', 'cA', 'cB', 'cCut']);
+    assert.deepEqual(all.env.data.targets.map((t) => t.target).sort(), ['base', 'cA', 'cB', 'cCut']);
 
     const noTarget = await run(root, ['compare', 'tr1', '--targets', 'base,cNope', '--anchor', 'a2', '--source-time', '10.73']);
     assert.equal(noTarget.code, 2);
@@ -482,9 +504,9 @@ test('trial discard marks candidates and refresh replays stale ops as a new cand
     const dropped = await run(root, ['discard', 'cB', '--reason', 'not needed']);
     assert.equal(dropped.code, 0, JSON.stringify(dropped.env?.error));
     assert.equal(dropped.env.command, 'trial discard');
-    assert.equal(dropped.env.candidateId, 'cB');
-    assert.equal(dropped.env.state, 'discarded');
-    assert.equal(dropped.env.reason, 'not needed');
+    assert.equal(dropped.env.data.candidateId, 'cB');
+    assert.equal(dropped.env.data.state, 'discarded');
+    assert.equal(dropped.env.data.reason, 'not needed');
     assert.equal(await readFile(join(root, 'film.html'), 'utf8'), BASE_HTML);
     const human = await runText(root, ['discard', 'cB']);
     assert.equal(human.code, 0);
@@ -504,18 +526,18 @@ test('trial discard marks candidates and refresh replays stale ops as a new cand
     await writeFile(join(root, 'film.html'), newerText);
     const newerHash = filmHashOf(newerText);
     const st = await run(root, ['status', 'tr1']);
-    assert.equal(st.env.stale, true);
-    assert.equal(st.env.candidates.find((c) => c.candidateId === 'cA').state, 'stale');
+    assert.equal(st.env.data.stale, true);
+    assert.equal(st.env.data.candidates.find((c) => c.candidateId === 'cA').state, 'stale');
 
     const refreshed = await run(root, ['refresh', 'cA', '--candidate-id', 'cA2']);
     assert.equal(refreshed.code, 0, JSON.stringify(refreshed.env?.error));
     assert.equal(refreshed.env.command, 'trial refresh');
-    assert.equal(refreshed.env.candidateId, 'cA2');
-    assert.equal(refreshed.env.parentCandidateId, 'cA');
-    assert.equal(refreshed.env.previousCandidateId, 'cA');
-    assert.equal(refreshed.env.state, 'proposed');
-    assert.equal(refreshed.env.baseHash, newerHash);
-    assert.equal(refreshed.env.trialId, 'tr1');
+    assert.equal(refreshed.env.data.candidateId, 'cA2');
+    assert.equal(refreshed.env.data.parentCandidateId, 'cA');
+    assert.equal(refreshed.env.data.previousCandidateId, 'cA');
+    assert.equal(refreshed.env.data.state, 'proposed');
+    assert.equal(refreshed.env.data.baseHash, newerHash);
+    assert.equal(refreshed.env.data.trialId, 'tr1');
     assert.equal(refreshed.env.data.previousCandidateId, 'cA');
 
     const humanRefresh = await runText(root, ['refresh', 'cA', '--candidate-id', 'cA3']);
@@ -523,10 +545,10 @@ test('trial discard marks candidates and refresh replays stale ops as a new cand
     assert.equal(humanRefresh.out[0], `candidate cA3 refreshed from cA (base ${filmRevOf(newerHash)})`);
 
     const after = await run(root, ['status', 'tr1']);
-    assert.equal(after.env.candidates.find((c) => c.candidateId === 'cA').state, 'stale');
-    assert.equal(after.env.candidates.find((c) => c.candidateId === 'cB').state, 'discarded');
-    assert.equal(after.env.candidates.find((c) => c.candidateId === 'cA2').state, 'proposed');
-    assert.equal(after.env.candidates.find((c) => c.candidateId === 'cA3').state, 'proposed');
+    assert.equal(after.env.data.candidates.find((c) => c.candidateId === 'cA').state, 'stale');
+    assert.equal(after.env.data.candidates.find((c) => c.candidateId === 'cB').state, 'discarded');
+    assert.equal(after.env.data.candidates.find((c) => c.candidateId === 'cA2').state, 'proposed');
+    assert.equal(after.env.data.candidates.find((c) => c.candidateId === 'cA3').state, 'proposed');
 
     const missing = await run(root, ['refresh', 'cNope']);
     assert.equal(missing.code, 2);
@@ -549,26 +571,30 @@ test('trial commit needs a host, records through the ledger, replays idempotentl
     const offline = await run(root, ['commit', 'cMove', '--op-id', 'op_c1']);
     assert.equal(offline.code, 1);
     assert.equal(offline.env.error.code, 'host-unavailable');
-    assert.equal(offline.env.error.reason, 'no-host');
     assert.equal(offline.env.error.details.reason, 'no-host');
-    assert.deepEqual(offline.env.error.nextActions, ['start-studio', 'run-auto-edit-doctor', 'use-offline-candidate']);
+    assert.equal(offline.env.error.details.reason, 'no-host');
+    assert.deepEqual(offline.env.nextActions.map((x) => x.id), ['start-studio', 'run-auto-edit-doctor', 'use-offline-candidate']);
+    assert.ok(offline.env.nextActions.every((x) => x && ACTIONS[x.id]));
+    assert.equal(offline.env.error.exitCode, 1);
     assert.equal(await readFile(join(root, 'film.html'), 'utf8'), BASE_HTML);
     assert.equal((await ledgerOf(root)).length, 0);
 
     const done = await run(root, ['commit', 'cMove', '--op-id', 'op_c1', '--note', 'move the voice'], { authorize: HOST });
     assert.equal(done.code, 0, JSON.stringify(done.env?.error));
-    assert.equal(done.env.schema, TRIAL_SCHEMA);
+    assert.equal(done.env.schema, 'openfilm.cli-result/2');
+    assert.equal(done.env.data.familySchema, TRIAL_SCHEMA);
+    assert.equal(Object.keys(done.env).sort().join(','), 'command,data,nextActions,ok,schema,status,warnings');
     assert.equal(done.env.command, 'trial commit');
     assert.equal(done.env.ok, true);
-    assert.equal(done.env.opId, 'op_c1');
-    assert.equal(done.env.candidateId, 'cMove');
-    assert.equal(done.env.filmHash, c.env.candidateHash);
-    assert.equal(done.env.filmRev, filmRevOf(c.env.candidateHash));
-    assert.equal(done.env.replayed, false);
-    assert.equal(done.env.state, 'committed');
-    assert.equal(done.env.decision.mode, 'copilot');
+    assert.equal(done.env.data.opId, 'op_c1');
+    assert.equal(done.env.data.candidateId, 'cMove');
+    assert.equal(done.env.data.filmHash, c.env.data.candidateHash);
+    assert.equal(done.env.data.filmRev, filmRevOf(c.env.data.candidateHash));
+    assert.equal(done.env.data.replayed, false);
+    assert.equal(done.env.data.state, 'committed');
+    assert.equal(done.env.data.decision.mode, 'copilot');
     assert.ok(Array.isArray(done.env.warnings));
-    const candidateFilm = await readFile(join(root, '.film', 'auto-edit', 'tasks', done.env.taskId, 'trials', 'tr1', 'cMove', 'film.html'), 'utf8');
+    const candidateFilm = await readFile(join(root, '.film', 'auto-edit', 'tasks', done.env.data.taskId, 'trials', 'tr1', 'cMove', 'film.html'), 'utf8');
     assert.equal(await readFile(join(root, 'film.html'), 'utf8'), candidateFilm);
     const ledger = await ledgerOf(root);
     assert.equal(ledger.length, 1);
@@ -576,20 +602,21 @@ test('trial commit needs a host, records through the ledger, replays idempotentl
     assert.equal(ledger[0].candidateId, 'cMove');
     assert.equal(ledger[0].opId, 'op_c1');
     assert.equal(ledger[0].note, 'move the voice');
-    assert.equal(ledger[0].filmHash, c.env.candidateHash);
+    assert.equal(ledger[0].filmHash, c.env.data.candidateHash);
 
     const st = await run(root, ['status', 'tr1']);
-    assert.equal(st.env.status, 'committed');
-    assert.equal(st.env.candidates.find((x) => x.candidateId === 'cMove').state, 'committed');
+    assert.equal(st.env.status, 'ok');
+    assert.equal(st.env.data.status, 'committed');
+    assert.equal(st.env.data.candidates.find((x) => x.candidateId === 'cMove').state, 'committed');
 
     const replay = await run(root, ['commit', 'cMove', '--op-id', 'op_c1']);
     assert.equal(replay.code, 0, JSON.stringify(replay.env?.error));
-    assert.equal(replay.env.replayed, true);
-    assert.equal(replay.env.filmHash, c.env.candidateHash);
+    assert.equal(replay.env.data.replayed, true);
+    assert.equal(replay.env.data.filmHash, c.env.data.candidateHash);
     assert.equal((await ledgerOf(root)).length, 1);
     const replayHuman = await runText(root, ['commit', 'cMove', '--op-id', 'op_c1']);
     assert.equal(replayHuman.code, 0, JSON.stringify(replayHuman.err));
-    assert.equal(replayHuman.out[0], `committed cMove as op_c1  rev ${filmRevOf(c.env.candidateHash)}  replayed`);
+    assert.equal(replayHuman.out[0], `committed cMove as op_c1  rev ${filmRevOf(c.env.data.candidateHash)}  replayed`);
 
     const again = await run(root, ['commit', 'cMove', '--op-id', 'op_c2']);
     assert.equal(again.code, 1);
@@ -600,13 +627,13 @@ test('trial commit needs a host, records through the ledger, replays idempotentl
     const stale = await run(root, ['commit', 'cA', '--op-id', 'op_c2'], { authorize: HOST });
     assert.equal(stale.code, 3);
     assert.equal(stale.env.error.code, 'base-stale');
-    assert.equal(stale.env.error.filmHash, c.env.candidateHash);
+    assert.equal(stale.env.error.details.filmHash, c.env.data.candidateHash);
 
     const wrongBase = await run(root, ['commit', 'cA', '--base-hash', `sha256:${'0'.repeat(64)}`], { authorize: HOST });
     assert.equal(wrongBase.code, 3);
     assert.equal(wrongBase.env.error.code, 'base-stale');
-    assert.equal(wrongBase.env.error.candidateBaseHash, BASE_HASH);
-    assert.equal(wrongBase.env.candidateBaseHash, BASE_HASH);
+    assert.equal(wrongBase.env.error.details.candidateBaseHash, BASE_HASH);
+    assert.equal(wrongBase.env.data, null);
 
     const missing = await run(root, ['commit', 'cNope'], { authorize: HOST });
     assert.equal(missing.code, 2);
@@ -629,17 +656,21 @@ test('trial commit gates destructive candidates on host authorization and confir
     const cA = await run(root, ['propose', 'tr1', '--ops', 'a.json', '--candidate-id', 'cA']);
     assert.equal(cA.code, 0, JSON.stringify(cA.env?.error));
     const token = confirmToken(BASE_HASH, OPS_A);
-    assert.equal(cA.env.baseHash, BASE_HASH);
+    assert.equal(cA.env.data.baseHash, BASE_HASH);
 
     const need = await run(root, ['commit', 'cA', '--op-id', 'op_d1'], { authorize: HOST });
     assert.equal(need.code, 4);
-    assert.equal(need.env.schema, TRIAL_SCHEMA);
+    assert.equal(need.env.schema, 'openfilm.cli-result/2');
+    assert.equal(need.env.status, 'error');
+    assert.equal(need.env.data, null);
+    assert.equal(need.env.error.exitCode, 4);
+    assert.ok(need.env.nextActions.length > 0 && need.env.nextActions.every((a) => a && ACTIONS[a.id]));
     assert.equal(need.env.error.code, 'needs-confirm');
-    assert.equal(need.env.confirm.required, true);
-    assert.equal(need.env.confirm.token, token);
-    assert.equal(need.env.confirm.baseHash, BASE_HASH);
-    assert.equal(need.env.error.confirm.token, token);
-    assert.ok(need.env.destructive.some((d) => d.id === 'face' && d.kind === 'shortened'));
+    assert.equal(need.env.error.details.confirm.required, true);
+    assert.equal(need.env.error.details.confirm.token, token);
+    assert.equal(need.env.error.details.confirm.baseHash, BASE_HASH);
+    assert.equal(need.env.error.details.confirm.token, token);
+    assert.ok(need.env.error.details.destructive.some((d) => d.id === 'face' && d.kind === 'shortened'));
     assert.equal(await readFile(join(root, 'film.html'), 'utf8'), BASE_HTML);
     assert.equal((await ledgerOf(root)).length, 0);
 
@@ -660,9 +691,9 @@ test('trial commit gates destructive candidates on host authorization and confir
 
     const done = await run(root, ['commit', 'cA', '--op-id', 'op_d1', '--confirm', token], { authorize: HOST });
     assert.equal(done.code, 0, JSON.stringify(done.env?.error));
-    assert.equal(done.env.filmHash, cA.env.candidateHash);
-    assert.equal(done.env.decision.mode, 'copilot');
-    assert.deepEqual(done.env.decision.reasons, ['confirmed']);
+    assert.equal(done.env.data.filmHash, cA.env.data.candidateHash);
+    assert.equal(done.env.data.decision.mode, 'copilot');
+    assert.deepEqual(done.env.data.decision.reasons, ['confirmed']);
     const ledger = await ledgerOf(root);
     assert.equal(ledger.length, 1);
     assert.equal(ledger[0].opId, 'op_d1');
@@ -681,10 +712,10 @@ test('trial commit autopilot writes within budget, downgrades when settings or e
     assert.equal((await run(auto.root, ['propose', 'tr1', '--ops', 'move.json', '--candidate-id', 'cMove'])).code, 0);
     const direct = await run(auto.root, ['commit', 'cMove'], { authorize: AUTO_HOST });
     assert.equal(direct.code, 0, JSON.stringify(direct.env?.error));
-    assert.equal(direct.env.decision.mode, 'autopilot');
-    assert.deepEqual(direct.env.decision.reasons, ['autopilot-direct']);
-    assert.equal(direct.env.actor, 'agent:auto');
-    assert.match(direct.env.opId, /^op_\d{14}_[0-9a-f]{4}$/);
+    assert.equal(direct.env.data.decision.mode, 'autopilot');
+    assert.deepEqual(direct.env.data.decision.reasons, ['autopilot-direct']);
+    assert.equal(direct.env.data.actor, 'agent:auto');
+    assert.match(direct.env.data.opId, /^op_\d{14}_[0-9a-f]{4}$/);
 
     /* autopilot destructive within budget: writes and records an autopilot-budget decision */
     const within = await setup({ settings: { autonomy: { mode: 'autopilot', budget: { maxDestructiveOps: 2 } } } });
@@ -694,11 +725,11 @@ test('trial commit autopilot writes within budget, downgrades when settings or e
     assert.equal(cA.code, 0, JSON.stringify(cA.env?.error));
     const autoDone = await run(within.root, ['commit', 'cA', '--op-id', 'op_auto2'], { authorize: AUTO_HOST });
     assert.equal(autoDone.code, 0, JSON.stringify(autoDone.env?.error));
-    assert.equal(autoDone.env.filmHash, cA.env.candidateHash);
-    assert.equal(autoDone.env.decision.mode, 'autopilot');
-    assert.deepEqual(autoDone.env.decision.reasons, ['autopilot-budget']);
-    assert.equal(autoDone.env.decision.usage, 0);
-    assert.equal(autoDone.env.decision.needed, 1);
+    assert.equal(autoDone.env.data.filmHash, cA.env.data.candidateHash);
+    assert.equal(autoDone.env.data.decision.mode, 'autopilot');
+    assert.deepEqual(autoDone.env.data.decision.reasons, ['autopilot-budget']);
+    assert.equal(autoDone.env.data.decision.usage, 0);
+    assert.equal(autoDone.env.data.decision.needed, 1);
     const withinLedger = await ledgerOf(within.root);
     assert.equal(withinLedger.length, 1);
     assert.equal(withinLedger[0].decision.mode, 'autopilot');
@@ -711,12 +742,12 @@ test('trial commit autopilot writes within budget, downgrades when settings or e
     const overBudget = await run(over.root, ['commit', 'cA', '--op-id', 'op_over'], { authorize: AUTO_HOST });
     assert.equal(overBudget.code, 4);
     assert.equal(overBudget.env.error.code, 'over-budget');
-    assert.equal(overBudget.env.mode, 'autopilot');
-    assert.equal(overBudget.env.quota, 0);
-    assert.equal(overBudget.env.usage, 0);
-    assert.equal(overBudget.env.needed, 1);
-    assert.equal(overBudget.env.budget.maxDestructiveOps, 0);
-    assert.ok(overBudget.env.destructive.some((d) => d.id === 'face'));
+    assert.equal(overBudget.env.error.details.mode, 'autopilot');
+    assert.equal(overBudget.env.error.details.quota, 0);
+    assert.equal(overBudget.env.error.details.usage, 0);
+    assert.equal(overBudget.env.error.details.needed, 1);
+    assert.equal(overBudget.env.error.details.budget.maxDestructiveOps, 0);
+    assert.ok(overBudget.env.error.details.destructive.some((d) => d.id === 'face'));
     assert.equal(await readFile(join(over.root, 'film.html'), 'utf8'), BASE_HTML);
     assert.equal((await ledgerOf(over.root)).length, 0);
 
@@ -727,8 +758,8 @@ test('trial commit autopilot writes within budget, downgrades when settings or e
     assert.equal((await run(down.root, ['propose', 'tr1', '--ops', 'move.json', '--candidate-id', 'cMove'])).code, 0);
     const lowered = await run(down.root, ['commit', 'cMove', '--op-id', 'op_down'], { authorize: AUTO_HOST });
     assert.equal(lowered.code, 0, JSON.stringify(lowered.env?.error));
-    assert.equal(lowered.env.decision.mode, 'copilot');
-    assert.deepEqual(lowered.env.decision.reasons, ['non-destructive']);
+    assert.equal(lowered.env.data.decision.mode, 'copilot');
+    assert.deepEqual(lowered.env.data.decision.reasons, ['non-destructive']);
 
     /* env can only lower autopilot: destructive work needs confirmation even when the host grants autopilot */
     const envDown = await setup({ settings: { autonomy: { mode: 'autopilot', budget: { maxDestructiveOps: 5 } } } });
@@ -740,7 +771,7 @@ test('trial commit autopilot writes within budget, downgrades when settings or e
     });
     assert.equal(need.code, 4);
     assert.equal(need.env.error.code, 'needs-confirm');
-    assert.equal(need.env.confirm.token, confirmToken(BASE_HASH, OPS_A));
+    assert.equal(need.env.error.details.confirm.token, confirmToken(BASE_HASH, OPS_A));
     assert.equal(await readFile(join(envDown.root, 'film.html'), 'utf8'), BASE_HTML);
   } finally {
     for (const root of roots) await rm(root, { recursive: true, force: true });
@@ -763,13 +794,14 @@ test('trial undo commits a typed inverse operation, replays, and blocks on confl
 
     const undone = await run(root, ['undo', 'op_u1'], { authorize: HOST });
     assert.equal(undone.code, 0, JSON.stringify(undone.env?.error));
-    assert.equal(undone.env.schema, TRIAL_SCHEMA);
+    assert.equal(undone.env.schema, 'openfilm.cli-result/2');
+    assert.equal(undone.env.data.familySchema, TRIAL_SCHEMA);
     assert.equal(undone.env.command, 'trial undo');
     assert.equal(undone.env.ok, true);
-    assert.equal(undone.env.kind, 'undo');
-    assert.equal(undone.env.undoOf, 'op_u1');
-    assert.equal(undone.env.opId, 'undo:op_u1');
-    assert.equal(undone.env.replayed, false);
+    assert.equal(undone.env.data.kind, 'undo');
+    assert.equal(undone.env.data.undoOf, 'op_u1');
+    assert.equal(undone.env.data.opId, 'undo:op_u1');
+    assert.equal(undone.env.data.replayed, false);
     const after = await filmOf(root);
     const clips = after.value.tracks.flatMap((t) => t.clips);
     assert.equal(Number(clips.find((c) => c.id === 'face').at ?? 0), 0);
@@ -805,9 +837,9 @@ test('trial undo commits a typed inverse operation, replays, and blocks on confl
     const blocked = await run(conflict.root, ['undo', 'op_u2'], { authorize: HOST });
     assert.equal(blocked.code, 4);
     assert.equal(blocked.env.error.code, 'undo-blocked');
-    assert.equal(blocked.env.irreversible, true);
-    assert.equal(blocked.env.opId, 'op_u2');
-    assert.ok(Array.isArray(blocked.env.blocked) && blocked.env.blocked.length > 0);
+    assert.equal(blocked.env.error.details.irreversible, true);
+    assert.equal(blocked.env.error.details.opId, 'op_u2');
+    assert.ok(Array.isArray(blocked.env.error.details.blocked) && blocked.env.error.details.blocked.length > 0);
     assert.equal(await readFile(join(conflict.root, 'film.html'), 'utf8'), humanHtml);
     assert.equal((await ledgerOf(conflict.root)).length, 1);
 
@@ -822,8 +854,8 @@ test('trial undo commits a typed inverse operation, replays, and blocks on confl
     assert.equal(stale.env.error.code, 'base-stale');
     const custom = await run(other.root, ['undo', 'op_u3', '--op-id', 'myundo', '--note', 'revert'], { authorize: HOST });
     assert.equal(custom.code, 0, JSON.stringify(custom.env?.error));
-    assert.equal(custom.env.opId, 'myundo');
-    assert.equal(custom.env.undoOf, 'op_u3');
+    assert.equal(custom.env.data.opId, 'myundo');
+    assert.equal(custom.env.data.undoOf, 'op_u3');
     const otherLedger = await ledgerOf(other.root);
     assert.equal(otherLedger.length, 2);
     assert.equal(otherLedger[1].opId, 'myundo');
@@ -875,23 +907,24 @@ test('host-client routing: commit and replay send the complete body to Studio, u
     /* commit: default baseHash comes from the candidate; the CLI never commits locally */
     const committed = await run(root, ['commit', 'cMove', '--op-id', 'op_host_c1', '--note', 'ship it'], { hostClient: client });
     assert.equal(committed.code, 0, JSON.stringify(committed.env?.error));
-    assert.equal(committed.env.schema, TRIAL_SCHEMA);
+    assert.equal(committed.env.schema, 'openfilm.cli-result/2');
+    assert.equal(committed.env.data.familySchema, TRIAL_SCHEMA);
     assert.equal(committed.env.command, 'trial commit');
     assert.equal(committed.env.ok, true);
-    assert.equal(committed.env.candidateId, 'cMove');
-    assert.equal(committed.env.opId, 'op_host_c1');
-    assert.equal(committed.env.state, 'committed');
-    assert.equal(committed.env.replayed, false);
-    assert.equal(committed.env.host.product, 'openfilm-studio');
+    assert.equal(committed.env.data.candidateId, 'cMove');
+    assert.equal(committed.env.data.opId, 'op_host_c1');
+    assert.equal(committed.env.data.state, 'committed');
+    assert.equal(committed.env.data.replayed, false);
+    assert.equal(committed.env.data.host.product, 'openfilm-studio');
     assert.equal(requests.length, 1);
-    assert.equal(committed.env.taskId, taskId);
+    assert.equal(committed.env.data.taskId, taskId);
     assert.equal(requests[0].route, `auto-edit/tasks/${taskId}/commit`);
     assert.deepEqual(requests[0].body, {
       candidateId: 'cMove', baseHash: BASE_HASH, opId: 'op_host_c1', note: 'ship it',
     });
     assert.equal((await filmOf(root)).hash, BASE_HASH);
     assert.equal((await ledgerOf(root)).length, 0);
-    assert.equal((await run(root, ['status', 'tr1'])).env.status, 'active');
+    assert.equal((await run(root, ['status', 'tr1'])).env.data.status, 'active');
 
     /* replay: the same complete body goes back to the commit route and Studio reports replayed */
     const replay = await runText(root, ['commit', 'cMove', '--op-id', 'op_host_c1', '--note', 'ship it'], { hostClient: client });
@@ -908,10 +941,10 @@ test('host-client routing: commit and replay send the complete body to Studio, u
     ], { hostClient: async () => client });
     assert.equal(undone.code, 0, JSON.stringify(undone.env?.error));
     assert.equal(undone.env.command, 'trial undo');
-    assert.equal(undone.env.kind, 'undo');
-    assert.equal(undone.env.undoOf, 'op_host_c1');
-    assert.equal(undone.env.opId, 'undo_host');
-    assert.equal(undone.env.replayed, false);
+    assert.equal(undone.env.data.kind, 'undo');
+    assert.equal(undone.env.data.undoOf, 'op_host_c1');
+    assert.equal(undone.env.data.opId, 'undo_host');
+    assert.equal(undone.env.data.replayed, false);
     assert.equal(requests.length, 3);
     assert.equal(requests[2].route, 'auto-edit/edit/undo');
     assert.deepEqual(requests[2].body, {
@@ -949,7 +982,7 @@ test('host-client routing: commit/undo denials keep typed reasons and add host h
     assert.equal(undoDenied.code, 4);
     assert.equal(routes[1].route, 'auto-edit/edit/undo');
     assert.equal(undoDenied.env.error.code, 'authorization-required');
-    assert.equal(undoDenied.env.error.reason, 'copilot-mode-human-required');
+    assert.equal(undoDenied.env.error.details.reason, 'copilot-mode-human-required');
     assert.equal(undoDenied.env.ok, false);
     assert.equal((await filmOf(root)).hash, BASE_HASH);
     assert.equal((await ledgerOf(root)).length, 0);

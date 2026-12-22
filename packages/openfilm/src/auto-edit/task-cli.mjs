@@ -1,27 +1,19 @@
 // @ts-check
 /**
- * `openfilm task` CLI handler (SPEC-031 §3.2-3.3).
+ * `openfilm task` CLI handler (SPEC-031 §3.2-3.3, SPEC-032 §5.8).
  *
- * Subcommands: create, status, amend, resume, cancel. `review` and `deliver` are delegated to ./review.mjs
- * (`taskReviewCli` / `taskDeliverCli`) through a dynamic import so a build without that module reports a typed
- * `not-available` envelope instead of crashing. JSON envelopes use schema `openfilm.task/1`.
+ * Subcommands: create, status, amend, bind-file, resume, cancel. `review` and `deliver` are delegated to
+ * ./review.mjs (`taskReviewCli` / `taskDeliverCli`) through a dynamic import so a build without that module reports
+ * a typed `not-available` envelope instead of crashing. JSON output is one `openfilm.cli-result/2` line whose `data`
+ * carries the `openfilm.task/1` payload plus `data.familySchema`.
  */
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { AutoEditError, asAutoEditError, errorEnvelope, envelope, findProjectRoot } from './core.mjs';
+import { AutoEditError, asAutoEditError, cliError, cliResult, findProjectRoot } from './core.mjs';
+import { renderHelp } from './command-registry.mjs';
 import { TASK_ENVELOPE_SCHEMA, amendTask, bindFileBaseline, cancelTask, createTask, resumeTask, taskStatus } from './tasks.mjs';
 
-export const TASK_CLI_HELP = `openfilm task — plan and track auto-edit tasks
-
-usage:
-  openfilm task create --input <file> [--json]
-  openfilm task status <taskId> [--json]
-  openfilm task amend <taskId> --expected-rev <n> --input <file> [--json]
-  openfilm task bind-file --task <taskId> --requirement <reqId> --expected-rev <n> [--sha256 <hex>] [--confirm <token>] [--json]
-  openfilm task resume <taskId> [--json]
-  openfilm task cancel <taskId> [--json]
-  openfilm task review ... [--json]     (delegated to the review module)
-  openfilm task deliver ... [--json]    (delegated to the review module)`;
+export const TASK_CLI_HELP = renderHelp('task');
 
 /** @param {any} io */
 function outLine(io, line) {
@@ -99,6 +91,40 @@ function parseExpectedRev(value) {
 }
 
 /**
+ * Parse `openfilm task` arguments without reading the project. Exposed for the registry parser smoke test
+ * (SPEC-032 §5.8); required values are validated by `taskCli`. `review` and `deliver` are reported as delegated so
+ * the caller can route them to `parseTaskReviewArgs` / `parseTaskDeliverArgs`.
+ * @param {string[]} argv
+ * @returns {{ sub: string, command: string, help: 'top' | 'sub' | false, delegated?: boolean, json: boolean, opts: Record<string, any> }}
+ */
+export function parseTaskArgs(argv = []) {
+  const raw = Array.isArray(argv) ? argv.map(String) : [];
+  const json = raw.includes('--json');
+  const args = raw.filter((a) => a !== '--json');
+  const sub = args[0] ?? '';
+  const rest = args.slice(1);
+  if (!sub || sub === '--help' || sub === '-h' || sub === 'help') {
+    return { sub: 'task', command: 'task', help: 'top', json, opts: { _: [] } };
+  }
+  if (sub === 'review' || sub === 'deliver') {
+    return { sub, command: `task ${sub}`, help: false, delegated: true, json, opts: { _: rest } };
+  }
+  if (rest.includes('--help') || rest.includes('-h')) {
+    return { sub, command: `task ${sub}`, help: 'sub', json, opts: { _: [] } };
+  }
+  /** @type {Record<string, any>} */
+  let opts;
+  if (sub === 'create') opts = parseArgs(rest, { values: ['input'] });
+  else if (sub === 'status' || sub === 'resume' || sub === 'cancel') opts = parseArgs(rest, { allowPositionals: true });
+  else if (sub === 'amend') opts = parseArgs(rest, { values: ['expected-rev', 'input'], allowPositionals: true });
+  else if (sub === 'bind-file') opts = parseArgs(rest, { values: ['task', 'requirement', 'expected-rev', 'sha256', 'confirm'] });
+  else {
+    throw argError(`unknown task subcommand "${sub}"; expected create, status, amend, bind-file, resume, cancel, review or deliver`, 'subcommand', sub);
+  }
+  return { sub, command: `task ${sub}`, help: false, json, opts };
+}
+
+/**
  * Delegate `task review` / `task deliver` to ./review.mjs.
  * @param {'review' | 'deliver'} kind @param {string[]} argvAfter @param {any} io
  */
@@ -139,8 +165,9 @@ export async function taskCli(argv = [], io = {}) {
 
   try {
     if (!sub || sub === '--help' || sub === '-h' || sub === 'help') {
-      if (json) outLine(io, JSON.stringify(envelope({ schema: TASK_ENVELOPE_SCHEMA, command: 'task', data: { usage: TASK_CLI_HELP } })));
-      else outLine(io, TASK_CLI_HELP);
+      if (json) {
+        outLine(io, JSON.stringify(cliResult({ command: 'task', data: { usage: TASK_CLI_HELP, familySchema: TASK_ENVELOPE_SCHEMA } })));
+      } else outLine(io, TASK_CLI_HELP);
       return 0;
     }
     if (sub === 'review' || sub === 'deliver') {
@@ -216,8 +243,12 @@ export async function taskCli(argv = [], io = {}) {
     }
 
     const nextActions = Array.isArray(data?.nextActions) ? data.nextActions : [];
+    const warnings = Array.isArray(data?.warnings) ? data.warnings : [];
     if (json) {
-      outLine(io, JSON.stringify(envelope({ schema: TASK_ENVELOPE_SCHEMA, command, status: 'ok', data, nextActions })));
+      const status = data?.status === 'partial' ? 'partial' : 'ok';
+      outLine(io, JSON.stringify(cliResult({
+        command, status, data: { ...data, familySchema: TASK_ENVELOPE_SCHEMA }, warnings, nextActions,
+      })));
     } else {
       outLine(io, human);
     }
@@ -225,7 +256,7 @@ export async function taskCli(argv = [], io = {}) {
   } catch (e) {
     const err = asAutoEditError(e);
     if (json) {
-      outLine(io, JSON.stringify(errorEnvelope({ schema: TASK_ENVELOPE_SCHEMA, command, error: err })));
+      outLine(io, JSON.stringify(cliError({ command, error: err })));
     } else {
       errLine(io, `openfilm task: ${err.code}: ${err.message}`);
       if (err.code === 'needs-confirm' && /** @type {any} */ (err)?.data?.confirm) {

@@ -7,33 +7,16 @@
  *   openfilm review status [--json]
  *
  * Exit status: 0 the review ran (even when items fail), 1 the review itself failed (unreadable film, ffprobe
- * missing, non-waivable item, missing review), 2 usage or project errors. `--json` prints one JSON line with
- * schema `openfilm.review/0`.
+ * missing, non-waivable item, missing review), 2 usage or project errors. `--json` prints one
+ * `openfilm.cli-result/2` line (SPEC-032 §5.8) whose `data` carries the `openfilm.review/0` payload plus
+ * `data.familySchema`; the derived review `status` stays in `data.status`.
  */
 import { resolve } from 'node:path';
-import { AutoEditError, asAutoEditError, findProjectRoot, isoNow } from './auto-edit/core.mjs';
+import { AutoEditError, asAutoEditError, cliError, cliResult, findProjectRoot, isoNow } from './auto-edit/core.mjs';
+import { renderHelp } from './auto-edit/command-registry.mjs';
 import { REVIEW_SCHEMA, reviewStatus, runReview, unwaiveItem, waiveItem } from './review.mjs';
 
-export const REVIEW_CLI_HELP = `openfilm review — measure the render and film, derive done.status
-
-usage:
-  openfilm review [options]                 run a review and write .film/review.json
-  openfilm review waive <itemId> --reason "<why it is acceptable>"
-  openfilm review unwaive <itemId>          remove a waiver
-  openfilm review status [--json]           re-derive done.status from disk
-
-options for \`review\`:
-  --ref <asset|path|film.html>   compare pace against a reference (asset id, project path or another film)
-  --loudness <LUFS>              loudness target (default -14, or the plan's brief.delivery)
-  --target <item>=<value>        set a target; repeatable; <item>= removes a CLI target
-                                 items: duration.total, format.ratio, sound.loudness,
-                                        pace.cutsPerMinute, pace.shotLength, beat.alignment
-  --no-probe                     skip ffprobe/watch/beat probes; items needing them are skipped
-  --root <dir>                   project folder (default: the nearest folder with film.html)
-  --json                         print one JSON line
-  -h, --help                     show this help
-
-exit status: 0 the review ran, 1 the review failed, 2 usage or project error`;
+export const REVIEW_CLI_HELP = renderHelp('review');
 
 /** @param {any} io @param {string} line */
 function outLine(io, line) {
@@ -146,9 +129,33 @@ function reviewText(review) {
   return lines.join('\n');
 }
 
-/** @param {any} v */
-function errorJson(v) {
-  return { code: v.code, message: v.message, ...(v.where != null ? { where: v.where } : {}), ...(v.expected !== undefined ? { expected: v.expected } : {}), ...(v.actual !== undefined ? { actual: v.actual } : {}) };
+/**
+ * Parse `openfilm review` arguments without reading the project. Exposed for the registry parser smoke test
+ * (SPEC-032 §5.8); value semantics are validated by `reviewCli`.
+ * @param {string[]} argv
+ * @returns {{ sub: string, command: string, help: 'top' | 'sub' | false, json: boolean, opts: Record<string, any> }}
+ */
+export function parseReviewArgs(argv = []) {
+  const raw = Array.isArray(argv) ? argv.map(String) : [];
+  const json = raw.includes('--json');
+  const args = raw.filter((a) => a !== '--json');
+  const first = args[0] ?? '';
+  if (first === 'help' || args.includes('--help') || args.includes('-h')) {
+    return { sub: 'run', command: 'review', help: 'top', json, opts: { _: [] } };
+  }
+  const sub = ['status', 'waive', 'unwaive', 'run'].includes(first) ? first : 'run';
+  const rest = sub === 'run' ? args : args.slice(1);
+  let opts;
+  if (sub === 'run') {
+    opts = parseArgs(rest, { values: ['ref', 'loudness', 'root'], repeat: ['target'], flags: ['no-probe'] });
+  } else if (sub === 'status') {
+    opts = parseArgs(rest, { values: ['root'] });
+  } else if (sub === 'waive') {
+    opts = parseArgs(rest, { values: ['reason', 'root'], allowPositionals: true });
+  } else {
+    opts = parseArgs(rest, { values: ['root'], allowPositionals: true });
+  }
+  return { sub, command: sub === 'run' ? 'review' : `review ${sub}`, help: false, json, opts };
 }
 
 /**
@@ -165,19 +172,21 @@ export async function reviewCli(argv = [], io = {}) {
   const env = /** @type {any} */ (io)?.env ?? process.env;
   const now = /** @type {any} */ (io)?.now;
   const first = args[0] ?? '';
-  const sub = ['status', 'waive', 'unwaive', 'run', 'help'].includes(first) ? first : 'run';
-  const rest = sub === 'run' ? args : args.slice(1);
-  const command = sub === 'run' ? 'review' : `review ${sub}`;
+  const subGuess = ['status', 'waive', 'unwaive', 'run', 'help'].includes(first) ? first : 'run';
+  const command = subGuess === 'run' || subGuess === 'help' ? 'review' : `review ${subGuess}`;
 
   try {
-    if (sub === 'help' || args.includes('--help') || args.includes('-h')) {
-      if (json) outLine(io, JSON.stringify({ schema: REVIEW_SCHEMA, ok: true, command: 'review', help: REVIEW_CLI_HELP }));
-      else outLine(io, REVIEW_CLI_HELP);
+    const parsed = parseReviewArgs(raw);
+    if (parsed.help) {
+      if (json) {
+        outLine(io, JSON.stringify(cliResult({ command: 'review', data: { usage: REVIEW_CLI_HELP, familySchema: REVIEW_SCHEMA } })));
+      } else outLine(io, REVIEW_CLI_HELP);
       return 0;
     }
+    const sub = parsed.sub;
+    const opts = parsed.opts;
 
     if (sub === 'run') {
-      const opts = parseArgs(rest, { values: ['ref', 'loudness', 'root'], repeat: ['target'], flags: ['no-probe'] });
       const root = resolveRoot(cwd, opts.root, undefined);
       const loudness = opts.loudness === undefined ? undefined : Number(opts.loudness);
       if (opts.loudness !== undefined && (!Number.isFinite(loudness) || String(opts.loudness).trim() === '')) throw argError(`--loudness expects a number, not ${JSON.stringify(opts.loudness)}`, '--loudness', opts.loudness);
@@ -190,8 +199,13 @@ export async function reviewCli(argv = [], io = {}) {
         ...(now !== undefined ? { now } : {}),
       });
       if (json) {
-        const out = { schema: REVIEW_SCHEMA, ok: true, command: 'review', status: review.done.status, ...review };
-        outLine(io, JSON.stringify(out));
+        outLine(io, JSON.stringify(cliResult({
+          command: 'review',
+          status: 'ok',
+          data: { ...review, status: review.done.status, familySchema: REVIEW_SCHEMA },
+          warnings: [],
+          nextActions: [],
+        })));
       } else {
         outLine(io, reviewText(review));
       }
@@ -199,12 +213,16 @@ export async function reviewCli(argv = [], io = {}) {
     }
 
     if (sub === 'status') {
-      const opts = parseArgs(rest, { values: ['root'] });
       const root = resolveRoot(cwd, opts.root, undefined);
       const status = await reviewStatus(root, { env });
       if (json) {
-        const out = { schema: REVIEW_SCHEMA, ok: true, command: 'review status', at: isoNow(now !== undefined ? Number(now) : Date.now()), ...status };
-        outLine(io, JSON.stringify(out));
+        outLine(io, JSON.stringify(cliResult({
+          command: 'review status',
+          status: 'ok',
+          data: { ...status, at: isoNow(now !== undefined ? Number(now) : Date.now()), familySchema: REVIEW_SCHEMA },
+          warnings: [],
+          nextActions: [],
+        })));
       } else {
         const lines = [`review status · film ${status.filmRev ?? 'unknown'} · mode ${status.mode}`];
         if (status.review) {
@@ -222,13 +240,18 @@ export async function reviewCli(argv = [], io = {}) {
     }
 
     if (sub === 'waive') {
-      const opts = parseArgs(rest, { values: ['reason', 'root'], allowPositionals: true });
       if (opts._.length !== 1) throw argError('waive needs exactly one <itemId>', 'itemId', opts._);
       if (opts.reason === undefined) throw argError('waive needs --reason "<why>"', '--reason');
       const root = resolveRoot(cwd, opts.root, undefined);
       const result = await waiveItem(root, { item: opts._[0], reason: opts.reason, by: 'agent', confirmedBy: null, env, ...(now !== undefined ? { now } : {}) });
       if (json) {
-        outLine(io, JSON.stringify({ schema: REVIEW_SCHEMA, ok: true, command: 'review waive', status: result.done.status, item: opts._[0], waiver: result.waiver, done: result.done }));
+        outLine(io, JSON.stringify(cliResult({
+          command: 'review waive',
+          status: 'ok',
+          data: { status: result.done.status, item: opts._[0], waiver: result.waiver, done: result.done, familySchema: REVIEW_SCHEMA },
+          warnings: [],
+          nextActions: [],
+        })));
       } else {
         const lines = [`waived ${result.waiver.item}: ${result.waiver.reason}`];
         if (result.waiver.by === 'agent' && !result.waiver.confirmedBy) lines.push('this is an agent waiver; in copilot it takes effect only after a person confirms it');
@@ -239,12 +262,17 @@ export async function reviewCli(argv = [], io = {}) {
     }
 
     if (sub === 'unwaive') {
-      const opts = parseArgs(rest, { values: ['root'], allowPositionals: true });
       if (opts._.length !== 1) throw argError('unwaive needs exactly one <itemId>', 'itemId', opts._);
       const root = resolveRoot(cwd, opts.root, undefined);
       const result = await unwaiveItem(root, { item: opts._[0], env, ...(now !== undefined ? { now } : {}) });
       if (json) {
-        outLine(io, JSON.stringify({ schema: REVIEW_SCHEMA, ok: true, command: 'review unwaive', status: result.done.status, item: opts._[0], removed: true, done: result.done }));
+        outLine(io, JSON.stringify(cliResult({
+          command: 'review unwaive',
+          status: 'ok',
+          data: { status: result.done.status, item: opts._[0], removed: true, done: result.done, familySchema: REVIEW_SCHEMA },
+          warnings: [],
+          nextActions: [],
+        })));
       } else {
         outLine(io, `unwaived ${opts._[0]}\n${doneLine(result.done.status)}`);
       }
@@ -256,7 +284,7 @@ export async function reviewCli(argv = [], io = {}) {
     const err = asAutoEditError(e);
     const exit = typeof err.exitCode === 'number' ? err.exitCode : 1;
     if (json) {
-      outLine(io, JSON.stringify({ schema: REVIEW_SCHEMA, ok: false, command, error: errorJson(err) }));
+      outLine(io, JSON.stringify(cliError({ command, error: err })));
     } else {
       errLine(io, `openfilm review: ${err.code}: ${err.message}`);
     }

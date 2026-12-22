@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { filmHtml } from '../film-doc.mjs';
+import { ACTIONS, renderHelp } from './command-registry.mjs';
 import { observeCli } from './observe-cli.mjs';
 
 const DOOR = { stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'door', src: 'assets/take.mp4', at: 8, time: [10, 14], speed: 2 }] }] };
@@ -47,10 +48,12 @@ test('observe snapshot --json returns the envelope; text mode prints compact lin
   const dir = await project(t, { 'film.html': filmHtml(DOOR) });
   const res = await run(['snapshot', '--project', dir, '--json']);
   assert.equal(res.code, 0);
-  assert.equal(res.json.schema, 'openfilm.auto-edit/1');
+  assert.equal(res.json.schema, 'openfilm.cli-result/2');
   assert.equal(res.json.command, 'observe snapshot');
   assert.equal(res.json.ok, true);
   assert.equal(res.json.status, 'ok');
+  assert.deepEqual(Object.keys(res.json).sort(), ['command', 'data', 'nextActions', 'ok', 'schema', 'status', 'warnings']);
+  assert.equal(res.json.data.familySchema, 'openfilm.auto-edit/1');
   assert.equal(res.json.data.schema, 'openfilm.snapshot/1');
   assert.deepEqual(res.json.warnings, []);
   assert.deepEqual(res.json.nextActions, []);
@@ -74,6 +77,7 @@ test('observe uses: ok, partial, and exit 2 for bad range, bad args, missing pro
   assert.equal(partial.json.ok, true);
   assert.equal(partial.json.status, 'partial');
   assert.ok(partial.json.nextActions.length > 0);
+  assert.ok(partial.json.nextActions.every((a) => a && ACTIONS[a.id]), 'partial nextActions are registered');
 
   const badRange = await run(['uses', '--project', dir, '--source', 'assets/take.mp4', '--range', '9:8', '--json']);
   assert.equal(badRange.code, 2);
@@ -142,6 +146,7 @@ test('observe help documents every subcommand flag and is available before or af
   const top = await run(['--help']);
   assert.equal(top.code, 0);
   assert.equal(top.err, '');
+  assert.equal(top.text, renderHelp('observe'), 'help is rendered from the registry');
   for (const token of [
     'snapshot', 'uses', 'sources', 'window', 'sample',
     '--project', '--target', '--task', '--source', '--range', '--timeline',
@@ -170,15 +175,17 @@ test('observe usage errors name the addressed command and exit 2 in JSON and tex
   const jsonErr = await run(['snapshot', '--project', dir, '--bogus', '--json']);
   assert.equal(jsonErr.code, 2);
   assert.equal(jsonErr.err, '');
-  assert.equal(jsonErr.json.schema, 'openfilm.auto-edit/1');
+  assert.equal(jsonErr.json.schema, 'openfilm.cli-result/2');
   assert.equal(jsonErr.json.command, 'observe snapshot');
   assert.equal(jsonErr.json.ok, false);
-  assert.equal(jsonErr.json.status, 'failed');
+  assert.equal(jsonErr.json.status, 'error');
   assert.equal(jsonErr.json.data, null);
   assert.equal(jsonErr.json.error.code, 'bad-args');
   assert.equal(jsonErr.json.error.where, 'argv');
+  assert.equal(jsonErr.json.error.exitCode, 2);
   assert.deepEqual(jsonErr.json.warnings, []);
-  assert.deepEqual(jsonErr.json.nextActions, []);
+  assert.ok(jsonErr.json.nextActions.length > 0, 'errors carry next actions');
+  assert.ok(jsonErr.json.nextActions.every((a) => a && ACTIONS[a.id]), 'error nextActions are registered');
 
   const textErr = await run(['snapshot', '--project', dir, '--bogus']);
   assert.equal(textErr.code, 2);
@@ -305,7 +312,8 @@ test('observe snapshot exposes T7 clip provenance/counts; sample --include-muted
   const dir = await project(t, { 'film.html': film, 'assets/vo.mp3': 'vo', 'assets/m1.mp3': 'm1', '.film/cards.json': JSON.stringify(cards) });
   const plain = await run(['sample', '--project', dir, '--stream', 'audio', '--times', '1', '--json']);
   assert.equal(plain.code, 0);
-  assert.equal(plain.json.schema, 'openfilm.auto-edit/1');
+  assert.equal(plain.json.schema, 'openfilm.cli-result/2');
+  assert.equal(plain.json.data.familySchema, 'openfilm.auto-edit/1');
   assert.ok(!plain.json.data.items.some((i) => i.clipId === 'muted'));
   assert.equal(plain.json.data.skipped.muted, 1);
   assert.equal(plain.json.data.mixAvailable, false);

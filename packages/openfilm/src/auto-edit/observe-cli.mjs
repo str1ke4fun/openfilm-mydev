@@ -1,38 +1,22 @@
 // @ts-check
 /**
  * `openfilm observe snapshot|uses|sources|window|sample --json`: the CLI face of `observation.mjs` (SPEC-031 §4.1).
- * One JSON envelope on stdout: `{ schema, command, ok, status, data, warnings, nextActions }`. Success (including a
+ * One `openfilm.cli-result/2` JSON line on stdout: `{ schema, command, ok, status, data, warnings, nextActions }`,
+ * where `data` carries the openfilm.snapshot/1 (or sub-read) payload with `data.familySchema`. Success (including a
  * legal empty result) exits 0, a partial read is `ok:true status:'partial'` and still exits 0, runtime failures exit
  * 1, bad arguments / missing project / missing target exit 2. Progress and diagnostics never mix into stdout.
  */
 import { resolve } from 'node:path';
 import {
-  AutoEditError, ENVELOPE_SCHEMA, asAutoEditError, envelope, errorEnvelope, findProjectRoot,
+  AutoEditError, ENVELOPE_SCHEMA, asAutoEditError, cliError, cliResult, findProjectRoot,
 } from './core.mjs';
+import { renderHelp } from './command-registry.mjs';
 import { readSnapshot, uses, sources, readWindow, sample } from './observation.mjs';
 
 const COMMANDS = ['snapshot', 'uses', 'sources', 'window', 'sample'];
 const VALUE_FLAGS = new Set(['project', 'target', 'task', 'range', 'timeline', 'source', 'match', 'neighbors', 'times', 'stream', 'fields']);
 
-const USAGE = `usage: openfilm observe snapshot|uses|sources|window|sample [options] [--json]
-
-  snapshot [--target ...] [--task <id>]
-  uses --source <ref> --range a:b [--match direct|content|lineage]
-  sources --timeline a:b [--neighbors n]
-  window --timeline a:b [--neighbors n] [--fields f1,f2]
-  window --source <ref> --range a:b [--neighbors n] [--fields f1,f2]
-  sample --times t,... | --range a:b [--stream video|audio] [--include-muted]
-
-Options:
-  --project DIR     project folder; defaults to the current folder or a parent
-  --target ...      main (default), candidate:<id> or artifact:<id>
-  --task ID         task context for candidate or artifact reads
-  --neighbors n     caption cues to include on each side (non-negative integer)
-  --fields f1,f2    limit expanded window sections
-  --include-muted   include muted clips in audio samples (marked muted:true, audible:false, reason)
-  --json            print one openfilm.auto-edit/1 envelope line on stdout
-  --help            show this help
-`;
+const USAGE = renderHelp('observe');
 
 function badArgs(message, where = 'args', actual = null) {
   return new AutoEditError('bad-args', message, { where, actual, exitCode: 2 });
@@ -119,13 +103,13 @@ function nextActionsOf(sub, data, status) {
   if (status !== 'partial') return [];
   /** @type {string[]} */
   const out = [];
-  if (data?.complete === false) out.push('resolve the listed limitations (unresolved clips or unverified source identity) and query again');
+  if (data?.complete === false) out.push('resolve-limitations');
   if (Array.isArray(data?.gaps)) {
     for (const gap of data.gaps) {
-      if (gap?.code === 'sampler-unavailable') out.push('install ffmpeg on PATH to decode samples; stills and references are already listed');
-      else if (gap?.code === 'no-clip-at-time') out.push('request times covered by a picture clip, or read the timeline with sources');
-      else if (gap?.code === 'unresolved-clip' || gap?.code === 'unmapped-clip') out.push(`inspect unresolved clip ${gap.clipId ?? ''}`.trim());
-      else if (gap?.code === 'subtitles-missing') out.push(`restore or rebind subtitle ${gap.file ?? ''}`.trim());
+      if (gap?.code === 'sampler-unavailable') out.push('install-ffmpeg');
+      else if (gap?.code === 'no-clip-at-time') out.push('request-covered-times');
+      else if (gap?.code === 'unresolved-clip' || gap?.code === 'unmapped-clip') out.push('inspect-unresolved-clip');
+      else if (gap?.code === 'subtitles-missing') out.push('restore-subtitle');
     }
   }
   return [...new Set(out)];
@@ -246,7 +230,7 @@ export async function observeCli(argv, io = {}) {
 
     const warnings = warningsOf(data);
     const nextActions = nextActionsOf(command, data, status);
-    const result = envelope({ schema: ENVELOPE_SCHEMA, command: full, status, data, warnings, nextActions });
+    const result = cliResult({ command: full, status, data: { ...data, familySchema: ENVELOPE_SCHEMA }, warnings, nextActions });
     if (json) out(`${JSON.stringify(result)}\n`);
     else {
       for (const line of humanLines(command, data)) out(`${line}\n`);
@@ -256,7 +240,7 @@ export async function observeCli(argv, io = {}) {
   } catch (error) {
     const e = asAutoEditError(error);
     const full = commandName(command);
-    const failed = errorEnvelope({ schema: ENVELOPE_SCHEMA, command: full, error: e });
+    const failed = cliError({ command: full, error: e });
     if (json) out(`${JSON.stringify(failed)}\n`);
     else err(`error [${e.code}]: ${e.message}\n`);
     return typeof e.exitCode === 'number' ? e.exitCode : 1;

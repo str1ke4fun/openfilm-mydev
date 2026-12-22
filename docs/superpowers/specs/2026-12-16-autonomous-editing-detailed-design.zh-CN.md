@@ -396,11 +396,11 @@ Studio、CLI 与桌面编辑统一调用 `withFilmLock` / `commitFilm`，显式�
 ### 7.2 记录谁检查了哪一版
 
 ```text
-openfilm task review run t17 --target candidate:cA --timeline 7.5:9.5 --json
-openfilm task review assess t17 --review rv1 --input assessment.json --json
-openfilm task review run t17 --target main --json
-openfilm task review run t17 --target artifact:out1 --json
-openfilm task review status t17 --json
+openfilm task review run --task t17 --target candidate:cA --range 7.5:9.5 --json
+openfilm task review assess --task t17 --review rv1 --input @assessment.json --json
+openfilm task review run --task t17 --target main --json
+openfilm task review run --task t17 --target artifact:out1 --json
+openfilm task review status --task t17 --json
 ```
 
 任务级审片使用 `openfilm task review`，目标 `main|candidate:<id>|artifact:<id>` 是被观察对象；它与 SPEC-027 的 `openfilm review --target item=value`（指标目标）完全分离。SPEC-027 原命令及其 `openfilm.review/0` schema 不改含义。每轮 `run` 写入不可变的 `reviews/<reviewId>.json` 测量记录。`assess` 在 `reviews/<reviewId>/assessments/<eventId>.json` 追加评价事件，注明依据与覆盖窗口。`status` 只派生当前结论。对话中看到的判断需要随目标版本保存，摘要变化不会篡改原始记录。下例展示候选审片的局部结果。
@@ -423,7 +423,7 @@ openfilm task review status t17 --json
 }
 ```
 
-实际持久化还包含 `createdAt`、`policyRev`、目标和依赖完整摘要、测量方法及版本、实际检查范围和证据引用。`provided` 只表示材料送达。`checks` 记录可复算的检查。`assessments` 是人或 Agent 对指定材料作出的评价。未提供图像或音频通道时，相应的主观项保留 `unreviewed`。用户明确要求试听确认时，缺少试听证据会使该要求保持未满足。
+CLI 的 `--json` 输出统一为 `openfilm.cli-result/2`（SPEC-032 §5.8）：上列 `openfilm.task-review/1` 载荷位于 `data`，`data.familySchema` 保留族 schema（`openfilm.task/1`），领域状态（如 `data.delivery`）也留在 `data`；顶层 `status` 只有 `ok|partial|error`。实际持久化还包含 `createdAt`、`policyRev`、目标和依赖完整摘要、测量方法及版本、实际检查范围和证据引用。`provided` 只表示材料送达。`checks` 记录可复算的检查。`assessments` 是人或 Agent 对指定材料作出的评价。未提供图像或音频通道时，相应的主观项保留 `unreviewed`。用户明确要求试听确认时，缺少试听证据会使该要求保持未满足。
 
 ### 7.3 交付状态怎样算
 
@@ -574,7 +574,7 @@ E2 至少固定执行 CLI 纯文本和一个图像输入配置；可选多模态
 | `POST /api/projects/{id}/auto-edit/experience/find`、`GET /api/projects/{id}/auto-edit/experience/{cardId}` | 按任务授权检索案例和经验卡 | 只返回撤回账本过滤后的已发布版本 |
 | `POST /api/projects/{id}/auto-edit/tasks/{taskId}/deliver` | `taskRev`、完整 `filmHash`、`artifactIds`、`reviewIds`、`deliveryId`。复检授权、文件内容和所有必要条件，保存签收回执 | 过期、缺失或未知时返回逐项原因。重复的同一交付请求只读原回执 |
 
-CLI 的 `trial commit` 和撤回候选都进入同一个提交入口。`openfilm task deliver <taskId> --delivery-id <id> --json` 向宿主提交当前明确选定的版本与产物。若同一交付类型有多个有效文件，需显式选定 `--artifact <id>`。委托、申请、允许和拒绝分别留存，未接通托管通道时 CLI 标出本次可执行范围。完成的签收记录存入 `deliveries/<deliveryId>.json`，历史报告按签收时的版本展示。
+CLI 的 `trial commit` 和撤回候选都进入同一个提交入口。`openfilm task deliver --task <taskId> --delivery-id <id> --json` 向宿主提交当前明确选定的版本与产物。若同一交付类型有多个有效文件，需显式选定 `--artifact <id>`。委托、申请、允许和拒绝分别留存，未接通托管通道时 CLI 标出本次可执行范围。完成的签收记录存入 `deliveries/<deliveryId>.json`，历史报告按签收时的版本展示。
 
 ## 10. 测试与验收
 

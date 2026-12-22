@@ -12,7 +12,7 @@
  * }} Action
  * @typedef {{
  *   name: string, usage: string, summary: string, sideEffects: string, requires: string,
- *   examples: string[], exitCodes?: string,
+ *   examples: string[], exitCodes?: string, details?: string[],
  * }} Subcommand
  * @typedef {{
  *   family: string, summary: string, sideEffects: string, requires: string, subcommands: Subcommand[],
@@ -94,7 +94,7 @@ export const ACTIONS = {
   'bind-file-baseline': {
     id: 'bind-file-baseline',
     summary: 'Bind the protected file requirement to the current file sha256 baseline.',
-    command: 'openfilm task bind-file --task <taskId> --requirement <id> --confirm <token> --json',
+    command: 'openfilm task bind-file --task <taskId> --requirement <id> --expected-rev <n> --confirm <token> --json',
     requiresConfirm: true,
   },
   'confirm-with-token': {
@@ -286,12 +286,12 @@ export const ACTIONS = {
   'task-review-run': {
     id: 'task-review-run',
     summary: 'Run a task review.',
-    command: 'openfilm task review run --task <taskId> --json',
+    command: 'openfilm task review run --task <taskId> --target candidate:<id> --json',
   },
   'task-review-assess': {
     id: 'task-review-assess',
     summary: 'Assess the latest task review.',
-    command: 'openfilm task review assess --task <taskId> --json',
+    command: 'openfilm task review assess --task <taskId> --review <reviewId> --json',
   },
   'task-review-status': {
     id: 'task-review-status',
@@ -306,7 +306,7 @@ export const ACTIONS = {
   'task-deliver': {
     id: 'task-deliver',
     summary: 'Deliver the reviewed task.',
-    command: 'openfilm task deliver <taskId> --delivery-id <id> --json',
+    command: 'openfilm task deliver --task <taskId> --delivery-id <id> --json',
   },
   'mark-task-completed': {
     id: 'mark-task-completed',
@@ -321,7 +321,7 @@ export const ACTIONS = {
   'deliver-managed': {
     id: 'deliver-managed',
     summary: 'Deliver through the managed Studio host path.',
-    command: 'openfilm task deliver <taskId> --delivery-id <id> --json',
+    command: 'openfilm task deliver --task <taskId> --delivery-id <id> --json',
   },
   reconcile: {
     id: 'reconcile',
@@ -331,7 +331,7 @@ export const ACTIONS = {
   complete: {
     id: 'complete',
     summary: 'Complete the operation and update the task review.',
-    command: 'openfilm task review run --task <taskId> --json',
+    command: 'openfilm task review run --task <taskId> --target candidate:<id> --json',
   },
   abort: {
     id: 'abort',
@@ -371,7 +371,7 @@ export const ACTIONS = {
   deliver: {
     id: 'deliver',
     summary: 'Deliver the completed task.',
-    command: 'openfilm task deliver <taskId> --delivery-id <id> --json',
+    command: 'openfilm task deliver --task <taskId> --delivery-id <id> --json',
   },
   'resolve-limitations': {
     id: 'resolve-limitations',
@@ -480,7 +480,7 @@ const HOST_MANAGED = 'host-managed';
 
 /**
  * @param {string} name @param {string} usage @param {string} summary
- * @param {{ sideEffects?: string, requires?: string, examples?: string[], exitCodes?: string }} [extra]
+ * @param {{ sideEffects?: string, requires?: string, examples?: string[], exitCodes?: string, details?: string[] }} [extra]
  * @returns {Subcommand}
  */
 const sub = (name, usage, summary, extra = {}) => ({
@@ -491,6 +491,7 @@ const sub = (name, usage, summary, extra = {}) => ({
   requires: extra.requires ?? 'none',
   examples: extra.examples ?? [],
   ...(extra.exitCodes ? { exitCodes: extra.exitCodes } : {}),
+  ...(extra.details ? { details: extra.details } : {}),
 });
 
 const EXIT_STD = '0 done, 1 rejected, 2 usage, 3 baseline conflict, 4 needs a person or the plan layer';
@@ -503,19 +504,28 @@ export const FAMILIES = {
     sideEffects: READONLY,
     requires: 'none',
     subcommands: [
-      sub('snapshot', 'openfilm observe snapshot [--project <path>] [--task <taskId>] [--json]', 'Versions, tracks, manifest, coverage and which parts are readable.', {
+      sub('snapshot', 'openfilm observe snapshot [--project <path>] [--target <t>] [--task <taskId>] [--json]', 'Versions, tracks, manifest, coverage and which parts are readable.', {
+        details: ['--project defaults to the current folder or a parent.', '--target main|candidate:<id>|artifact:<id>; --task supplies task context for candidate or artifact reads.'],
         examples: ['openfilm observe snapshot --json', 'openfilm observe snapshot --project <path> --json'],
       }),
-      sub('uses', 'openfilm observe uses --source <ref> --range <a:b> [--match direct|content|lineage] [--json]', 'Where a source range appears in the film (source axis, half-open).', {
+      sub('uses', 'openfilm observe uses --source <ref> --range a:b [--match direct|content|lineage] [--project <path>] [--target <t>] [--task <taskId>] [--json]', 'Where a source range appears in the film (source axis, half-open).', {
+        details: ['The source range is half-open [a,b); --match is direct, content or lineage.'],
         examples: ['openfilm observe uses --source <ref> --range 0:5 --json'],
       }),
-      sub('sources', 'openfilm observe sources --timeline <a:b> [--json]', 'What the film plays in a timeline range and where it comes from.', {
+      sub('sources', 'openfilm observe sources --timeline a:b [--neighbors <n>] [--project <path>] [--target <t>] [--task <taskId>] [--json]', 'What the film plays in a timeline range and where it comes from.', {
+        details: ['The timeline range is half-open [a,b); --neighbors adds caption cues on each side.'],
         examples: ['openfilm observe sources --timeline 0:5 --json'],
       }),
-      sub('window', 'openfilm observe window --timeline <a:b> [--neighbors <n>] [--json]', 'Frames, captions, audio and evidence in a window.', {
+      sub('window', 'openfilm observe window --timeline a:b [--neighbors <n>] [--fields <f1,f2>] [--project <path>] [--target <t>] [--task <taskId>] [--json]', 'Frames, captions, audio and evidence in a window.', {
+        details: ['Timeline axis: --timeline a:b (or --range a:b). Source axis: --source <ref> --range a:b.'],
         examples: ['openfilm observe window --timeline 0:5 --neighbors 1 --json'],
       }),
-      sub('sample', 'openfilm observe sample --times <t,...> | --range <a:b> [--stream video|audio] [--include-muted] [--json]', 'Sample the target at given times with precision reported.', {
+      sub('window', 'openfilm observe window --source <ref> --range a:b [--neighbors <n>] [--fields <f1,f2>] [--project <path>] [--target <t>] [--task <taskId>] [--json]', 'Frames, captions, audio and evidence in a window on the source axis.', {
+        details: ['--fields limits expanded window sections.'],
+        examples: ['openfilm observe window --source <ref> --range 0:5 --json'],
+      }),
+      sub('sample', 'openfilm observe sample --times t,... | --range a:b [--stream video|audio] [--include-muted] [--project <path>] [--target <t>] [--task <taskId>] [--json]', 'Sample the target at given times with precision reported.', {
+        details: ['--stream defaults to video; --include-muted includes muted clips marked muted:true, audible:false with a reason.'],
         examples: ['openfilm observe sample --times 1,2 --json', 'openfilm observe sample --range 0:5 --stream audio --json'],
       }),
     ],
@@ -526,16 +536,27 @@ export const FAMILIES = {
     sideEffects: READONLY,
     requires: 'none',
     subcommands: [
-      sub('project', 'openfilm context project [--task <taskId>] [--since <cursor>] [--cursor <cursor>] [--fields <f1,f2>] [--budget <n>] [--json]', 'Project, task, inventory, changes, materials and coverage in a bounded summary.', {
+      sub('project', 'openfilm context project [--task <taskId>] [--since <cursor>] [--cursor <cursor>] [--session <id>] [--since-budget <n>] [--target <t>] [--neighbors <n>] [--fields <f1,f2>] [--budget <n>] [--json]', 'Project, task, inventory, changes, materials and coverage in a bounded summary.', {
+        details: [
+          '--budget <n> and --since-budget <n> are UTF-8 bytes measured with Buffer.byteLength(text, "utf8"); they are not a token count.',
+          '--since and --cursor resume a bounded read; a cursor bound to another snapshot or filterHash resets with code cursor-reset or fails with cursor-stale (exit 3).',
+          '--fields limits the projection; unknown fields fail with invalid-arguments (exit 2) and list the allowed values.',
+        ],
         examples: ['openfilm context project --json', 'openfilm context project --fields clipCount,tracks --budget 2048 --json'],
       }),
-      sub('material', 'openfilm context material --source <ref> --range <a:b> [--neighbors <n>] [--fields <f1,f2>] [--json]', 'Materials around one source range.', {
+      sub('material', 'openfilm context material --source <ref> --range <a:b> [--neighbors <n>] [--task <taskId>] [--fields <f1,f2>] [--budget <n>] [--json]', 'Materials around one source range.', {
+        details: [
+          'The budget unit is UTF-8 bytes measured with Buffer.byteLength(text, "utf8").',
+          'Search covers registered material fields only: file-name, human-description, transcript, generation-prompt, model-description. A zero-hit answer is valid and reports the searched categories, indexed files, searchable fields and skipped reasons.',
+        ],
         examples: ['openfilm context material --source <ref> --range 0:5 --json'],
       }),
-      sub('material', 'openfilm context material --timeline <a:b> [--target main|candidate:<id>] [--fields <f1,f2>] [--json]', 'Materials around a timeline range.', {
+      sub('material', 'openfilm context material --timeline <a:b> [--target main|candidate:<id>] [--task <taskId>] [--neighbors <n>] [--fields <f1,f2>] [--budget <n>] [--json]', 'Materials around a timeline range.', {
+        details: ['The budget unit is UTF-8 bytes measured with Buffer.byteLength(text, "utf8").'],
         examples: ['openfilm context material --timeline 0:5 --json'],
       }),
-      sub('material', 'openfilm context material --query <text> [--limit <n>] [--cursor <cursor>] [--json]', 'Search registered material fields only (file-name, human-description, transcript, generation-prompt, model-description).', {
+      sub('material', 'openfilm context material --query <text> [--limit <n>] [--cursor <cursor>] [--task <taskId>] [--fields <f1,f2>] [--budget <n>] [--json]', 'Search registered material fields only (file-name, human-description, transcript, generation-prompt, model-description).', {
+        details: ['A zero-hit search exits 0 and reports categories, indexed files, searchable fields and skipped reasons.'],
         examples: ['openfilm context material --query <text> --json'],
       }),
     ],
@@ -547,16 +568,22 @@ export const FAMILIES = {
     requires: 'none',
     subcommands: [
       sub('create', 'openfilm task create --input <task.json> [--json]', 'Start a task from an openfilm.task-input/1 draft.', {
-        sideEffects: TASK_DRAFT, examples: ['openfilm task create --input task.json --json'],
+        sideEffects: TASK_DRAFT,
+        details: ['nextActions includes observe-project and propose-candidate.'],
+        examples: ['openfilm task create --input task.json --json'],
       }),
       sub('status', 'openfilm task status <taskId> [--json]', 'Task revision, phase, progress and next actions.', {
         examples: ['openfilm task status <taskId> --json'],
       }),
       sub('amend', 'openfilm task amend <taskId> --expected-rev <n> --input <task.json> [--json]', 'Revise the task; a stale revision conflicts.', {
-        sideEffects: TASK_DRAFT, examples: ['openfilm task amend <taskId> --expected-rev 1 --input task.json --json'],
+        sideEffects: TASK_DRAFT,
+        details: ['--expected-rev is the task revision the caller read; a stale revision fails with task-stale (exit 3).'],
+        examples: ['openfilm task amend <taskId> --expected-rev 1 --input task.json --json'],
       }),
-      sub('bind-file', 'openfilm task bind-file --task <taskId> --requirement <id> [--expected-rev <n>] [--confirm <token>] [--json]', 'Bind a preserve-file requirement to the current file sha256 baseline.', {
-        sideEffects: TASK_DRAFT, requires: 'confirm', examples: ['openfilm task bind-file --task <taskId> --requirement <id> --confirm <token> --json'],
+      sub('bind-file', 'openfilm task bind-file --task <taskId> --requirement <reqId> --expected-rev <n> [--sha256 <hex>] [--confirm <token>] [--json]', 'Bind a preserve-file requirement to the current file sha256 baseline.', {
+        sideEffects: TASK_DRAFT, requires: 'confirm',
+        details: ['Without a matching --confirm token the command returns needs-confirm (exit 4) with details.confirm.token.'],
+        examples: ['openfilm task bind-file --task <taskId> --requirement <reqId> --expected-rev 1 --confirm <token> --json'],
       }),
       sub('resume', 'openfilm task resume <taskId> [--json]', 'Reconcile pending work and continue.', {
         sideEffects: TASK_DRAFT, examples: ['openfilm task resume <taskId> --json'],
@@ -564,11 +591,35 @@ export const FAMILIES = {
       sub('cancel', 'openfilm task cancel <taskId> [--json]', 'Cancel future work; an in-flight commit stays.', {
         sideEffects: TASK_DRAFT, examples: ['openfilm task cancel <taskId> --json'],
       }),
-      sub('review', 'openfilm task review run|assess|status [--task <taskId>] [--json]', 'Task reviews (openfilm.task-review/1).', {
-        sideEffects: TASK_DRAFT, examples: ['openfilm task review status --task <taskId> --json'],
+      sub('review', 'openfilm task review run --task <taskId> [--target candidate:<id>|main] [--range <a:b>] [--provided <ref>] [--modality <file|image|audio|video|text>] [--check <id>=<state>] [--deps <path>] [--scope <axis|json>] [--review-id <id>] [--actor <name>] [--policy-rev <rev>] [--note <text>] [--root <dir>] [--json]', 'Run a task review (openfilm.task-review/1).', {
+        sideEffects: TASK_DRAFT,
+        details: [
+          'Canonical grammar: openfilm task review run --task <id> --target candidate:<id> --json.',
+          'Missing arguments are reported together in error.details.missing[].',
+        ],
+        examples: ['openfilm task review run --task <taskId> --target candidate:<id> --json'],
       }),
-      sub('deliver', 'openfilm task deliver <taskId> --delivery-id <id> [--json]', 'Signed delivery report (host only when managed).', {
-        sideEffects: HOST_MANAGED, requires: 'host', examples: ['openfilm task deliver <taskId> --delivery-id <id> --json'],
+      sub('review', 'openfilm task review assess --task <taskId> --review <reviewId> [--question <text>] [--answer <text>] [--state <state>] [--by <agent|human|host>] [--ref <ref>] [--window <a:b>] [--reason <text>] [--basis <text>] [--blocking] [--event-id <id>] [--input <json|@file>] [--actor <name>] [--root <dir>] [--json]', 'Record an assessment on a task review.', {
+        sideEffects: TASK_DRAFT,
+        details: [
+          'Assess grammar: openfilm task review assess --task <id> --review <reviewId> --input <json|@path> --json; --input accepts inline JSON or @<path>.',
+          'Assessment schema openfilm.task-assessment/1 requires a non-empty question string and answer or state; assessment state is pass, fail, unknown, unreviewed or partial; check state is pass, fail, unknown, skip or unreviewed; by is agent, human or host.',
+        ],
+        examples: ['openfilm task review assess --task <taskId> --review <reviewId> --input @assessment.json --json'],
+      }),
+      sub('review', 'openfilm task review status --task <taskId> [--root <dir>] [--json]', 'Read task review and delivery status.', {
+        details: ['Canonical grammar: openfilm task review status --task <id> --json.'],
+        examples: ['openfilm task review status --task <taskId> --json'],
+      }),
+      sub('deliver', 'openfilm task deliver --task <taskId> --delivery-id <id> [--film-hash <sha256>] [--expected-rev <rev>] [--artifact <id>] [--review <id>] [--managed|--unmanaged] [--note <text>] [--root <dir>] [--json]', 'Delivery report for a reviewed task (host managed or offline).', {
+        sideEffects: HOST_MANAGED, requires: 'host',
+        details: [
+          'Canonical grammar: openfilm task deliver --task <id> --delivery-id <id> --json.',
+          'Missing arguments are reported together in error.details.missing[].',
+          'A repeated deliver subcommand (openfilm task deliver deliver ...) is accepted only as a deprecated alias.',
+          '--managed delivers through the Studio host; --unmanaged writes the offline delivery report. Exit 0 delivered or ready, 1 not ready, 2 usage, 4 authorization or confirmation.',
+        ],
+        examples: ['openfilm task deliver --task <taskId> --delivery-id <id> --json'],
       }),
     ],
   },
@@ -584,19 +635,25 @@ export const FAMILIES = {
       sub('add', 'openfilm edit add <file...> [--dry-run] [--json]', 'Put project files in the film.', {
         sideEffects: HOST_WRITE, requires: 'host', examples: ['openfilm edit add <file> --dry-run --json'],
       }),
-      sub('apply', 'openfilm edit apply <ops.json|-> [--base-hash sha256:<64hex>] [--base-rev <16hex>] [--op-id <id>] [--task <taskId>] [--rebase] [--dry-run] [--confirm <token>] [--note <text>] [--json]', 'Apply ops as a controlled write (or dry-run them).', {
-        sideEffects: HOST_WRITE, requires: 'host', examples: ['openfilm edit apply ops.json --dry-run --json', 'openfilm edit apply ops.json --task <taskId> --confirm <token> --json'],
+      sub('apply', 'openfilm edit apply <ops.json|-> [--base-hash sha256:<64hex>] [--base-rev <16hex>] [--op-id <id>] [--task <taskId>] [--task-id <taskId>] [--candidate-id <id>] [--rebase] [--dry-run] [--confirm <token>] [--note <text>] [--json]', 'Apply ops as a controlled write (or dry-run them).', {
+        sideEffects: HOST_WRITE, requires: 'host',
+        details: [
+          '<ops.json|-> accepts a bare ops array or {ops:[...]}; both normalize before the shared pipeline.',
+          '--dry-run shares the write pipeline and skips persistence.',
+        ],
+        examples: ['openfilm edit apply ops.json --dry-run --json', 'openfilm edit apply ops.json --task <taskId> --confirm <token> --json'],
       }),
-      sub('diff', 'openfilm edit diff <ops.json|-> [--task <taskId>] [--json]', 'Show the structural diff of ops without writing.', {
+      sub('diff', 'openfilm edit diff <ops.json|-> [--base-hash sha256:<64hex>] [--base-rev <16hex>] [--task <taskId>] [--task-id <taskId>] [--candidate-id <id>] [--json]', 'Show the structural diff of ops without writing.', {
+        details: ['edit diff <ops.json> previews operation differences; edit log reads the history.'],
         examples: ['openfilm edit diff ops.json --json'],
       }),
-      sub('gate', 'openfilm edit gate <ops.json|-> [--base-hash sha256:<64hex>] [--task <taskId>] [--json]', 'Read-only report of base, preserve, locked and destructive gates.', {
+      sub('gate', 'openfilm edit gate <ops.json|-> [--base-hash sha256:<64hex>] [--base-rev <16hex>] [--task <taskId>] [--task-id <taskId>] [--candidate-id <id>] [--json]', 'Read-only report of base, preserve, locked and destructive gates.', {
         examples: ['openfilm edit gate ops.json --json'],
       }),
       sub('log', 'openfilm edit log [opId] [--json]', 'Read the edit ledger.', {
         examples: ['openfilm edit log --json', 'openfilm edit log <opId> --json'],
       }),
-      sub('undo', 'openfilm edit undo <opId> [--base-hash sha256:<64hex>] [--op-id <id>] [--confirm <token>] [--json]', 'Undo a committed operation (typed inverse).', {
+      sub('undo', 'openfilm edit undo <opId> [--base-hash sha256:<64hex>] [--op-id <id>] [--task <taskId>] [--task-id <taskId>] [--candidate-id <id>] [--confirm <token>] [--note <text>] [--json]', 'Undo a committed operation (typed inverse).', {
         sideEffects: HOST_WRITE, requires: 'host', examples: ['openfilm edit undo <opId> --json'],
       }),
       sub('move', 'openfilm edit move <id> --at <s> [--track <n>] [--ripple] [--json]', 'Move a clip.', {
@@ -631,34 +688,40 @@ export const FAMILIES = {
     sideEffects: CANDIDATE,
     requires: 'host',
     subcommands: [
-      sub('create', 'openfilm trial create --task <taskId> --base-hash sha256:<64hex> [--json]', 'Create a trial for a task.', {
+      sub('create', 'openfilm trial create --task <taskId> [--task-id <taskId>] --base-hash sha256:<64hex> [--trial-id <id>] [--task-rev <n>] [--json]', 'Create a trial for a task.', {
         sideEffects: CANDIDATE, examples: ['openfilm trial create --task <taskId> --base-hash <sha256> --json'],
       }),
-      sub('propose', 'openfilm trial propose <trialId> --ops <file|-> [--task <taskId>] [--json]', 'Propose an immutable candidate against the current film.', {
+      sub('propose', 'openfilm trial propose <trialId> --ops <file|-> [--candidate-id <id>] [--parent <candidateId>] [--task <taskId>] [--json]', 'Propose an immutable candidate against the current film.', {
         sideEffects: CANDIDATE, examples: ['openfilm trial propose <trialId> --ops ops.json --json'],
       }),
-      sub('preview', 'openfilm trial preview <candidateId> [--timeline a:b] [--mode sheet,mix] [--json]', 'Preview a candidate through the effective renderer capability.', {
+      sub('preview', 'openfilm trial preview <candidateId> [--timeline a:b] [--range a:b] [--mode sheet,mix] [--target <main|candidate:<id>>] [--task <taskId>] [--trial-id <id>] [--resolution <w>x<h>] [--fps <n>] [--mix-mode <mode>] [--subtitle-mode <mode>] [--normalized] [--json]', 'Preview a candidate through the effective renderer capability.', {
         requires: 'renderer', examples: ['openfilm trial preview <candidateId> --mode sheet --json'],
       }),
-      sub('compare', 'openfilm trial compare <trialId> --targets base,cA --anchor <clipId> --source-time <s> --before <s> --after <s> [--json]', 'Compare candidate targets around an anchor.', {
+      sub('compare', 'openfilm trial compare <trialId> --targets base,cA --anchor <clipId> --source-time <s> --before <s> --after <s> [--task <taskId>] [--json]', 'Compare candidate targets around an anchor.', {
         requires: 'renderer', examples: ['openfilm trial compare <trialId> --targets base,cA --anchor <clipId> --source-time 1 --before 1 --after 1 --json'],
       }),
-      sub('commit', 'openfilm trial commit <candidateId> [--base-hash sha256:<64hex>] [--op-id <id>] [--confirm <token>] [--json]', 'Commit a candidate through the shared transaction and ledger.', {
+      sub('commit', 'openfilm trial commit <candidateId> [--base-hash sha256:<64hex>] [--op-id <id>] [--confirm <token>] [--note <text>] [--task <taskId>] [--trial-id <id>] [--json]', 'Commit a candidate through the shared transaction and ledger.', {
         sideEffects: HOST_WRITE, requires: 'host', examples: ['openfilm trial commit <candidateId> --json'],
       }),
       sub('status', 'openfilm trial status <trialId> [--task <taskId>] [--json]', 'Read a trial and its candidates.', {
         examples: ['openfilm trial status <trialId> --json'],
       }),
-      sub('list', 'openfilm trial list [trialId] [--task <taskId>] [--json]', 'List candidates in all trials or in one trial.', {
+      sub('list', 'openfilm trial list [trialId] [--task <taskId>] [--task-id <taskId>] [--json]', 'List candidates in all trials or in one trial.', {
+        details: ['<trialId> is optional: no argument lists candidates of every trial (each item has trialId); one trial id filters that trial; --task <taskId> filters by task.'],
         examples: ['openfilm trial list --json', 'openfilm trial list <trialId> --json'],
       }),
       sub('discard', 'openfilm trial discard <candidateId> [--task <taskId>] [--trial-id <id>] [--reason <text>] [--json]', 'Discard a candidate.', {
         sideEffects: CANDIDATE, examples: ['openfilm trial discard <candidateId> --json'],
       }),
-      sub('refresh', 'openfilm trial refresh <candidateId> [--new-revision] [--reason <text>] [--task <taskId>] [--json]', 'Refresh a stale candidate idempotently.', {
-        sideEffects: CANDIDATE, examples: ['openfilm trial refresh <candidateId> --json', 'openfilm trial refresh <candidateId> --new-revision --reason <text> --json'],
+      sub('refresh', 'openfilm trial refresh <candidateId> [--task <taskId>] [--task-id <taskId>] [--trial-id <id>] [--new-revision] [--reason <text>] [--json]', 'Refresh a stale candidate idempotently.', {
+        sideEffects: CANDIDATE,
+        details: [
+          'Default refresh is idempotent: repeating it for the same baseline returns the same candidate id with replayed:true.',
+          'Explicit recompute uses --new-revision --reason <text>; a missing or empty --reason is a usage error (exit 2).',
+        ],
+        examples: ['openfilm trial refresh <candidateId> --json', 'openfilm trial refresh <candidateId> --new-revision --reason <text> --json'],
       }),
-      sub('undo', 'openfilm trial undo <opId> [--base-hash sha256:<64hex>] [--op-id <newOpId>] [--confirm <token>] [--json]', 'Undo a committed operation.', {
+      sub('undo', 'openfilm trial undo <opId> [--base-hash sha256:<64hex>] [--op-id <newOpId>] [--confirm <token>] [--note <text>] [--task <taskId>] [--task-id <taskId>] [--candidate-id <id>] [--json]', 'Undo a committed operation.', {
         sideEffects: HOST_WRITE, requires: 'host', examples: ['openfilm trial undo <opId> --json'],
       }),
     ],
@@ -671,6 +734,7 @@ export const FAMILIES = {
     subcommands: [
       sub('show', 'openfilm plan show [project] [--json]', 'Show the plan and its derived status.', { examples: ['openfilm plan show --json'] }),
       sub('check', 'openfilm plan check [project] [--coverage] [--json]', 'Check plan validity, expiry and approved-plan staleness.', {
+        details: ['An approved plan whose baseline changed fails with plan-stale (exit 3); a draft, rejected or expired plan keeps its own status.'],
         examples: ['openfilm plan check --json', 'openfilm plan check --coverage --json'],
       }),
       sub('answer', 'openfilm plan answer <questionId> <value> [project] [--multi a,b] [--json]', 'Answer an open plan question.', {
@@ -694,12 +758,23 @@ export const FAMILIES = {
     sideEffects: READONLY,
     requires: 'none',
     subcommands: [
-      sub('review', 'openfilm review [--json] [--ref <asset|path|film.html>] [--loudness <LUFS>]', 'Run the review.', {
+      sub('review', 'openfilm review [--ref <asset|path|film.html>] [--loudness <LUFS>] [--target <item>=<value>] [--no-probe] [--root <dir>] [--json]', 'Run the review and derive done status.', {
+        details: [
+          'Review items cover picture, sound, captions and delivery checks; the report derives done status from the measured film.',
+          '--target <item>= clears a CLI target override for that item; --no-probe skips media probing; --root defaults to the current project.',
+        ],
         examples: ['openfilm review --json'],
       }),
-      sub('waive', 'openfilm review waive <itemId> --reason <text>', 'Waive a review item with a reason.', { examples: ['openfilm review waive <itemId> --reason <text>'] }),
-      sub('unwaive', 'openfilm review unwaive <itemId>', 'Remove a waiver.', { examples: ['openfilm review unwaive <itemId>'] }),
-      sub('status', 'openfilm review status [--json]', 'Read the derived review status.', { examples: ['openfilm review status --json'] }),
+      sub('waive', 'openfilm review waive <itemId> --reason <text> [--root <dir>] [--json]', 'Waive a review item with a reason.', {
+        sideEffects: TASK_DRAFT, details: ['--reason is required.'],
+        examples: ['openfilm review waive <itemId> --reason <text> --json'],
+      }),
+      sub('unwaive', 'openfilm review unwaive <itemId> [--root <dir>] [--json]', 'Remove a waiver.', {
+        sideEffects: TASK_DRAFT, examples: ['openfilm review unwaive <itemId> --json'],
+      }),
+      sub('status', 'openfilm review status [--json] [--root <dir>]', 'Read the derived review status.', {
+        examples: ['openfilm review status --json'],
+      }),
     ],
   },
   experience: {
@@ -708,10 +783,15 @@ export const FAMILIES = {
     sideEffects: READONLY,
     requires: 'none',
     subcommands: [
-      sub('find', 'openfilm experience find --task <taskId> --query <text> [--limit <n>] [--home <dir>] [--json]', 'Search experience cards.', {
+      sub('find', 'openfilm experience find --task <taskId> --query <text> [--limit <n>] [--root <dir>] [--home <dir>] [--json]', 'Search experience cards.', {
+        details: [
+          '--query accepts plain text or a structure JSON object, for example {"text":"...","structure":{"cutOffsetSec":{"value":0.33,"tolerance":0.05},"shotSize":"medium","actionPhase":"reach"}}.',
+          '--home defaults to OPENFILM_EXPERIENCE_HOME, then <root>/.film/experience, then the project experience home.',
+        ],
         examples: ['openfilm experience find --task <taskId> --query <text> --json'],
       }),
-      sub('show', 'openfilm experience show <cardId> [--version <n>] [--home <dir>] [--json]', 'Show an experience card.', {
+      sub('show', 'openfilm experience show <cardId> [--version <n>] [--root <dir>] [--home <dir>] [--json]', 'Show an experience card.', {
+        details: ['Exit 0 on ok; 2 for invalid-argument, invalid-query or not-a-project; 1 for card-missing.'],
         examples: ['openfilm experience show <cardId> --json'],
       }),
     ],
@@ -723,6 +803,7 @@ export const FAMILIES = {
     requires: 'none',
     subcommands: [
       sub('doctor', 'openfilm auto-edit doctor --project <path> [--json]', 'Read-only report of host discovery, identity, project binding, protocol negotiation and capabilities.', {
+        details: ['Never writes run.json or the project and never sends a write request. Exit 0 for ok or partial, 2 for an unreadable project.'],
         examples: ['openfilm auto-edit doctor --project <path> --json'],
       }),
     ],
@@ -853,9 +934,17 @@ export function renderHelp(/** @type {string} */ family, { sub: subName, run = '
   if (family === 'plan' && !subName) {
     lines.push(named('openfilm plan show|check|answer|approve|reject|draft|candidates [options] [--json]'));
   } else if (family === 'review' && !subName) {
-    lines.push(named('openfilm review [--json] | waive | unwaive | status'));
+    lines.push(named('openfilm review [options] [--json] | waive | unwaive | status'));
   } else if (family === 'auto-edit') {
     lines.push(named('openfilm auto-edit doctor --project <path> [--json]'));
+  } else if (family === 'edit' && !subName) {
+    lines.push(named('openfilm edit <command> [options] [--json]'));
+  } else if (family === 'trial' && !subName) {
+    lines.push(named('openfilm trial <command> [options] [--json]'));
+  } else if (family === 'task' && subName === 'review') {
+    lines.push(named('openfilm task review run|assess|status [options] [--json]'));
+  } else if (family === 'task' && subName === 'deliver') {
+    lines.push(named('openfilm task deliver --task <taskId> --delivery-id <id> [--json]'));
   } else {
     const names = [...new Set(fam.subcommands.map((s) => s.name))];
     lines.push(named(`openfilm ${family} ${subName ?? `<${names.join('|')}>`} [options] [--json]`));
@@ -870,6 +959,7 @@ export function renderHelp(/** @type {string} */ family, { sub: subName, run = '
     lines.push(`  ${named(s.usage)}`);
     lines.push(`    ${s.summary}`);
     lines.push(`    side effects: ${s.sideEffects} · requires: ${s.requires}`);
+    for (const detail of s.details ?? []) lines.push(`    ${named(detail)}`);
   }
   if (subName && pick.length === 0) {
     lines.push(`  (no subcommand "${subName}")`);
@@ -880,8 +970,9 @@ export function renderHelp(/** @type {string} */ family, { sub: subName, run = '
     for (const ex of examples) lines.push(`  ${named(ex)}`);
   }
   if (family === 'edit' || family === 'trial') {
-    lines.push('', `Write flags: --base-hash, --base-rev, --op-id, --task, --task-id, --candidate-id, --confirm, --note, --dry-run.`);
+    lines.push('', 'Write flags: --base-hash, --base-rev, --op-id, --task, --task-id, --candidate-id, --confirm, --note, --dry-run, --json; --task-id is a deprecated alias of --task.');
   }
+  lines.push('', 'Global flags: --json, --help.');
   lines.push('', `Exit status: ${EXIT_STD}.`);
   return lines.join('\n');
 }

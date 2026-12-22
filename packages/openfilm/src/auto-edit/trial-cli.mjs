@@ -4,13 +4,17 @@
  * discard, refresh and undo. Proposals are immutable candidates that never touch film.html; commit goes through the
  * shared transaction and ledger (`commitFilm`), undo is the typed per-field inverse.
  *
- * JSON envelopes use schema `openfilm.trial/1`; success data fields are mirrored at the top level of the envelope
- * and error data fields are merged into both `error` and the top level. Exit codes follow the family contract:
+ * JSON output is one `openfilm.cli-result/2` line (SPEC-032 §5.8) whose `data` carries the `openfilm.trial/1`
+ * payload plus `data.familySchema`; the top-level `status` is `ok | partial | error` while the domain status stays in
+ * `data.status`. Error payload fields live in `error.details`. Exit codes follow the family contract:
  * 0 done, 1 rejected, 2 usage, 3 baseline conflict, 4 needs a person or the plan layer.
  */
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { AutoEditError, asAutoEditError, errorEnvelope, envelope, findProjectRoot, requireHash } from './core.mjs';
+import {
+  AutoEditError, asAutoEditError, cliError, cliResult, findProjectRoot, normalizeTaskFlags, requireHash,
+} from './core.mjs';
+import { renderHelp } from './command-registry.mjs';
 import {
   TRIAL_SCHEMA, createTrial, proposeCandidate, compareTrial, commitCandidate, getCandidate,
   trialStatus, listTrialCandidates, discardCandidate, refreshCandidate, generateOpId, candidateDestructive,
@@ -20,22 +24,7 @@ import { createHostClient } from './host-client.mjs';
 import { runUndo } from '../../plugins/edit/apply.mjs';
 import { prepareAuthorization, resolveHost, hostUnavailable } from '../../plugins/edit/gate.mjs';
 
-export const TRIAL_CLI_HELP = `openfilm trial <command> [options] [--json]
-
-  create --task <taskId> --base-hash sha256:<64hex> [--trial-id <id>] [--task-rev <n>]
-  propose <trialId> --ops <file|-> [--candidate-id <id>] [--task-id <id>]
-  preview <candidateId> [--timeline a:b] [--mode sheet,mix] [--task-id <id>] [--trial-id <id>]
-  compare <trialId> --targets base,cA,cB --anchor <clipId> --source-time <s> --before <s> --after <s>
-  commit <candidateId> [--base-hash sha256:<64hex>] [--op-id <id>] [--confirm <token>] [--note <text>]
-  status <trialId> [--task-id <id>]
-  list <trialId> [--task-id <id>]
-  discard <candidateId> [--task-id <id>] [--trial-id <id>] [--reason <text>]
-  refresh <candidateId> [--candidate-id <id>] [--task-id <id>] [--trial-id <id>]
-  undo <opId> [--base-hash sha256:<64hex>] [--op-id <newOpId>] [--confirm <token>] [--note <text>]
-
-  Candidates are immutable and never touch the main film; commit goes through the shared
-  transaction and ledger. Exit status: 0 done, 1 rejected, 2 usage, 3 baseline conflict,
-  4 needs a person or the plan layer (preserve-hit, needs-confirm, over-budget, undo-blocked).`;
+export const TRIAL_CLI_HELP = renderHelp('trial');
 
 /** @param {any} io */
 function outLine(io, line) {
@@ -136,19 +125,58 @@ async function readOpsFile(io, cwd, file) {
   }
 }
 
+/** Per-subcommand value flags. `--task` is canonical; `--task-id` is accepted as a deprecated alias. */
+const TRIAL_SPECS = {
+  create: { values: ['task', 'task-id', 'base-hash', 'trial-id', 'task-rev'] },
+  propose: { values: ['ops', 'candidate-id', 'parent', 'task', 'task-id'], allowPositionals: true },
+  preview: {
+    values: ['timeline', 'range', 'mode', 'target', 'task', 'task-id', 'trial-id', 'resolution', 'fps', 'mix-mode', 'subtitle-mode'],
+    flags: ['normalized'], allowPositionals: true,
+  },
+  compare: { values: ['targets', 'anchor', 'source-time', 'before', 'after', 'task', 'task-id'], allowPositionals: true },
+  status: { values: ['task', 'task-id'], allowPositionals: true },
+  list: { values: ['task', 'task-id'], allowPositionals: true },
+  discard: { values: ['task', 'task-id', 'trial-id', 'reason'], allowPositionals: true },
+  refresh: { values: ['candidate-id', 'task', 'task-id', 'trial-id', 'reason'], flags: ['new-revision'], allowPositionals: true },
+  commit: { values: ['base-hash', 'op-id', 'confirm', 'note', 'task', 'task-id', 'trial-id'], allowPositionals: true },
+  undo: { values: ['base-hash', 'op-id', 'confirm', 'note', 'task', 'task-id', 'candidate-id'], allowPositionals: true },
+};
+
+/**
+ * Parse `openfilm trial` arguments without reading the project. Exposed for the registry parser smoke test
+ * (SPEC-032 §5.8); required values are validated by `trialCli`.
+ * @param {string[]} argv
+ * @returns {{ sub: string, command: string, help: 'top' | 'sub' | false, json: boolean, opts: Record<string, any> }}
+ */
+export function parseTrialArgs(argv = []) {
+  const raw = Array.isArray(argv) ? argv.map(String) : [];
+  const json = raw.includes('--json');
+  const args = raw.filter((a) => a !== '--json');
+  const sub = args[0] ?? '';
+  const rest = args.slice(1);
+  if (!sub || sub === '--help' || sub === '-h' || sub === 'help') {
+    return { sub: 'trial', command: 'trial', help: 'top', json, opts: { _: [] } };
+  }
+  if (rest.includes('--help') || rest.includes('-h')) {
+    return { sub, command: `trial ${sub}`, help: 'sub', json, opts: { _: [] } };
+  }
+  const spec = /** @type {Record<string, { values?: string[], flags?: string[], allowPositionals?: boolean }>} */ (TRIAL_SPECS)[sub];
+  if (!spec) {
+    throw argError(`unknown trial subcommand "${sub}"; expected create, propose, preview, compare, commit, status, list, discard, refresh or undo`, 'subcommand', sub);
+  }
+  return { sub, command: `trial ${sub}`, help: false, json, opts: parseArgs(rest, spec) };
+}
+
+/** Map the domain result onto the CLI result envelope (`ok | partial | error`); domain status stays in `data`. */
 function successEnvelope(command, data) {
   const warnings = Array.isArray(data?.warnings) ? data.warnings : [];
-  const status = typeof data?.status === 'string' ? data.status : 'ok';
-  const ok = data?.ok !== false;
-  const base = envelope({ schema: TRIAL_SCHEMA, command, status, data, warnings, nextActions: Array.isArray(data?.nextActions) ? data.nextActions : [] });
-  return { ...data, ...base, ok };
+  const nextActions = Array.isArray(data?.nextActions) ? data.nextActions : [];
+  const status = data?.ok === false ? 'error' : data?.status === 'partial' || data?.status === 'unavailable' ? 'partial' : 'ok';
+  return cliResult({ command, status, data: { ...data, familySchema: TRIAL_SCHEMA }, warnings, nextActions });
 }
 
 function failureEnvelope(command, err) {
-  const errData = err.data && typeof err.data === 'object' && !Array.isArray(err.data) ? err.data : null;
-  const base = errorEnvelope({ schema: TRIAL_SCHEMA, command, error: err, data: errData });
-  const mergedError = { ...base.error, ...(errData ?? {}), code: base.error.code };
-  return { ...(errData ?? {}), ...base, error: mergedError };
+  return cliError({ command, error: err });
 }
 
 function hintsFor(err) {
@@ -209,22 +237,22 @@ export async function trialCli(argv = [], io = {}) {
   const raw = Array.isArray(argv) ? argv.map(String) : [];
   const json = raw.includes('--json');
   const args = raw.filter((a) => a !== '--json');
-  const sub = args[0] ?? '';
-  const rest = args.slice(1);
-  const command = sub ? `trial ${sub}` : 'trial';
+  const sub0 = args[0] ?? '';
+  let command = sub0 ? `trial ${sub0}` : 'trial';
   const cwd = /** @type {any} */ (io)?.cwd ?? process.cwd();
 
   try {
-    if (!sub || sub === '--help' || sub === '-h' || sub === 'help') {
-      if (json) outLine(io, JSON.stringify(envelope({ schema: TRIAL_SCHEMA, command: 'trial', data: { usage: TRIAL_CLI_HELP } })));
-      else outLine(io, TRIAL_CLI_HELP);
+    const parsed = parseTrialArgs(raw);
+    command = parsed.command;
+    if (parsed.help) {
+      if (parsed.help === 'top' && json) {
+        outLine(io, JSON.stringify(cliResult({ command: 'trial', data: { usage: TRIAL_CLI_HELP, familySchema: TRIAL_SCHEMA } })));
+      } else outLine(io, TRIAL_CLI_HELP);
       return 0;
     }
-    if (rest.includes('--help') || rest.includes('-h')) {
-      if (json) outLine(io, JSON.stringify(envelope({ schema: TRIAL_SCHEMA, command, data: { usage: TRIAL_CLI_HELP } })));
-      else outLine(io, TRIAL_CLI_HELP);
-      return 0;
-    }
+    const sub = parsed.sub;
+    const opts = parsed.opts;
+    const taskFlag = () => normalizeTaskFlags(opts);
 
     const root = findProjectRoot(cwd);
     const now = typeof io?.now === 'function' ? io.now() : typeof io?.now === 'number' ? io.now : Date.now();
@@ -259,8 +287,7 @@ export async function trialCli(argv = [], io = {}) {
     let exitCode = 0;
 
     if (sub === 'create') {
-      const opts = parseArgs(rest, { values: ['task', 'base-hash', 'trial-id', 'task-rev'] });
-      const taskId = opts.task;
+      const taskId = taskFlag();
       if (typeof taskId !== 'string' || !taskId) throw argError('create needs --task <taskId>', '--task');
       if (opts['base-hash'] === undefined) throw argError('create needs --base-hash sha256:<64hex>', '--base-hash');
       const baseHash = requireHash(opts['base-hash'], 'baseHash');
@@ -269,23 +296,16 @@ export async function trialCli(argv = [], io = {}) {
       data = { ok: true, ...result };
       human = `trial ${result.trialId} created for task ${result.taskId} at rev ${result.baseRev}`;
     } else if (sub === 'propose') {
-      const opts = parseArgs(rest, {
-        values: ['ops', 'candidate-id', 'task-id', 'parent'], flags: ['json'], allowPositionals: true,
-      });
       if (opts._.length !== 1) throw argError('propose needs exactly one <trialId>', 'trialId', opts._);
       if (opts.ops === undefined) throw argError('propose needs --ops <file|->', '--ops');
       const ops = await readOpsFile(io, cwd, opts.ops);
       const result = await proposeCandidate(root, {
-        trialId: opts._[0], taskId: opts['task-id'] ?? null, candidateId: opts['candidate-id'] ?? null,
+        trialId: opts._[0], taskId: taskFlag(), candidateId: opts['candidate-id'] ?? null,
         parentCandidateId: opts.parent ?? null, ops, now,
       });
       data = { ok: true, ...result };
       human = `candidate ${result.candidateId} proposed in trial ${result.trialId} (${result.candidateRev})`;
     } else if (sub === 'preview') {
-      const opts = parseArgs(rest, {
-        values: ['timeline', 'range', 'mode', 'task-id', 'trial-id', 'resolution', 'fps', 'mix-mode', 'subtitle-mode', 'target'],
-        flags: ['normalized', 'json'], allowPositionals: true,
-      });
       /** @type {string | null} */
       let candidateId = null;
       /** @type {string | null} */
@@ -298,7 +318,7 @@ export async function trialCli(argv = [], io = {}) {
       const previewOpts = {
         timelineRange: opts.timeline ?? opts.range ?? null,
         mode: opts.mode ?? 'sheet,mix',
-        taskId: opts['task-id'] ?? null,
+        taskId: taskFlag(),
         trialId: opts['trial-id'] ?? null,
         now,
         ...(typeof io?.render === 'function' ? { render: io.render } : {}),
@@ -320,9 +340,6 @@ export async function trialCli(argv = [], io = {}) {
       human = lines.join('\n');
       exitCode = data.ok === false ? 1 : 0;
     } else if (sub === 'compare') {
-      const opts = parseArgs(rest, {
-        values: ['targets', 'anchor', 'source-time', 'before', 'after', 'task-id'], flags: ['json'], allowPositionals: true,
-      });
       if (opts._.length !== 1) throw argError('compare needs exactly one <trialId>', 'trialId', opts._);
       const targets = typeof opts.targets === 'string' && opts.targets.trim()
         ? opts.targets.split(',').map((/** @type {string} */ t) => t.trim()).filter(Boolean) : undefined;
@@ -335,7 +352,7 @@ export async function trialCli(argv = [], io = {}) {
       const after = numberArg(opts.after, '--after');
       if (before !== undefined) anchor.before = before;
       if (after !== undefined) anchor.after = after;
-      const result = await compareTrial(root, { trialId: opts._[0], taskId: opts['task-id'] ?? null, targets, anchor });
+      const result = await compareTrial(root, { trialId: opts._[0], taskId: taskFlag(), targets, anchor });
       data = { ...result, ok: result.ok !== false };
       const lines = [`anchor ${result.anchor.clipId} @ ${result.anchor.sourceTime} s`];
       for (const t of result.targets ?? []) {
@@ -345,9 +362,8 @@ export async function trialCli(argv = [], io = {}) {
       }
       human = lines.join('\n');
     } else if (sub === 'status') {
-      const opts = parseArgs(rest, { values: ['task-id'], flags: ['json'], allowPositionals: true });
       if (opts._.length !== 1) throw argError('status needs exactly one <trialId>', 'trialId', opts._);
-      const result = await trialStatus(root, opts._[0], { taskId: opts['task-id'] ?? null });
+      const result = await trialStatus(root, opts._[0], { taskId: taskFlag() });
       data = { ok: true, ...result };
       const lines = [
         `trial ${result.trialId} task ${result.taskId} status ${result.status} base ${result.baseRev}${result.stale ? ' (stale)' : ''}`,
@@ -355,39 +371,33 @@ export async function trialCli(argv = [], io = {}) {
       ];
       human = lines.join('\n');
     } else if (sub === 'list') {
-      const opts = parseArgs(rest, { values: ['task-id'], flags: ['json'], allowPositionals: true });
       if (opts._.length !== 1) throw argError('list needs exactly one <trialId>', 'trialId', opts._);
-      const candidates = await listTrialCandidates(root, opts._[0], { taskId: opts['task-id'] ?? null });
+      const candidates = await listTrialCandidates(root, opts._[0], { taskId: taskFlag() });
       data = { ok: true, trialId: opts._[0], candidates, count: candidates.length };
       human = candidates.length
         ? candidates.map((/** @type {any} */ c) => `${c.candidateId}  ${c.state}  ${c.candidateRev ?? ''}${c.parentCandidateId ? `  <- ${c.parentCandidateId}` : ''}`).join('\n')
         : 'no candidates';
     } else if (sub === 'discard') {
-      const opts = parseArgs(rest, { values: ['task-id', 'trial-id', 'reason'], flags: ['json'], allowPositionals: true });
       if (opts._.length !== 1) throw argError('discard needs exactly one <candidateId>', 'candidateId', opts._);
       const result = await discardCandidate(root, opts._[0], {
-        taskId: opts['task-id'] ?? null, trialId: opts['trial-id'] ?? null, reason: opts.reason ?? null, now,
+        taskId: taskFlag(), trialId: opts['trial-id'] ?? null, reason: opts.reason ?? null, now,
       });
       data = { ok: true, ...result };
       human = `candidate ${result.candidateId} ${result.state}`;
     } else if (sub === 'refresh') {
-      const opts = parseArgs(rest, { values: ['candidate-id', 'task-id', 'trial-id'], flags: ['json'], allowPositionals: true });
       if (opts._.length !== 1) throw argError('refresh needs exactly one <candidateId>', 'candidateId', opts._);
       const oldId = opts._[0];
       const result = await refreshCandidate(root, oldId, {
-        taskId: opts['task-id'] ?? null, trialId: opts['trial-id'] ?? null, candidateId: opts['candidate-id'] ?? null, now,
+        taskId: taskFlag(), trialId: opts['trial-id'] ?? null, candidateId: opts['candidate-id'] ?? null, now,
       });
       data = { ok: true, previousCandidateId: oldId, ...result };
       human = `candidate ${result.candidateId} refreshed from ${oldId} (base ${result.baseRev})`;
     } else if (sub === 'commit') {
-      const opts = parseArgs(rest, {
-        values: ['base-hash', 'op-id', 'confirm', 'note', 'task-id', 'trial-id'], flags: ['json'], allowPositionals: true,
-      });
       if (opts._.length !== 1) throw argError('commit needs exactly one <candidateId>', 'candidateId', opts._);
       const candidateId = opts._[0];
       const opId = opts['op-id'] ?? generateOpId(now);
       const requestedBase = opts['base-hash'] !== undefined ? requireHash(opts['base-hash'], 'baseHash') : null;
-      const c = await getCandidate(root, { id: candidateId, taskId: opts['task-id'] ?? null, trialId: opts['trial-id'] ?? null });
+      const c = await getCandidate(root, { id: candidateId, taskId: taskFlag(), trialId: opts['trial-id'] ?? null });
       /** @type {any} */
       const callArgs = {
         candidateId, taskId: c.taskId, trialId: c.trialId, opId, now,
@@ -433,10 +443,8 @@ export async function trialCli(argv = [], io = {}) {
       data = { ok: true, ...result, warnings: Array.isArray(result.warnings) ? result.warnings.map((/** @type {any} */ w) => (typeof w === 'string' ? w : w?.code ?? String(w))) : [] };
       human = `committed ${candidateId} as ${result.opId}  rev ${result.filmRev}${result.replayed ? '  replayed' : ''}`;
     } else if (sub === 'undo') {
-      const opts = parseArgs(rest, {
-        values: ['base-hash', 'op-id', 'confirm', 'note', 'task-id', 'candidate-id'], flags: ['json'], allowPositionals: true,
-      });
       if (opts._.length !== 1) throw argError('undo needs exactly one <opId>', 'opId', opts._);
+      taskFlag();
       if (usesHostClient()) {
         const client = await hostClient();
         /** @type {any} */
@@ -453,8 +461,6 @@ export async function trialCli(argv = [], io = {}) {
         });
       }
       human = `undo ${data.undoOf ?? opts._[0]} as ${data.opId}  rev ${data.filmRev}${data.replayed ? '  replayed' : ''}`;
-    } else {
-      throw argError(`unknown trial subcommand "${sub}"; expected create, propose, preview, compare, commit, status, list, discard, refresh or undo`, 'subcommand', sub);
     }
 
     if (json) outLine(io, JSON.stringify(successEnvelope(command, data)));

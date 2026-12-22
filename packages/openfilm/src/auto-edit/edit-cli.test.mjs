@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { filmHtml, readFilmFile } from '../film-doc.mjs';
 import { filmHashOf, filmRevOf } from './core.mjs';
 import { readOpsLedger } from './commit.mjs';
+import { ACTIONS, renderHelp } from './command-registry.mjs';
 import { editCli, EDIT_CLI_SCHEMA } from './edit-cli.mjs';
 import { confirmToken } from '../auto-edit/edits.mjs';
 import { createTask, TASK_INPUT_SCHEMA } from './tasks.mjs';
@@ -84,7 +85,7 @@ async function ledgerOf(root) {
 async function writeOk(root, argv, host, extra = []) {
   const dry = await run(root, [...argv, '--dry-run']);
   assert.equal(dry.code, 0, `dry-run of ${argv.join(' ')} failed: ${JSON.stringify(dry.env?.error)}`);
-  const token = dry.env.confirm?.token ?? null;
+  const token = dry.env.data?.confirm?.token ?? null;
   const res = await run(root, [...argv, ...(token ? ['--confirm', token] : []), ...extra], host);
   assert.equal(res.code, 0, `${argv.join(' ')} failed: ${JSON.stringify(res.env?.error)}`);
   return res;
@@ -110,15 +111,20 @@ test('edit help and usage errors: exit 2 for bad args/JSON/missing --base-hash, 
   try {
     const help = await runText(root, []);
     assert.equal(help.code, 0);
+    assert.equal(help.out[0], renderHelp('edit'));
     assert.match(help.out[0], /^openfilm edit <command>/);
     assert.equal((await runText(root, ['help'])).code, 0);
     assert.match((await runText(root, ['--help'])).out[0], /openfilm edit <command>/);
     const noSub = await run(root, ['bogus']);
     assert.equal(noSub.code, 2);
-    assert.equal(noSub.env.schema, EDIT_CLI_SCHEMA);
+    assert.equal(noSub.env.schema, 'openfilm.cli-result/2');
     assert.equal(noSub.env.ok, false);
+    assert.equal(noSub.env.status, 'error');
+    assert.equal(noSub.env.data, null);
     assert.equal(noSub.env.error.code, 'usage');
+    assert.equal(noSub.env.error.exitCode, 2);
     assert.equal(noSub.env.command, 'edit bogus');
+    assert.ok(noSub.env.nextActions.length > 0 && noSub.env.nextActions.every((a) => a && ACTIONS[a.id]));
     const badFlag = await runText(root, ['move', 'face', '--at', '1', '--nope']);
     assert.equal(badFlag.code, 2);
     assert.match(badFlag.err[0], /usage: unknown option --nope/);
@@ -149,12 +155,12 @@ test('input grammar (SPEC-032 §5.1): bare ops array, invalid-input structure er
     for (const sub of ['apply', 'diff', 'gate']) {
       const res = await run(root, [sub, '-', ...(sub === 'apply' ? ['--dry-run'] : [])], { stdin: JSON.stringify(MOVE_FACE) });
       assert.equal(res.code, 0, `${sub} bare array: ${JSON.stringify(res.env?.error)}`);
-      assert.equal(res.env.changed.some((c) => c.id === 'face'), true, sub);
+      assert.equal(res.env.data.changed.some((c) => c.id === 'face'), true, sub);
     }
     /* {ops:[...]} keeps working */
     const wrapped = await run(root, ['apply', '-', '--dry-run'], { stdin: JSON.stringify({ ops: MOVE_FACE }) });
     assert.equal(wrapped.code, 0);
-    assert.equal(wrapped.env.changed.some((c) => c.id === 'face'), true);
+    assert.equal(wrapped.env.data.changed.some((c) => c.id === 'face'), true);
 
     /* syntax error vs structure error */
     const syntax = await run(root, ['apply', '-'], { stdin: '{"ops": [' });
@@ -213,33 +219,35 @@ test('apply --dry-run: diff classes, destructive list, deterministic confirm tok
     const a = await run(root, ['apply', '-', '--base-hash', BASE_HASH, '--dry-run'], { stdin: JSON.stringify(input) });
     assert.equal(a.code, 0);
     assert.equal(a.env.ok, true);
-    assert.equal(a.env.schema, EDIT_CLI_SCHEMA);
-    assert.equal(a.env.dryRun, true);
-    assert.equal(a.env.filmHash, BASE_HASH);
-    assert.equal(a.env.filmRev, filmRevOf(BASE_HASH));
-    assert.deepEqual(a.env.diff.removed.map((e) => e.id), ['door']);
-    assert.equal(a.env.diff.kept.includes('face'), true);
-    assert.equal(a.env.destructive[0].id, 'door');
-    assert.equal(a.env.destructive[0].kind, 'removed');
-    assert.equal(a.env.confirm.required, true);
-    assert.equal(a.env.confirm.token.length, 12);
-    assert.equal(a.env.confirm.token, confirmToken(BASE_HASH, REMOVE_DOOR));
+    assert.equal(a.env.schema, 'openfilm.cli-result/2');
+    assert.deepEqual(Object.keys(a.env).sort(), ['command', 'data', 'nextActions', 'ok', 'schema', 'status', 'warnings']);
+    assert.equal(a.env.data.familySchema, EDIT_CLI_SCHEMA);
+    assert.equal(a.env.data.dryRun, true);
+    assert.equal(a.env.data.filmHash, BASE_HASH);
+    assert.equal(a.env.data.filmRev, filmRevOf(BASE_HASH));
+    assert.deepEqual(a.env.data.diff.removed.map((e) => e.id), ['door']);
+    assert.equal(a.env.data.diff.kept.includes('face'), true);
+    assert.equal(a.env.data.destructive[0].id, 'door');
+    assert.equal(a.env.data.destructive[0].kind, 'removed');
+    assert.equal(a.env.data.confirm.required, true);
+    assert.equal(a.env.data.confirm.token.length, 12);
+    assert.equal(a.env.data.confirm.token, confirmToken(BASE_HASH, REMOVE_DOOR));
     assert.deepEqual(a.env.warnings, ['no-plan']);
     assert.equal((await filmOf(root)).hash, BASE_HASH);
     assert.equal(existsSync(join(root, '.film', 'ops.jsonl')), false);
     const b = await run(root, ['apply', '-', '--dry-run'], { stdin: JSON.stringify(input) });
-    assert.equal(b.env.confirm.token, a.env.confirm.token);
+    assert.equal(b.env.data.confirm.token, a.env.data.confirm.token);
     const human = await runText(root, ['diff', '-'], { stdin: JSON.stringify({ ops: MOVE_FACE }) });
     assert.equal(human.code, 0);
     assert.match(human.out[0], /moved: face/);
     const gated = await run(root, ['gate', '-'], { stdin: JSON.stringify({ ops: REMOVE_DOOR, baseHash: `sha256:${'0'.repeat(64)}` }) });
     assert.equal(gated.code, 0);
-    assert.equal(gated.env.base.stale, true);
-    assert.equal(gated.env.base.match, false);
-    assert.equal(gated.env.base.filmHash, BASE_HASH);
-    assert.equal(gated.env.destructive.length, 1);
-    assert.equal(gated.env.host.available, false);
-    assert.equal(gated.env.preserve.status, 'absent');
+    assert.equal(gated.env.data.base.stale, true);
+    assert.equal(gated.env.data.base.match, false);
+    assert.equal(gated.env.data.base.filmHash, BASE_HASH);
+    assert.equal(gated.env.data.destructive.length, 1);
+    assert.equal(gated.env.data.host.available, false);
+    assert.equal(gated.env.data.preserve.status, 'absent');
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -257,9 +265,9 @@ test('apply strict write: needs-confirm (4), confirm token, ledger audit fields,
     const unconfirmed = await run(root, ['apply', tmp, '--base-hash', BASE_HASH], { authorize: HOST });
     assert.equal(unconfirmed.code, 4);
     assert.equal(unconfirmed.env.error.code, 'needs-confirm');
-    assert.equal(unconfirmed.env.error.confirm.token, token);
-    assert.equal(unconfirmed.env.error.confirm.required, true);
-    assert.equal(unconfirmed.env.confirm.token, token);
+    assert.equal(unconfirmed.env.error.details.confirm.token, token);
+    assert.equal(unconfirmed.env.error.details.confirm.required, true);
+    assert.equal(unconfirmed.env.error.details.confirm.token, token);
     assert.equal((await filmOf(root)).hash, BASE_HASH);
     assert.equal((await ledgerOf(root)).length, 0);
     const wrong = await run(root, ['apply', tmp, '--base-hash', BASE_HASH, '--confirm', '000000000000'], { authorize: HOST });
@@ -268,19 +276,19 @@ test('apply strict write: needs-confirm (4), confirm token, ledger audit fields,
     const done = await run(root, ['apply', tmp, '--base-hash', BASE_HASH, '--confirm', token, '--note', 'cut door shot'], { authorize: HOST, env: { OPENFILM_AGENT: 'a1' } });
     assert.equal(done.code, 0);
     assert.equal(done.env.ok, true);
-    assert.equal(done.env.replayed, false);
-    assert.equal(done.env.rebased, false);
-    assert.equal(done.env.cas, 'hash');
-    assert.equal(done.env.opId, 'op_door_1');
-    assert.equal(done.env.baseHash, BASE_HASH);
-    assert.equal(done.env.baseRev, filmRevOf(BASE_HASH));
+    assert.equal(done.env.data.replayed, false);
+    assert.equal(done.env.data.rebased, false);
+    assert.equal(done.env.data.cas, 'hash');
+    assert.equal(done.env.data.opId, 'op_door_1');
+    assert.equal(done.env.data.baseHash, BASE_HASH);
+    assert.equal(done.env.data.baseRev, filmRevOf(BASE_HASH));
     const after = await filmOf(root);
-    assert.equal(done.env.filmHash, after.hash);
-    assert.equal(done.env.filmRev, after.rev);
+    assert.equal(done.env.data.filmHash, after.hash);
+    assert.equal(done.env.data.filmRev, after.rev);
     assert.equal(after.value.tracks[0].clips.some((c) => c.id === 'door'), false);
-    assert.deepEqual(done.env.changed.map((c) => [c.id, c.kind]), [['door', 'removed']]);
-    assert.equal(done.env.decision.mode, 'copilot');
-    assert.equal(done.env.actor, 'agent:a1');
+    assert.deepEqual(done.env.data.changed.map((c) => [c.id, c.kind]), [['door', 'removed']]);
+    assert.equal(done.env.data.decision.mode, 'copilot');
+    assert.equal(done.env.data.actor, 'agent:a1');
     const ledger = await ledgerOf(root);
     assert.equal(ledger.length, 1);
     const ev = ledger[0];
@@ -289,7 +297,7 @@ test('apply strict write: needs-confirm (4), confirm token, ledger audit fields,
     assert.equal(ev.baseHash, BASE_HASH);
     assert.equal(ev.filmHash, after.hash);
     assert.equal(ev.note, 'cut door shot');
-    assert.equal(ev.actor, done.env.actor);
+    assert.equal(ev.actor, done.env.data.actor);
     assert.equal(ev.destructive.length, 1);
     assert.ok(ev.requestHash);
     assert.ok(ev.opsHash);
@@ -297,8 +305,8 @@ test('apply strict write: needs-confirm (4), confirm token, ledger audit fields,
     /* replay: same opId + same request -> replayed true, no second ledger line */
     const replay = await run(root, ['apply', tmp, '--base-hash', BASE_HASH], { authorize: HOST });
     assert.equal(replay.code, 0);
-    assert.equal(replay.env.replayed, true);
-    assert.equal(replay.env.filmHash, after.hash);
+    assert.equal(replay.env.data.replayed, true);
+    assert.equal(replay.env.data.filmHash, after.hash);
     assert.equal((await ledgerOf(root)).length, 1);
     /* same opId, different ops -> opid-reused exit 2 */
     await writeFile(tmp, JSON.stringify({ opId: 'op_door_1', baseHash: BASE_HASH, ops: MOVE_FACE }));
@@ -320,31 +328,31 @@ test('base-stale (3), --rebase expect guards (guard-failed 3), track-layout refu
     const stale = await run(root, ['apply', '-', '--base-hash', BASE_HASH, '--op-id', 'op_stale'], { stdin: JSON.stringify({ ops: MOVE_FACE }), ...host });
     assert.equal(stale.code, 3);
     assert.equal(stale.env.error.code, 'base-stale');
-    assert.equal(stale.env.error.filmHash, current.hash);
-    assert.equal(stale.env.error.filmRev, current.rev);
-    assert.equal(stale.env.filmHash, current.hash);
+    assert.equal(stale.env.error.details.filmHash, current.hash);
+    assert.equal(stale.env.error.details.filmRev, current.rev);
+    assert.equal(stale.env.data, null);
     assert.equal((await filmOf(root)).hash, current.hash);
     /* rebase without a guard for the named clip */
     const noGuard = await run(root, ['apply', '-', '--base-hash', BASE_HASH, '--op-id', 'op_rb_0', '--rebase'], { stdin: JSON.stringify({ ops: MOVE_FACE }), ...host });
     assert.equal(noGuard.code, 3);
     assert.equal(noGuard.env.error.code, 'guard-failed');
-    assert.equal(noGuard.env.error.failed[0].clipId, 'face');
-    assert.equal(noGuard.env.error.failed[0].field, 'expect');
+    assert.equal(noGuard.env.error.details.failed[0].clipId, 'face');
+    assert.equal(noGuard.env.error.details.failed[0].field, 'expect');
     /* rebase with a wrong guard */
     const wrongGuard = await run(root, ['apply', '-', '--base-hash', BASE_HASH, '--op-id', 'op_rb_1', '--rebase'], {
       stdin: JSON.stringify({ ops: MOVE_FACE, expect: { face: { src: 'assets/talk.mp4', at: 5 } } }), ...host,
     });
     assert.equal(wrongGuard.code, 3);
     assert.equal(wrongGuard.env.error.code, 'guard-failed');
-    assert.deepEqual(wrongGuard.env.error.failed.map((f) => [f.clipId, f.field]), [['face', 'at']]);
+    assert.deepEqual(wrongGuard.env.error.details.failed.map((f) => [f.clipId, f.field]), [['face', 'at']]);
     /* rebase with guards matching the current film */
     const ok = await run(root, ['apply', '-', '--base-hash', BASE_HASH, '--op-id', 'op_rb_2', '--rebase'], {
       stdin: JSON.stringify({ ops: MOVE_FACE, expect: { face: { src: 'assets/talk.mp4', at: 0, time: [2, 10.73], track: 0 } } }), ...host,
     });
     assert.equal(ok.code, 0);
-    assert.equal(ok.env.rebased, true);
-    assert.equal(ok.env.requestedBaseHash, BASE_HASH);
-    assert.equal(ok.env.baseHash, current.hash);
+    assert.equal(ok.env.data.rebased, true);
+    assert.equal(ok.env.data.requestedBaseHash, BASE_HASH);
+    assert.equal(ok.env.data.baseHash, current.hash);
     const rebased = await filmOf(root);
     assert.equal(rebased.value.tracks[0].clips.find((c) => c.id === 'face').at, 1);
     assert.equal(rebased.value.tracks[1].clips.find((c) => c.id === 'a2').at, 1);
@@ -373,16 +381,16 @@ test('--base-rev only is rev-only CAS: forces copilot with warnings, wrong rev i
     await writeFile(tmp, JSON.stringify({ ops: MOVE_FACE }));
     const ok = await run(root, ['apply', tmp, '--base-rev', filmRevOf(BASE_HASH), '--op-id', 'op_rev_1'], autopilotHost);
     assert.equal(ok.code, 0);
-    assert.equal(ok.env.cas, 'rev-only');
-    assert.equal(ok.env.rebased, false);
-    assert.equal(ok.env.decision.mode, 'copilot');
+    assert.equal(ok.env.data.cas, 'rev-only');
+    assert.equal(ok.env.data.rebased, false);
+    assert.equal(ok.env.data.decision.mode, 'copilot');
     assert.ok(ok.env.warnings.includes('rev-only-cas'));
     assert.ok(ok.env.warnings.includes('autopilot-requires-base-hash'));
     const after = await filmOf(root);
     const stale = await run(root, ['apply', tmp, '--base-rev', filmRevOf(BASE_HASH), '--op-id', 'op_rev_2'], autopilotHost);
     assert.equal(stale.code, 3);
     assert.equal(stale.env.error.code, 'base-stale');
-    assert.equal(stale.env.error.filmRev, after.rev);
+    assert.equal(stale.env.error.details.filmRev, after.rev);
     const mismatch = await run(root, ['apply', tmp, '--base-hash', BASE_HASH, '--base-rev', '0123456789abcdef', '--op-id', 'op_rev_3'], autopilotHost);
     assert.equal(mismatch.code, 2);
     assert.equal(mismatch.env.error.code, 'usage');
@@ -399,8 +407,8 @@ test('autopilot budget: destructive within budget writes and records decision, o
     const t0 = Date.UTC(2026, 11, 17, 9, 0, 0);
     const first = await run(root, ['apply', '-', '--base-hash', BASE_HASH, '--op-id', 'op_auto_1'], { stdin: JSON.stringify({ ops: REMOVE_DOOR }), ...autopilotHost, now: t0 });
     assert.equal(first.code, 0);
-    assert.equal(first.env.decision.mode, 'autopilot');
-    assert.equal(first.env.decision.budget.maxDestructiveOps, 1);
+    assert.equal(first.env.data.decision.mode, 'autopilot');
+    assert.equal(first.env.data.decision.budget.maxDestructiveOps, 1);
     const after1 = await filmOf(root);
     const ledger = await ledgerOf(root);
     assert.equal(ledger[0].decision.mode, 'autopilot');
@@ -409,13 +417,13 @@ test('autopilot budget: destructive within budget writes and records decision, o
     const over = await run(root, ['apply', '-', '--base-hash', after1.hash, '--op-id', 'op_auto_2'], { stdin: JSON.stringify({ ops: REMOVE_FACE }), ...autopilotHost, now: t0 + 1000 });
     assert.equal(over.code, 4);
     assert.equal(over.env.error.code, 'over-budget');
-    assert.equal(over.env.error.quota, 1);
-    assert.equal(over.env.error.usage, 1);
+    assert.equal(over.env.error.details.quota, 1);
+    assert.equal(over.env.error.details.usage, 1);
     assert.equal((await filmOf(root)).hash, after1.hash);
     /* non-destructive edit still goes through under autopilot */
     const move = await run(root, ['apply', '-', '--base-hash', after1.hash, '--op-id', 'op_auto_3'], { stdin: JSON.stringify({ ops: MOVE_FACE }), ...autopilotHost, now: t0 + 2000 });
     assert.equal(move.code, 0);
-    assert.equal(move.env.decision.mode, 'autopilot');
+    assert.equal(move.env.data.decision.mode, 'autopilot');
     /* settings say autopilot but the host grants only copilot: destructive needs a person */
     const copilotHost = { authorize: async (req) => ({ allowed: true, mode: 'copilot', actor: req.actor }) };
     const after2 = await filmOf(root);
@@ -431,7 +439,7 @@ test('autopilot budget: destructive within budget writes and records decision, o
     const hc = await run(root, ['apply', '-', '--base-hash', after2.hash, '--op-id', 'op_auto_6'], { stdin: JSON.stringify({ ops: REMOVE_FACE }), ...hostConfirm });
     assert.equal(hc.code, 4);
     assert.equal(hc.env.error.code, 'needs-confirm');
-    assert.equal(hc.env.error.confirm.token, confirmToken(after2.hash, REMOVE_FACE));
+    assert.equal(hc.env.error.details.confirm.token, confirmToken(after2.hash, REMOVE_FACE));
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -442,20 +450,20 @@ test('preserve: approved plan preserve[] refuses removal and source-range shrink
     await writePlan(root, [{ clipId: 'a2', sourceRange: [8, 11], reason: 'voice' }]);
     const remove = await run(root, ['apply', '-', '--base-hash', BASE_HASH, '--op-id', 'op_p_1', '--dry-run'], { stdin: JSON.stringify({ ops: [{ op: 'remove', clip: 'a2' }] }) });
     assert.equal(remove.code, 0);
-    assert.equal(remove.env.preserveHits[0].clipId, 'a2');
-    assert.equal(remove.env.preserveHits[0].reason, 'removed');
+    assert.equal(remove.env.data.preserveHits[0].clipId, 'a2');
+    assert.equal(remove.env.data.preserveHits[0].reason, 'removed');
     assert.deepEqual(remove.env.warnings, []);
     const blocked = await run(root, ['apply', '-', '--base-hash', BASE_HASH, '--op-id', 'op_p_1', '--confirm', confirmToken(BASE_HASH, [{ op: 'remove', clip: 'a2' }])], { stdin: JSON.stringify({ ops: [{ op: 'remove', clip: 'a2' }] }), ...host });
     assert.equal(blocked.code, 4);
     assert.equal(blocked.env.error.code, 'preserve-hit');
-    assert.equal(blocked.env.error.hits[0].clipId, 'a2');
-    assert.equal(blocked.env.preserveHits.length, 1);
+    assert.equal(blocked.env.error.details.hits[0].clipId, 'a2');
+    assert.equal(blocked.env.error.details.preserveHits.length, 1);
     assert.equal((await filmOf(root)).hash, BASE_HASH);
     /* trim that shrinks the source coverage below [8, 11] */
     const trim = await run(root, ['apply', '-', '--base-hash', BASE_HASH, '--op-id', 'op_p_2'], { stdin: JSON.stringify({ ops: [{ op: 'props', edits: [{ clip: 'a2', prop: 'end', value: 10.5 }] }] }), ...host });
     assert.equal(trim.code, 4);
     assert.equal(trim.env.error.code, 'preserve-hit');
-    assert.equal(trim.env.error.preserveHits[0].reason, 'source-range');
+    assert.equal(trim.env.error.details.preserveHits[0].reason, 'source-range');
     /* unrelated edit passes and keeps preserve quiet */
     const ok = await run(root, ['apply', '-', '--base-hash', BASE_HASH, '--op-id', 'op_p_3'], { stdin: JSON.stringify({ ops: MOVE_FACE }), ...host });
     assert.equal(ok.code, 0);
@@ -465,7 +473,7 @@ test('preserve: approved plan preserve[] refuses removal and source-range shrink
     const draft = await run(root, ['apply', '-', '--base-hash', after.hash, '--op-id', 'op_p_4', '--dry-run'], { stdin: JSON.stringify({ ops: [{ op: 'remove', clip: 'a2' }] }) });
     assert.equal(draft.code, 0);
     assert.deepEqual(draft.env.warnings, ['plan-not-approved']);
-    assert.equal(draft.env.preserveHits.length, 0);
+    assert.equal(draft.env.data.preserveHits.length, 0);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -484,7 +492,7 @@ test('locked tracks: locking is allowed, moving/naming clips on a locked track a
     assert.equal(move.code, 1);
     assert.equal(move.env.error.code, 'locked-track');
     assert.match(move.env.error.message, /^Track 1 is locked/);
-    assert.equal(move.env.error.track, 1);
+    assert.equal(move.env.error.details.track, 1);
     /* moving a clip from track 2 onto the locked track 1 is refused too */
     const onto = await run(root, ['move', 'a2', '--at', '0', '--track', '1', '--op-id', 'op_lock_3'], host);
     assert.equal(onto.code, 1);
@@ -497,8 +505,8 @@ test('locked tracks: locking is allowed, moving/naming clips on a locked track a
     /* gate reports the violation without throwing */
     const gate = await run(root, ['gate', '-'], { stdin: JSON.stringify({ ops: MOVE_FACE }) });
     assert.equal(gate.code, 0);
-    assert.equal(gate.env.locked.ok, false);
-    assert.equal(gate.env.locked.violations[0].message, 'Track 1 is locked');
+    assert.equal(gate.env.data.locked.ok, false);
+    assert.equal(gate.env.data.locked.violations[0].message, 'Track 1 is locked');
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -515,37 +523,37 @@ test('subcommands translate to applyOps ops: move/ripple, trim, split, remove, s
     /* ripple: moving face earlier pulls door along by the same delta */
     const ripple = await run(root, ['move', 'face', '--at', '0.5', '--ripple', '--op-id', 'op_rip'], host);
     assert.equal(ripple.code, 0);
-    assert.equal(ripple.env.translated.length, 2);
+    assert.equal(ripple.env.data.translated.length, 2);
     film = await filmOf(root);
     assert.equal(film.value.tracks[0].clips.find((c) => c.id === 'face').at, 0.5);
     assert.equal(film.value.tracks[0].clips.find((c) => c.id === 'door').at, 9);
     /* trim --start/--end (shortening is destructive: the token comes from a dry run) */
     const trimDry = await run(root, ['trim', 'face', '--start', '1.5', '--end', '9.25', '--dry-run']);
     assert.equal(trimDry.code, 0);
-    assert.equal(trimDry.env.destructive[0].kind, 'shortened');
-    assert.equal(trimDry.env.confirm.required, true);
-    const trim = await run(root, ['trim', 'face', '--start', '1.5', '--end', '9.25', '--op-id', 'op_trim', '--confirm', trimDry.env.confirm.token], host);
+    assert.equal(trimDry.env.data.destructive[0].kind, 'shortened');
+    assert.equal(trimDry.env.data.confirm.required, true);
+    const trim = await run(root, ['trim', 'face', '--start', '1.5', '--end', '9.25', '--op-id', 'op_trim', '--confirm', trimDry.env.data.confirm.token], host);
     assert.equal(trim.code, 0);
     film = await filmOf(root);
     assert.deepEqual(film.value.tracks[0].clips.find((c) => c.id === 'face').time, [1.5, 9.25]);
     /* split at a timeline second: at/time/restTime computed from clip at/time/speed; rest id is minted */
     const split = await writeOk(root, ['split', 'face', '--at', '4', '--op-id', 'op_split'], host);
-    assert.equal(split.env.translated[0].op, 'split');
-    assert.equal(split.env.translated[0].at, 4);
-    assert.equal(split.env.translated[0].time[1], split.env.translated[0].restTime[0]);
+    assert.equal(split.env.data.translated[0].op, 'split');
+    assert.equal(split.env.data.translated[0].at, 4);
+    assert.equal(split.env.data.translated[0].time[1], split.env.data.translated[0].restTime[0]);
     film = await filmOf(root);
     const faceParts = film.value.tracks[0].clips.filter((c) => c.src === 'assets/talk.mp4' || (c.id ?? '').startsWith('face'));
     assert.equal(faceParts.length >= 2, true);
     const right = film.value.tracks[0].clips.find((c) => c.id !== 'face' && c.at === 4);
     assert.ok(right, 'right half starts at the split time on the timeline');
-    assert.equal(right.time[0], split.env.translated[0].restTime[0]);
+    assert.equal(right.time[0], split.env.data.translated[0].restTime[0]);
     /* split with explicit restId and outside the clip -> op-invalid */
     const badSplit = await run(root, ['split', 'door', '--at', '100', '--op-id', 'op_split_bad'], host);
     assert.equal(badSplit.code, 1);
     assert.equal(badSplit.env.error.code, 'op-invalid');
     /* speed 2 writes speed (shortens: destructive); speed 1 removes the field */
     const speed = await writeOk(root, ['speed', 'a2', '2', '--op-id', 'op_speed'], host);
-    assert.equal(speed.env.destructive[0].kind, 'shortened');
+    assert.equal(speed.env.data.destructive[0].kind, 'shortened');
     film = await filmOf(root);
     assert.equal(film.value.tracks[1].clips.find((c) => c.id === 'a2').speed, 2);
     const reset = await writeOk(root, ['speed', 'a2', '1', '--op-id', 'op_speed_1'], host);
@@ -561,14 +569,14 @@ test('subcommands translate to applyOps ops: move/ripple, trim, split, remove, s
     const muted = await run(root, ['volume', 'a2', '0', '--op-id', 'op_mut'], host);
     assert.equal(muted.code, 4);
     assert.equal(muted.env.error.code, 'needs-confirm');
-    assert.equal(muted.env.error.destructive[0].kind, 'muted');
+    assert.equal(muted.env.error.details.destructive[0].kind, 'muted');
     /* track --mute without --off (track muting marks the track, not the clips' fields: not destructive) */
     const mute = await writeOk(root, ['track', '2', '--mute', '--op-id', 'op_mute'], host);
     film = await filmOf(root);
     assert.equal(film.value.tracks[1].muted, true);
     /* stash moves the clip onto a hidden stash track (muted by the hidden track: destructive); unstash brings it back */
     const stash = await writeOk(root, ['stash', 'door', '--op-id', 'op_stash'], host);
-    assert.equal(stash.env.destructive.some((d) => d.kind === 'muted'), true);
+    assert.equal(stash.env.data.destructive.some((d) => d.kind === 'muted'), true);
     film = await filmOf(root);
     const stashTrack = film.value.tracks.find((t) => t.attrs?.['data-stash'] === '1');
     assert.ok(stashTrack, 'stash track exists');
@@ -584,7 +592,7 @@ test('subcommands translate to applyOps ops: move/ripple, trim, split, remove, s
     assert.equal(detach.env.error.code, 'op-invalid');
     /* detach a picture inserts a sound clip of the same src and sets the picture's volume to 0 */
     const det = await writeOk(root, ['detach', 'face', '--op-id', 'op_detach2'], host);
-    assert.equal(det.env.changed.some((c) => c.kind === 'added'), true);
+    assert.equal(det.env.data.changed.some((c) => c.kind === 'added'), true);
     film = await filmOf(root);
     const faceNow = film.value.tracks[0].clips.find((c) => c.id === 'face');
     assert.equal(faceNow.volume, 0);
@@ -613,13 +621,13 @@ test('log reads the ledger, filters by opId, reports human lines and op-not-foun
     await run(root, ['move', 'face', '--at', '2', '--op-id', 'op_log_2'], host);
     const log = await run(root, ['log']);
     assert.equal(log.code, 0);
-    assert.equal(log.env.count, 2);
-    assert.deepEqual(log.env.events.map((e) => e.opId), ['op_log_1', 'op_log_2']);
-    assert.equal(log.env.events[0].actor, 'agent:cli');
+    assert.equal(log.env.data.count, 2);
+    assert.deepEqual(log.env.data.events.map((e) => e.opId), ['op_log_1', 'op_log_2']);
+    assert.equal(log.env.data.events[0].actor, 'agent:cli');
     const one = await run(root, ['log', 'op_log_2']);
     assert.equal(one.code, 0);
-    assert.equal(one.env.events.length, 1);
-    assert.equal(one.env.events[0].opId, 'op_log_2');
+    assert.equal(one.env.data.events.length, 1);
+    assert.equal(one.env.data.events[0].opId, 'op_log_2');
     const text = await runText(root, ['log']);
     assert.equal(text.code, 0);
     const logLines = text.out.join('\n').split('\n');
@@ -650,9 +658,9 @@ test('undo: typed per-field inverse, new undo:<opId> ledger event, keeps later u
     film = await filmOf(root);
     const undo = await run(root, ['undo', 'op_u_trim'], host);
     assert.equal(undo.code, 0);
-    assert.equal(undo.env.opId, 'undo:op_u_trim');
-    assert.equal(undo.env.kind, 'undo');
-    assert.equal(undo.env.undoOf, 'op_u_trim');
+    assert.equal(undo.env.data.opId, 'undo:op_u_trim');
+    assert.equal(undo.env.data.kind, 'undo');
+    assert.equal(undo.env.data.undoOf, 'op_u_trim');
     const afterUndo = await filmOf(root);
     const door = afterUndo.value.tracks[0].clips.find((c) => c.id === 'door');
     assert.deepEqual(door.time, [12, 15.27], 'trim restored');
@@ -665,7 +673,7 @@ test('undo: typed per-field inverse, new undo:<opId> ledger event, keeps later u
     /* replaying the same undo is idempotent */
     const replay = await run(root, ['undo', 'op_u_trim'], host);
     assert.equal(replay.code, 0);
-    assert.equal(replay.env.replayed, true);
+    assert.equal(replay.env.data.replayed, true);
     /* unknown target op -> op-not-found exit 2 */
     const missing = await run(root, ['undo', 'op_missing'], host);
     assert.equal(missing.code, 2);
@@ -680,9 +688,9 @@ test('undo: typed per-field inverse, new undo:<opId> ledger event, keeps later u
     const blocked = await run(root, ['undo', 'op_u_trim2'], host);
     assert.equal(blocked.code, 4);
     assert.equal(blocked.env.error.code, 'undo-blocked');
-    assert.equal(blocked.env.error.irreversible, true);
-    assert.equal(blocked.env.error.opId, 'op_u_trim2');
-    assert.ok(Array.isArray(blocked.env.blocked) && blocked.env.blocked.length);
+    assert.equal(blocked.env.error.details.irreversible, true);
+    assert.equal(blocked.env.error.details.opId, 'op_u_trim2');
+    assert.ok(Array.isArray(blocked.env.error.details.blocked) && blocked.env.error.details.blocked.length);
     /* undo an operation whose field was changed again -> undo-blocked */
     const beforeConflict = await filmOf(root);
     const move3 = await run(root, ['apply', '-', '--base-hash', beforeConflict.hash, '--op-id', 'op_u_move3'], { stdin: JSON.stringify({ ops: [{ op: 'move', clip: 'a2', at: 3 }] }), ...host });
@@ -713,8 +721,8 @@ test('add through the shared transaction: host-unavailable offline, managed writ
     /* offline dry-run still works */
     const dry = await run(root, ['add', 'assets/pic.png', '--dry-run']);
     assert.equal(dry.code, 0);
-    assert.equal(dry.env.dryRun, true);
-    assert.equal(dry.env.added.length, 1);
+    assert.equal(dry.env.data.dryRun, true);
+    assert.equal(dry.env.data.added.length, 1);
     assert.equal((await filmOf(root)).hash, BASE_HASH);
     /* legacy messages survive, typed for the CLI */
     const bare = await run(root, ['add'], host);
@@ -752,10 +760,10 @@ test('add through the shared transaction: host-unavailable offline, managed writ
     assert.equal(ledger[0].kind, 'commit');
     const json = await run(root2, ['add', 'assets/pic.png', '--op-id', 'op_add_1'], host);
     assert.equal(json.code, 0);
-    assert.equal(json.env.lines.length, 1);
-    assert.equal(json.env.added[0].src, 'assets/pic.png');
-    assert.equal(json.env.opId, 'op_add_1');
-    assert.equal(json.env.filmHash, (await filmOf(root2)).hash);
+    assert.equal(json.env.data.lines.length, 1);
+    assert.equal(json.env.data.added[0].src, 'assets/pic.png');
+    assert.equal(json.env.data.opId, 'op_add_1');
+    assert.equal(json.env.data.filmHash, (await filmOf(root2)).hash);
   } finally { await rm(root2, { recursive: true, force: true }); }
 });
 
@@ -827,8 +835,8 @@ test('host-client routing: real writes send one complete request to Studio, dry-
       '--rebase', '--confirm', 'tok_1', '--note', 'via host', '--task-id', 'task_1', '--candidate-id', 'cand_1',
     ], { stdin: ops, ...host });
     assert.equal(applied.code, 0, JSON.stringify(applied.env?.error));
-    assert.equal(applied.env.opId, 'op_host_1');
-    assert.equal(applied.env.host.product, 'openfilm-studio');
+    assert.equal(applied.env.data.opId, 'op_host_1');
+    assert.equal(applied.env.data.host.product, 'openfilm-studio');
     assert.equal(requests.length, 1);
     assert.equal(requests[0].route, 'auto-edit/edit/apply');
     assert.deepEqual(requests[0].body, {
@@ -842,8 +850,8 @@ test('host-client routing: real writes send one complete request to Studio, dry-
     // dry-run is pure local preview: zero host requests.
     const dry = await run(root, ['apply', '-', '--dry-run', '--op-id', 'op_dry'], { stdin: ops, ...host });
     assert.equal(dry.code, 0, JSON.stringify(dry.env?.error));
-    assert.equal(dry.env.dryRun, true);
-    assert.equal(dry.env.changed.length, 1);
+    assert.equal(dry.env.data.dryRun, true);
+    assert.equal(dry.env.data.changed.length, 1);
     assert.equal(requests.length, 1);
     assert.equal((await filmOf(root)).hash, BASE_HASH);
 
@@ -856,7 +864,7 @@ test('host-client routing: real writes send one complete request to Studio, dry-
       action: 'edit.move', opId: 'op_host_move', ops: [{ op: 'move', clip: 'a2', at: 1 }], baseHash: BASE_HASH,
       note: 'mv', dryRun: false,
     });
-    assert.deepEqual(moved.env.translated, [{ op: 'move', clip: 'a2', at: 1 }]);
+    assert.deepEqual(moved.env.data.translated, [{ op: 'move', clip: 'a2', at: 1 }]);
 
     // managed add: planned add ops plus base hash go to Studio, never a local write.
     await writeFile(join(root, 'assets', 'pic.png'), 'png');
@@ -869,7 +877,7 @@ test('host-client routing: real writes send one complete request to Studio, dry-
     assert.equal(requests[2].body.baseHash, BASE_HASH);
     assert.equal(requests[2].body.note, 'add pic');
     assert.ok(Array.isArray(requests[2].body.ops) && requests[2].body.ops.length > 0);
-    assert.equal(added.env.added.length, 1);
+    assert.equal(added.env.data.added.length, 1);
     assert.equal((await filmOf(root)).hash, BASE_HASH);
 
     // undo: a factory hostClient is resolved once for the undo route.
@@ -882,8 +890,8 @@ test('host-client routing: real writes send one complete request to Studio, dry-
     assert.deepEqual(requests[3].body, {
       action: 'edit.undo', undoOf: 'op_prev', newOpId: 'undo_host', baseHash: BASE_HASH, confirm: 'tok_2', note: 'back',
     });
-    assert.equal(undone.env.undoOf, 'op_prev');
-    assert.equal(undone.env.opId, 'undo_host');
+    assert.equal(undone.env.data.undoOf, 'op_prev');
+    assert.equal(undone.env.data.opId, 'undo_host');
     assert.equal((await filmOf(root)).hash, BASE_HASH);
 
     // gate: read-only report through the host client, never request() and never a throw.
@@ -892,8 +900,8 @@ test('host-client routing: real writes send one complete request to Studio, dry-
     assert.equal(gate.code, 0, JSON.stringify(gate.env?.error));
     assert.equal(reports, 1);
     assert.equal(requests.length, beforeGate);
-    assert.deepEqual(gate.env.host, { available: false, identity: null, reason: 'no-host' });
-    assert.equal(gate.env.changed.length, 1);
+    assert.deepEqual(gate.env.data.host, { available: false, identity: null, reason: 'no-host' });
+    assert.equal(gate.env.data.changed.length, 1);
     assert.equal((await filmOf(root)).hash, BASE_HASH);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -977,12 +985,12 @@ test('T2 base validation: wrong base hash/rev is base-stale (exit 3) for dry-run
     /* correct base dry-run preview carries the base fields and writes nothing */
     const ok = await run(root, ['apply', '-', '--base-hash', BASE_HASH, '--op-id', 'op_good_dry', '--dry-run'], { stdin: JSON.stringify(ops) });
     assert.equal(ok.code, 0);
-    assert.equal(ok.env.requestedBaseHash, BASE_HASH);
-    assert.equal(ok.env.currentBaseHash, BASE_HASH);
-    assert.equal(ok.env.baseMatch, true);
-    assert.equal(ok.env.contentMatch, true);
-    assert.equal(ok.env.decision.mode, 'dry-run');
-    assert.equal(ok.env.dryRun, true);
+    assert.equal(ok.env.data.requestedBaseHash, BASE_HASH);
+    assert.equal(ok.env.data.currentBaseHash, BASE_HASH);
+    assert.equal(ok.env.data.baseMatch, true);
+    assert.equal(ok.env.data.contentMatch, true);
+    assert.equal(ok.env.data.decision.mode, 'dry-run');
+    assert.equal(ok.env.data.dryRun, true);
     assert.equal((await filmOf(root)).hash, BASE_HASH);
     assert.equal((await ledgerOf(root)).length, 0);
     assert.equal(existsSync(join(root, '.film', 'ops')), false);
@@ -998,9 +1006,9 @@ test('T2 dry-run reports locked-track violations without writing', async () => {
     const eventsBefore = (await ledgerOf(root)).length;
     const dry = await run(root, ['apply', '-', '--base-hash', afterLock.hash, '--op-id', 'op_lock_dry', '--dry-run'], { stdin: JSON.stringify({ ops: MOVE_FACE }) });
     assert.equal(dry.code, 0);
-    assert.equal(dry.env.locked.ok, false);
-    assert.equal(dry.env.locked.violations[0].message, 'Track 1 is locked');
-    assert.equal(dry.env.lockedViolations[0].message, 'Track 1 is locked');
+    assert.equal(dry.env.data.locked.ok, false);
+    assert.equal(dry.env.data.locked.violations[0].message, 'Track 1 is locked');
+    assert.equal(dry.env.data.lockedViolations[0].message, 'Track 1 is locked');
     assert.equal((await filmOf(root)).hash, afterLock.hash);
     assert.equal((await ledgerOf(root)).length, eventsBefore);
   } finally { await rm(root, { recursive: true, force: true }); }
@@ -1017,12 +1025,12 @@ test('T3 edit gate is a read-only report with unified task hits and checked deta
     const gate = await run(root, ['gate', '-', '--task', created.taskId], { stdin: JSON.stringify({ ops: [{ op: 'props', edits: [{ clip: 'a2', prop: 'volume', value: 0.2 }] }] }) });
     assert.equal(gate.code, 0);
     assert.equal(gate.env.ok, true);
-    assert.equal(gate.env.checked.task, created.taskId);
-    assert.equal(gate.env.hits[0].source, 'task');
-    assert.equal(gate.env.hits[0].requirementId, 'voice');
-    assert.equal(gate.env.hits[0].property, 'volume');
-    assert.equal(gate.env.hits[0].object.clipId, 'a2');
-    assert.equal(gate.env.preserve.status, 'absent');
+    assert.equal(gate.env.data.checked.task, created.taskId);
+    assert.equal(gate.env.data.hits[0].source, 'task');
+    assert.equal(gate.env.data.hits[0].requirementId, 'voice');
+    assert.equal(gate.env.data.hits[0].property, 'volume');
+    assert.equal(gate.env.data.hits[0].object.clipId, 'a2');
+    assert.equal(gate.env.data.preserve.status, 'absent');
     assert.equal((await filmOf(root)).hash, BASE_HASH);
     assert.equal((await ledgerOf(root)).length, 0);
   } finally { await rm(root, { recursive: true, force: true }); }
