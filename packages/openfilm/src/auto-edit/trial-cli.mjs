@@ -417,6 +417,7 @@ export async function trialCli(argv = [], io = {}) {
         const client = await hostClient();
         /** @type {any} */
         const body = { candidateId, baseHash: requestedBase ?? c.baseHash, opId };
+        if (opts.confirm !== undefined) body.confirm = opts.confirm;
         if (opts.note !== undefined) body.note = opts.note;
         try {
           const raw = await client.request(`auto-edit/tasks/${encodeURIComponent(c.taskId)}/commit`, body);

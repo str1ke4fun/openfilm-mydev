@@ -1202,6 +1202,97 @@ test('trials: create/propose/compare/refresh/discard and commit with stale, auth
   assert.equal(filmHashOf(readFileSync(join(root, 'film.html'), 'utf8')), cC.candidateHash, 'discard never touches the main film');
 });
 
+test('trial commit route enforces destructive confirmation and autopilot budget, then replays', async (t) => {
+  const root = makeProject(t);
+  const created = await createTaskViaRoute(root);
+  const taskId = created.taskId;
+  const baseHash = filmHashOf(readFileSync(join(root, 'film.html'), 'utf8'));
+  const ledgerOf = async () => (await readOpsLedger(root)).events ?? [];
+  const trialRes = await call(root, `auto-edit/tasks/${taskId}/trials`, { method: 'POST', body: { baseHash, taskRev: 1, trialId: 'trD' } });
+  assert.equal(trialRes.status, 200, JSON.stringify(trialRes.body));
+  const removeOps = [{ op: 'remove', clip: 'door' }];
+  const cRes = await call(root, 'auto-edit/trials/trD/candidates', { method: 'POST', body: { ops: removeOps, candidateId: 'cD' } });
+  assert.equal(cRes.status, 200, JSON.stringify(cRes.body));
+  const cD = cRes.body.data;
+  assert.equal(cD.state, 'proposed');
+
+  // A destructive candidate needs confirmation; refusal writes neither the film nor the ledger.
+  const need = await call(root, `auto-edit/tasks/${taskId}/commit`, {
+    method: 'POST', body: { candidateId: 'cD', baseHash, taskRev: 1, opId: 'op-d1' },
+  });
+  assert.equal(need.status, 409, JSON.stringify(need.body));
+  assert.equal(need.body.error.code, 'needs-confirm');
+  const token = need.body.data.confirm.token;
+  assert.equal(typeof token, 'string');
+  assert.equal(need.body.data.confirm.baseHash, baseHash);
+  assert.equal(filmHashOf(readFileSync(join(root, 'film.html'), 'utf8')), baseHash);
+  assert.deepEqual(await ledgerOf(root), []);
+
+  const wrong = await call(root, `auto-edit/tasks/${taskId}/commit`, {
+    method: 'POST', body: { candidateId: 'cD', baseHash, taskRev: 1, opId: 'op-d1', confirm: '000000000000' },
+  });
+  assert.equal(wrong.status, 409, JSON.stringify(wrong.body));
+  assert.equal(wrong.body.error.code, 'needs-confirm');
+  assert.equal(filmHashOf(readFileSync(join(root, 'film.html'), 'utf8')), baseHash);
+  assert.deepEqual(await ledgerOf(root), []);
+
+  // Matching token commits, records the confirmed decision and mirrors the candidate content.
+  const done = await call(root, `auto-edit/tasks/${taskId}/commit`, {
+    method: 'POST', body: { candidateId: 'cD', baseHash, taskRev: 1, opId: 'op-d1', confirm: token },
+  });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.equal(done.body.data.opId, 'op-d1');
+  assert.equal(done.body.data.replayed, false);
+  assert.equal(done.body.data.decision.mode, 'copilot');
+  assert.deepEqual(done.body.data.decision.reasons, ['confirmed']);
+  assert.equal(done.body.data.actor, 'user:person');
+  assert.equal(done.body.data.filmHash, cD.candidateHash);
+  assert.equal(filmHashOf(readFileSync(join(root, 'film.html'), 'utf8')), cD.candidateHash);
+  const ledger = await ledgerOf(root);
+  assert.equal(ledger.length, 1);
+  assert.equal(ledger[0].opId, 'op-d1');
+  assert.ok(Array.isArray(ledger[0].destructive) && ledger[0].destructive.length > 0);
+  assert.equal(ledger[0].decision.mode, 'copilot');
+
+  // Replaying the same opId without a token returns the original receipt and writes nothing new.
+  const replay = await call(root, `auto-edit/tasks/${taskId}/commit`, {
+    method: 'POST', body: { candidateId: 'cD', baseHash, taskRev: 1, opId: 'op-d1' },
+  });
+  assert.equal(replay.status, 200, JSON.stringify(replay.body));
+  assert.equal(replay.body.data.replayed, true);
+  assert.equal(replay.body.data.opId, 'op-d1');
+  assert.equal(replay.body.data.filmHash, cD.candidateHash);
+  assert.equal((await ledgerOf(root)).length, 1);
+
+  // A fresh opId after the candidate committed is a status conflict.
+  const again = await call(root, `auto-edit/tasks/${taskId}/commit`, {
+    method: 'POST', body: { candidateId: 'cD', baseHash, taskRev: 1, opId: 'op-d2', confirm: token },
+  });
+  assert.equal(again.status, 409, JSON.stringify(again.body));
+  assert.equal(again.body.error.code, 'candidate-committed');
+
+  // Autopilot destructive commits still obey the host destructive budget (maxDestructiveOps: 0 refuses).
+  const budgetRoot = makeProject(t);
+  await writeAutonomy(budgetRoot, { mode: 'autopilot', budget: { maxDestructiveOps: 0 }, setAt: new Date().toISOString() });
+  const budgetCreated = await createTaskViaRoute(budgetRoot);
+  const budgetBase = filmHashOf(readFileSync(join(budgetRoot, 'film.html'), 'utf8'));
+  const budgetTrial = await call(budgetRoot, `auto-edit/tasks/${budgetCreated.taskId}/trials`, {
+    method: 'POST', body: { baseHash: budgetBase, taskRev: 1, trialId: 'trB' },
+  });
+  assert.equal(budgetTrial.status, 200, JSON.stringify(budgetTrial.body));
+  const budgetCand = await call(budgetRoot, 'auto-edit/trials/trB/candidates', {
+    method: 'POST', body: { ops: removeOps, candidateId: 'cB' },
+  });
+  assert.equal(budgetCand.status, 200, JSON.stringify(budgetCand.body));
+  const over = await call(budgetRoot, `auto-edit/tasks/${budgetCreated.taskId}/commit`, {
+    method: 'POST', body: { candidateId: 'cB', baseHash: budgetBase, taskRev: 1, opId: 'op-b1' },
+  });
+  assert.equal(over.status, 422, JSON.stringify(over.body));
+  assert.equal(over.body.error.code, 'over-budget');
+  assert.equal(filmHashOf(readFileSync(join(budgetRoot, 'film.html'), 'utf8')), budgetBase);
+  assert.equal(((await readOpsLedger(budgetRoot)).events ?? []).length, 0);
+});
+
 /* ── experience ──────────────────────────────────────────────────────────── */
 
 test('experience find/show: only published cards, revoked sources are filtered everywhere', async (t) => {

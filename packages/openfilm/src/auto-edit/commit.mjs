@@ -964,7 +964,10 @@ async function existingEventResult(/** @type {string} */ root, /** @type {any} *
       exitCode: 2, where: 'opId', expected: event.requestHash ?? null, actual: requestHash, data: { opId: event.opId },
     });
   }
-  if (event.baseHash && baseHash !== event.baseHash && baseHash !== currentHash) {
+  const proposedBase = event.formatRebase === true && typeof event.proposedBaseHash === 'string'
+    ? event.proposedBaseHash
+    : null;
+  if (event.baseHash && baseHash !== event.baseHash && baseHash !== currentHash && baseHash !== proposedBase) {
     throw new AutoEditError('base-stale', `${FILM_FILE} changed since the request baseline`, {
       exitCode: 3, where: 'baseHash', expected: baseHash, actual: currentHash, retryable: true, data: { opId: event.opId },
     });

@@ -37,6 +37,7 @@ import {
 import { durabilityInfo, operationDir } from '../../src/auto-edit/commit.mjs';
 import { readEditLog } from '../../plugins/edit/log.mjs';
 import { runOpsWrite, undoOperation, successPayload, readFilmState } from '../../plugins/edit/apply.mjs';
+import { prepareAuthorization } from '../../plugins/edit/gate.mjs';
 
 /* ── service loading ─────────────────────────────────────────────────────── */
 
@@ -1260,6 +1261,37 @@ async function handleTaskCommit({ root, params, body, host }) {
   await verifyCandidateContent(candidate);
   const commitCandidate = await serviceFn('trials', 'commitCandidate');
   const grant = commitGrant(host, decision);
+  /* Destructive candidates pass the same confirmation/budget gate as edit apply. Already committed, stale or
+   * discarded candidates skip it so idempotent replay works before any second confirmation. */
+  const candidateDestructive = await serviceFn('trials', 'candidateDestructive');
+  const destructive = candidateDestructive(candidate);
+  const auth = candidate.state === 'proposed' && destructive.length > 0
+    ? await prepareAuthorization({
+      root,
+      io: { authorize: async () => ({ ...grant, policy: { mode: decision.mode, settingsHash: host.autonomy.settingsHash, policyRev: host.policyRev } }), env: process.env },
+      action: 'trial.commit',
+      command: 'trial commit',
+      opId: raw.opId,
+      baseHash: raw.baseHash,
+      ops: Array.isArray(candidate.ops) ? candidate.ops : [],
+      destructive,
+      suppliedConfirm: raw.confirm ?? null,
+      taskId,
+      candidateId,
+      candidate: true,
+    })
+    : null;
+  const baseDecision = commitDecision(host, decision);
+  const finalDecision = auth
+    ? {
+      ...baseDecision,
+      mode: auth.decision.mode,
+      reasons: auth.decision.reasons ?? baseDecision.reasons,
+      ...(auth.decision.budget ? { budget: auth.decision.budget } : {}),
+      ...(auth.decision.confirm ? { confirm: auth.decision.confirm } : {}),
+      ...(auth.decision.usage !== undefined ? { usage: auth.decision.usage, needed: auth.decision.needed } : {}),
+    }
+    : baseDecision;
   /** @type {Record<string, any>} */
   const args = {
     candidateId,
@@ -1269,9 +1301,9 @@ async function handleTaskCommit({ root, params, body, host }) {
     actor: actorOf(decision),
     policyRev: grant.policyRev,
     authorizationRef: grant.authorizationRef,
-    authorize: async () => grant,
+    authorize: auth ? auth.authorize : async () => grant,
     requireHost: true,
-    decision: commitDecision(host, decision),
+    decision: finalDecision,
   };
   if (rawTaskRev !== undefined && rawTaskRev !== null) args.expectedTaskRev = Number(rawTaskRev);
   if (typeof raw.note === 'string') args.note = raw.note;

@@ -954,6 +954,14 @@ test('host-client routing: commit and replay send the complete body to Studio, u
     });
     assert.equal((await filmOf(root)).hash, BASE_HASH);
     assert.equal((await ledgerOf(root)).length, 0);
+
+    /* --confirm is forwarded verbatim to the Studio commit route so the host can verify the token */
+    const confirmed = await run(root, ['commit', 'cMove', '--op-id', 'op_host_c2', '--confirm', 'tok_confirm'], { hostClient: client });
+    assert.equal(confirmed.code, 0, JSON.stringify(confirmed.env?.error));
+    assert.equal(requests.length, 4);
+    assert.deepEqual(requests[3].body, {
+      candidateId: 'cMove', baseHash: BASE_HASH, opId: 'op_host_c2', confirm: 'tok_confirm',
+    });
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

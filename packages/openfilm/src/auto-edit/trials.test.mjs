@@ -632,6 +632,19 @@ test('T5 formatting-only drift keeps candidates fresh and commitCandidate format
     assert.ok(committed.includes('volume="0.0"'), 'external formatting on an untouched field must survive');
     assert.equal(receipt.filmHash, filmHashOf(committed));
     assert.equal((await getCandidate(root, 'cA')).state, 'committed');
+
+    /* replay of a format-rebased commit returns the original receipt for the candidate's proposed base */
+    const replay = await commitCandidate(root, {
+      candidateId: 'cA', opId: 'op_fmt', baseHash: trial.baseHash,
+      actor: { kind: 'user', id: 'person' }, now: 101,
+    });
+    assert.equal(replay.replayed, true);
+    assert.equal(replay.opId, 'op_fmt');
+    assert.equal(replay.formatRebase, true);
+    assert.equal(replay.proposedBaseHash, cA.baseHash);
+    assert.equal(replay.filmHash, receipt.filmHash);
+    assert.equal(await readFile(join(root, 'film.html'), 'utf8'), committed);
+    assert.equal((await readOpsLedger(root)).events.length, 1);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
