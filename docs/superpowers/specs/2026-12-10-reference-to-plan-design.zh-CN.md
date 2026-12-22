@@ -2,7 +2,7 @@
 id: SPEC-026
 type: spec
 status: 待审
-implementation: 已实现（未合并）
+implementation: 已实现
 date: 2026-12-10
 related: [R-528, R-525, SPEC-007, SPEC-010, SPEC-016, SPEC-017, SPEC-019, SPEC-022, SPEC-023, SPEC-024, SPEC-025, SPEC-027, SPEC-028, RES-016, RES-019, RES-020]
 ---
@@ -10,9 +10,9 @@ related: [R-528, R-525, SPEC-007, SPEC-010, SPEC-016, SPEC-017, SPEC-019, SPEC-0
 # SPEC-026 / R-528 参考片到计划的链路与自治模式
 
 > 日期：2026-12-10
-> 基线：`dev` 1256dcf。计划卡代码与 SPEC-022/023 在未合并分支 `feat/R-525-plan-card` 上，下文写作 `R-525:<路径>:<行>`，不做链接。
+> 基线：`dev` 1256dcf。计划卡代码与 SPEC-022/023 最初在 `feat/R-525-plan-card` 上，下文写作 `R-525:<路径>:<行>`，不做链接。基线更新（2026-12-22）：计划卡、R-531 与 R-536 均已合入 `dev`，当前实现与文档以 `dev` 为准。
 > 范围：设计，本文不改代码。实现落在 `openfilm plan`（R-525 的 `plan.mjs`）、`breakdown probe` 的输出、film 与 breakdown 两个技能、`.film/settings.json`。
-> 关联：R-528；计划卡 SPEC-023 `docs/superpowers/specs/2026-12-04-host-plan-card-design.zh-CN.md`、问题回路 SPEC-022 `docs/superpowers/specs/2026-12-02-harness-question-loop-design.zh-CN.md`（均在 R-525 分支）；参考片拆解 [SPEC-010](2026-11-23-reference-breakdown-design.zh-CN.md)、G10 门 [SPEC-016](2026-11-27-rea-capability-transfer-design.zh-CN.md)、置信度 [SPEC-017](2026-11-27-breakdown-evidence-validity-design.zh-CN.md)、区间 [SPEC-019](2026-11-27-range-and-derived-assets-design.zh-CN.md)；同批 [SPEC-024](2026-12-10-edit-ops-cli-design.zh-CN.md)、[SPEC-025](2026-12-10-material-semantics-design.zh-CN.md)、[SPEC-027](2026-12-10-target-review-and-done-design.zh-CN.md)、[SPEC-028](2026-12-10-skill-command-alignment-design.zh-CN.md)；实测 [RES-016](../research/2026-11-25-workspace-intake-and-plan-confirmation.zh-CN.md)、[RES-019](../research/2026-11-27-wingman-library-capability-measurement.zh-CN.md)、[RES-020](../research/2026-11-27-film-workflow-graph.zh-CN.md)。
+> 关联：R-528；计划卡 SPEC-023 `docs/superpowers/specs/2026-12-04-host-plan-card-design.zh-CN.md`、问题回路 SPEC-022 `docs/superpowers/specs/2026-12-02-harness-question-loop-design.zh-CN.md`（最初在 R-525 分支，已合入 `dev`）；参考片拆解 [SPEC-010](2026-11-23-reference-breakdown-design.zh-CN.md)、G10 门 [SPEC-016](2026-11-27-rea-capability-transfer-design.zh-CN.md)、置信度 [SPEC-017](2026-11-27-breakdown-evidence-validity-design.zh-CN.md)、区间 [SPEC-019](2026-11-27-range-and-derived-assets-design.zh-CN.md)；同批 [SPEC-024](2026-12-10-edit-ops-cli-design.zh-CN.md)、[SPEC-025](2026-12-10-material-semantics-design.zh-CN.md)、[SPEC-027](2026-12-10-target-review-and-done-design.zh-CN.md)、[SPEC-028](2026-12-10-skill-command-alignment-design.zh-CN.md)；实测 [RES-016](../research/2026-11-25-workspace-intake-and-plan-confirmation.zh-CN.md)、[RES-019](../research/2026-11-27-wingman-library-capability-measurement.zh-CN.md)、[RES-020](../research/2026-11-27-film-workflow-graph.zh-CN.md)。
 > 不做什么：不给候选打语义分（归 SPEC-025）；不执行编辑、不做破坏性 diff（归 SPEC-024）；不做成片对照（归 SPEC-027）；不改拆解 cap 的算法和 G10 处置；不改计划卡 UI 的交互。
 
 ## 0. 结论

@@ -8,7 +8,7 @@ related: [SPEC-029, RES-017, RES-018, RES-024, RES-025, SPEC-007, SPEC-019, SPEC
 
 # 第三方 Harness 下的上下文、试剪与剪辑经验
 
-> 以 `dev` 的 `6fdd5e1` 为产品基线。计划卡在 `feat/R-525-plan-card` 的 `942de67`，SPEC-024～028 在 `feat/design-agent-autoedit` 的 `058ae9b`，后两者均未计入 `dev` 的可用能力。本文给出架构建议和可验证的假设。操作与证据接口见 [SPEC-029](../specs/2026-12-16-mechanical-observation-design.zh-CN.md)。
+> 初稿以 `dev` 的 `6fdd5e1` 为产品基线：当时计划卡在 `feat/R-525-plan-card` 的 `942de67`，SPEC-024～028 在 `feat/design-agent-autoedit` 的 `058ae9b`，后两者均未计入 `dev` 的可用能力。2026-12-22 复核时这些变更与 R-531/R-536 均已合入 `dev`，当前实现与文档以 `dev` 为基线。本文给出架构建议和可验证的假设。操作与证据接口见 [SPEC-029](../specs/2026-12-16-mechanical-observation-design.zh-CN.md)。
 
 ## 1. 第三方 Harness 在哪里，OpenFilm 能做什么
 

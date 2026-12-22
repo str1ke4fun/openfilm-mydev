@@ -10,7 +10,7 @@ related: [SPEC-007, SPEC-010, SPEC-013, SPEC-014, SPEC-016, SPEC-017, RES-017, R
 
 > 日期：2026-11-27
 > 对象：OpenFilm 当前全部已推进分支的合并视图。
-> 口径：`dev` 3b2d3a2（2026-11-25）+ `feat/R-511-rea-capability-transfer` 1b26aff（2026-11-27）；当前检出为 20e7b81，**不含** `packages/breakdown`。
+> 口径：本文成稿时为 `dev` 3b2d3a2（2026-11-25）+ `feat/R-511-rea-capability-transfer` 1b26aff（2026-11-27），当时根检出 `20e7b81` **不含** `packages/breakdown`。2026-12-22 根工作树已对齐 `dev`（包含 `packages/breakdown`）；本文数字保留成稿口径。
 > 方法：读代码与文档，不重跑基准；所有数字转引自对应 RES/SPEC，本文不新增测量。
 > 状态图例：● 有（Agent CLI 或产品内可用，有测试或实测）｜◐ 半（能力存在但未暴露、质量未达标或只在 Studio）｜○ 缺（无实现，或只有设计）。
 

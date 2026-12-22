@@ -2,7 +2,7 @@
 id: SPEC-027
 type: spec
 status: 待审
-implementation: 已实现（未合并）
+implementation: 已实现
 date: 2026-12-10
 related: [SPEC-007, SPEC-015, SPEC-016, SPEC-017, SPEC-022, SPEC-023, SPEC-024, SPEC-025, SPEC-026, SPEC-028, RES-009, RES-019, R-503, R-525, R-528, R-529]
 ---
@@ -10,7 +10,7 @@ related: [SPEC-007, SPEC-015, SPEC-016, SPEC-017, SPEC-022, SPEC-023, SPEC-024, 
 # 对照目标的自检与"完成"定义
 
 > 日期：2026-12-10
-> 基线：`dev` 1256dcf（0.5.0-custom.1），工作树 `.worktrees/feat/design-agent-autoedit`；计划卡部分引用未合入分支 `feat/R-525-plan-card`（`packages/openfilm/src/plan.mjs`、SPEC-022 `docs/superpowers/specs/2026-12-02-harness-question-loop-design.zh-CN.md`、SPEC-023 `docs/superpowers/specs/2026-12-04-host-plan-card-design.zh-CN.md`）。上游基线是 `main`（OpenFilm 0.4.0）。
+> 基线：`dev` 1256dcf（0.5.0-custom.1），工作树 `.worktrees/feat/design-agent-autoedit`；计划卡部分最初引用 `feat/R-525-plan-card`（`packages/openfilm/src/plan.mjs`、SPEC-022 `docs/superpowers/specs/2026-12-02-harness-question-loop-design.zh-CN.md`、SPEC-023 `docs/superpowers/specs/2026-12-04-host-plan-card-design.zh-CN.md`）。基线更新（2026-12-22）：计划卡、R-531 与 R-536 均已合入 `dev`，当前实现与文档以 `dev` 为准。上游基线是 `main`（OpenFilm 0.4.0）。
 > 范围：设计，本文不改代码。交付面是 CLI（`openfilm review`）、`.film/review.json`、技能规则和一套仓库外素材的端到端评测。
 > 关联：R-529；路线图评测要求 [SPEC-007 §7.1](2026-11-20-roadmap.zh-CN.md)；置信度 [SPEC-017](2026-11-27-breakdown-evidence-validity-design.zh-CN.md)；色彩验收 [SPEC-015](2026-11-23-color-replication-design.zh-CN.md)；G10 门 [SPEC-016](2026-11-27-rea-capability-transfer-design.zh-CN.md)；同批规格 [SPEC-024](2026-12-10-edit-ops-cli-design.zh-CN.md)、[SPEC-025](2026-12-10-material-semantics-design.zh-CN.md)、[SPEC-026](2026-12-10-reference-to-plan-design.zh-CN.md)、[SPEC-028](2026-12-10-skill-command-alignment-design.zh-CN.md)；实测 [RES-009](../research/2026-11-24-breakdown-on-project-wingman.zh-CN.md)、[RES-019](../research/2026-11-27-wingman-library-capability-measurement.zh-CN.md)。
 > 不做什么：不做 Studio 里的评审 UI，不改任何拆解能力的算法，不训练或接入 LLM 评审模型，不决定自治模式（归 SPEC-026）。
