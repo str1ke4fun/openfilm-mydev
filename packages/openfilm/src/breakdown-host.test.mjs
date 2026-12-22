@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -139,6 +140,24 @@ test('lookup finds a file by path or by a sha prefix, and refuses what is not me
   await assert.rejects(host.lookup('assets/missing.mp4'), (error) => error.code === 'not-media');
   await assert.rejects(host.lookup(join(root, '..', 'outside.mp4')), (error) => error.code === 'not-media');
   await assert.rejects(host.lookup('ffffffffff'), (error) => error.code === 'not-found');
+});
+
+test('lookup finds a file by its verified sha256 even when the cards index is missing', async (t) => {
+  const root = await project(t, { 'assets/a.mp4': 'take-bytes', 'assets/b.wav': 'sound-bytes', 'assets/noindex.mp4': 'plain' });
+  const realA = createHash('sha256').update('take-bytes').digest('hex');
+  const realB = createHash('sha256').update('sound-bytes').digest('hex');
+  await writeFile(join(root, '.film', 'assets.json'), JSON.stringify({
+    schema: 'assets-manifest/0', version: 1,
+    assets: [{ id: 'a', path: 'assets/a.mp4', sha256: realA }],
+  }));
+  const host = await createBreakdownHost({ project: root, providers: synthetic() });
+  assert.equal((await host.lookup(realA.slice(0, 10))).path, 'assets/a.mp4', 'the manifest sha identifies the file, verified against its bytes');
+  await assert.rejects(host.lookup('no-such-sha'), (error) => /not-media|not-found/.test(error.code));
+
+  /* no cards index and no manifest entry: the analysis directory name is the content sha; the bytes confirm it */
+  await mkdir(join(root, '.film', 'analysis', realB, 'shots'), { recursive: true });
+  assert.equal((await host.lookup(realB.slice(0, 12))).path, 'assets/b.wav', 'a stored analysis directory identifies the file by content');
+  await assert.rejects(host.lookup('ffffffffffff'), (error) => error.code === 'not-found');
 });
 
 test('sourceOf inspects the file and trusts a sha256 the host already knows', async (t) => {

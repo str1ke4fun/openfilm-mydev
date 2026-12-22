@@ -88,13 +88,15 @@ export function summarizeColor(card, records = null) {
     ? labels.palette.filter((/** @type {unknown} */ hex) => typeof hex === 'string' && /^#[0-9a-f]{6}$/i.test(hex)).slice(0, 5)
     : [];
 
+  const castWb0 = wb ? num(wb[0]) : null;
+  const castWb2 = wb ? num(wb[2]) : null;
   const noShots = warnings.includes('no-scene-provider') || Boolean(card?.coverage?.skipped?.includes('shots'));
   const runs = Array.isArray(card?.runs) ? card.runs : [];
 
   return {
     brightness: int(Lp[1]),
-    warmth: wb && wb.length === 3 && num(wb[0]) != null && num(wb[0]) > 0 && num(wb[2]) != null && num(wb[2]) > 0
-      ? clamp(Math.round(300 * Math.log2(wb[2] / wb[0])), -100, 100) + 0
+    warmth: wb && wb.length === 3 && castWb0 != null && castWb0 > 0 && castWb2 != null && castWb2 > 0
+      ? clamp(Math.round(300 * Math.log2(castWb2 / castWb0)), -100, 100) + 0
       : null,
     saturation: int(signature.chromaMean),
     contrast: one(signature.contrast),

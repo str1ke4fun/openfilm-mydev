@@ -41,16 +41,75 @@ test('structuredLook has the contract shape and numbers null when the mix is unk
     ok: true, duration: 128, clips: [{ id: 'c1', src: 'a.mp4', at: 0, from: 0, to: 4, length: 4, muted: false, track: 0 }],
     mix: { lufs: -14.2, peak: -1.5 }, warnings: [{ code: 'overlap', clip: 'c1', t: 1, message: 'clips overlap' }], files: ['/tmp/a.png'],
   });
-  assert.deepEqual(Object.keys(out), ['ok', 'version', 'duration', 'clips', 'mix', 'warnings', 'files']);
+  assert.deepEqual(Object.keys(out), ['ok', 'version', 'duration', 'clips', 'mix', 'warnings', 'files', 'filmHash', 'filmRev', 'rev', 'subtitles']);
   assert.equal(out.ok, true);
   assert.equal(out.version, 1);
   assert.equal(out.duration, 128);
   assert.equal(out.clips.length, 1);
+  assert.equal(out.clips[0].id, 'c1');
+  assert.equal(out.clips[0].explicitId, true);
+  assert.deepEqual(out.clips[0].sourceRange, [0, 4]);
+  assert.deepEqual(out.clips[0].timeline, [0, 4]);
   assert.deepEqual(out.mix, { lufs: -14.2, dbtp: -1.5 });
   assert.deepEqual(out.warnings[0], { code: 'overlap', clip: 'c1', t: 1, message: 'clips overlap' });
   assert.deepEqual(out.files, ['/tmp/a.png']);
+  assert.equal(out.filmHash, null);
+  assert.equal(out.filmRev, null);
+  assert.equal(out.rev, null);
+  assert.deepEqual(out.subtitles, []);
   const quiet = structuredLook({ ok: false });
-  assert.deepEqual(quiet, { ok: false, version: 1, duration: null, clips: [], mix: { lufs: null, dbtp: null }, warnings: [], files: [] });
+  assert.deepEqual(quiet, { ok: false, version: 1, duration: null, clips: [], mix: { lufs: null, dbtp: null }, warnings: [], files: [], filmHash: null, filmRev: null, rev: null, subtitles: [] });
+});
+
+test('structuredLook adds main film identity and discovered subtitles without changing old fields', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-look-json-subs-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'captions'));
+  mkdirSync(join(dir, 'assets'));
+  writeFileSync(join(dir, 'captions', 'film.vtt'), 'WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nhello there\n');
+  writeFileSync(join(dir, 'assets', 'take.vtt'), 'WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nsame name\n');
+  const text = filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+    { clips: [{ id: 'a', src: 'assets/take.mp4', at: 0, time: [0, 2] }] },
+    { clips: [], captions: { src: 'captions/film.vtt' } },
+  ] });
+  writeFileSync(join(dir, 'film.html'), text);
+  const out = structuredLook({
+    ok: true, project: dir, duration: 2,
+    clips: [{ id: 'a', src: 'assets/take.mp4', kind: 'video', at: 0, from: 0, to: 2, length: 2, muted: false, track: 0 }],
+  });
+  const expectedHash = 'sha256:' + createHash('sha256').update(text).digest('hex');
+  assert.equal(out.filmHash, expectedHash);
+  assert.equal(out.filmRev, expectedHash.slice('sha256:'.length, 'sha256:'.length + 16));
+  assert.equal(out.rev, out.filmRev);
+  assert.equal(out.clips[0].id, 'a');
+  const timelines = new Set(out.subtitles.map((s) => s.timeline));
+  assert.ok(timelines.has('timeline'), 'bound caption track is listed');
+  assert.ok(timelines.has('source'), 'same-name VTT beside the media is listed with no duration threshold');
+  const same = out.subtitles.find((s) => s.path === 'assets/take.vtt');
+  assert.equal(same.kind, 'same-name');
+  assert.equal(same.cueCount, 1);
+  assert.deepEqual(same.sample.map((c) => c.text), ['same name']);
+});
+
+test('lookWarnings marks explicit and position-assigned clip ids and structuredLook carries them', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-look-json-named-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const written = filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+    { clips: [{ id: 'named', src: 'assets/a.mp4', at: 0, time: [0, 2] }, { id: 'auto', src: 'assets/b.mp4', at: 2, time: [0, 2] }] },
+  ] });
+  /* keep the id written for the first clip only: the second id is assigned by position */
+  const text = written.replace(' id="auto"', '');
+  assert.notEqual(text, written);
+  writeFileSync(join(dir, 'film.html'), text);
+  const { doc, layout } = readFilmFile(text);
+  const found = await lookWarnings({ project: dir, film: 'film.html', doc, layout, assets: [] });
+  assert.deepEqual(found.clips.map((c) => [c.id, c.explicitId]), [['named', true], ['b', false]]);
+  const out = structuredLook({ ok: true, project: dir, duration: 4, clips: found.clips, warnings: found.warnings });
+  assert.deepEqual(out.clips.map((c) => [c.id, c.explicitId]), [['named', true], ['b', false]]);
+  assert.equal(out.rev, out.filmRev);
+  /* without layout the reader takes the placement from film.html itself */
+  const again = await lookWarnings({ project: dir, film: 'film.html', doc, assets: [] });
+  assert.deepEqual(again.clips.map((c) => c.explicitId), [true, false]);
 });
 
 test('lookWarnings finds overlaps, out-of-range cuts, missing media, dropped source audio, reference use, an unanalyzed beat and a disclosure', { skip, timeout: 120_000 }, async (t) => {
@@ -213,6 +272,36 @@ test('look reports the newest version of a span\'s evidence, not whichever file 
   const { warnings } = await lookWarnings({ project: dir, film: 'film.html', doc, assets: [] });
   assert.deepEqual(warnings.filter((w) => w.code === 'range-boundary-unsafe').map((w) => w.clip), ['new'],
     JSON.stringify(warnings, null, 2));
+});
+
+test('lookWarnings reads verified range evidence from the manifest when the cards index is missing, and names the evidence it used', { skip, timeout: 60_000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-look-nocards-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'assets'), { recursive: true });
+  const take = video(join(dir, 'assets', 'take.mp4'));
+  const sha = createHash('sha256').update(readFileSync(take)).digest('hex');
+  mkdirSync(join(dir, '.film'), { recursive: true });
+  writeFileSync(join(dir, '.film', 'assets.json'), JSON.stringify({
+    schema: 'assets-manifest/0', version: 1,
+    assets: [{ id: 'a_take', path: 'assets/take.mp4', sha256: sha, role: 'material' }],
+  }));
+  putEvidence(dir, sha, 'range.boundary', [rangeRecord({
+    cap: 'range.boundary', t0: 0.5, t1: 1.5, warnings: ['cuts-shot'],
+    m: { t0: 0.5, t1: 1.5, deltaMs: 0, frames: { t0: 15, t1: 45, fps: 30, deltaMs: 0 } },
+  })]);
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [
+    { id: 'cut', src: 'assets/take.mp4', at: 0, time: [0.5, 1.5] },
+  ] }] }));
+  const { doc } = readFilmFile(readFileSync(join(dir, 'film.html'), 'utf8'));
+  const { warnings } = await lookWarnings({
+    project: dir, film: 'film.html', doc,
+    assets: [{ id: 'a_take', path: 'assets/take.mp4', sha256: sha, role: 'material' }],
+  });
+  const unsafe = warnings.filter((w) => w.code === 'range-boundary-unsafe');
+  assert.equal(unsafe.length, 1, JSON.stringify(warnings, null, 2));
+  assert.equal(unsafe[0].clip, 'cut');
+  assert.ok(unsafe[0].evidenceId, 'the warning names its evidence');
+  assert.deepEqual(unsafe[0].target, { type: 'range', t0: 0.5, t1: 1.5 });
 });
 
 test('look --json still reads the film and its indexes when the picture will not open', { skip: !chromiumReady && 'no Chromium to draw the film with', timeout: 60_000 }, async (t) => {

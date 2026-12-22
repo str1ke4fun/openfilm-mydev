@@ -32,13 +32,13 @@ const USAGE = `openfilm edit add <file…>
 const round = (/** @type {number} */ seconds) => Math.round(seconds * 1000) / 1000;
 
 /**
- * Put `files` (paths, from `cwd`) in the film of the project at `root`. `facts`: a video's or sound's length (the
- * default asks ffprobe). Throws an Error that says what is wrong with a file; nothing is written then.
+ * Plan an add without writing: read the film, check each file, and build the `insert` ops plus the per-clip summary.
+ * Throws an Error that says what is wrong with a file; nothing is written.
  * @param {string} root @param {string[]} files
  * @param {{ cwd?: string, facts?: (file: string) => Promise<{ duration: number } | null> }} [how]
- * @returns {Promise<{ id: string, src: string, at: number, length: number, track: number, link: string }[]>}
+ * @returns {Promise<{ current: any, beforeValue: any, ops: import('../../studio/server/ops.mjs').Op[], added: { id: string, src: string, at: number, length: number, track: number, link: string }[] }>}
  */
-export async function addToFilm(root, files, { cwd = root, facts } = {}) {
+export async function planAdd(root, files, { cwd = root, facts } = {}) {
   const lengthOf = facts ?? (await import('../../src/host.mjs')).mediaFacts;
   if (!files.length) throw new Error('Name the files to add.');
   /** @type {{ src: string, kind: string, length: number }[]} */
@@ -59,11 +59,12 @@ export async function addToFilm(root, files, { cwd = root, facts } = {}) {
 
   const current = await readProjectFilm(root);
   if (!current.value && current.text.trim()) throw new Error(current.problems.join('\n'));
-  let value = /** @type {import('../../studio/server/ops.mjs').FilmValue} */ (structuredClone(current.value ?? EMPTY_FILM));
+  const beforeValue = /** @type {import('../../studio/server/ops.mjs').FilmValue} */ (structuredClone(current.value ?? EMPTY_FILM));
+  let value = structuredClone(beforeValue);
   /* how long each clip already there lasts: its `#t=`, else its file's length */
   /** @type {Map<string, number | null>} */
   const lengths = new Map();
-  for (const clip of value.tracks.flatMap((t) => t.clips)) {
+  for (const clip of beforeValue.tracks.flatMap((t) => t.clips)) {
     const kind = kindOf(clip), time = /** @type {number[] | undefined} */ (clip.time);
     const native = (kind === 'video' || kind === 'sound') && !(time?.length === 2) ? (await lengthOf(resolve(root, clip.src)))?.duration : undefined;
     try { lengths.set(clip.id, clipSpan(clip, native ?? NaN).length); } catch { lengths.set(clip.id, null); }
@@ -101,6 +102,19 @@ export async function addToFilm(root, files, { cwd = root, facts } = {}) {
     last[family] = { id, end: at + length };
     added.push({ id, src, at, length: round(length), track: 0, link: `${FILM_FILE}#${id}` });
   }
+  for (const one of added) one.track = value.tracks.findIndex((t) => t.clips.some((c) => c.id === one.id)) + 1;
+  return { current, beforeValue, ops, added };
+}
+
+/**
+ * Put `files` (paths, from `cwd`) in the film of the project at `root`. `facts`: a video's or sound's length (the
+ * default asks ffprobe). Throws an Error that says what is wrong with a file; nothing is written then.
+ * @param {string} root @param {string[]} files
+ * @param {{ cwd?: string, facts?: (file: string) => Promise<{ duration: number } | null> }} [how]
+ * @returns {Promise<{ id: string, src: string, at: number, length: number, track: number, link: string }[]>}
+ */
+export async function addToFilm(root, files, { cwd = root, facts } = {}) {
+  const { current, added, ops } = await planAdd(root, files, { cwd, facts });
   const done = await editProjectFilm(root, current.rev, ops);
   for (const one of added) one.track = done.value.tracks.findIndex((t) => t.clips.some((c) => c.id === one.id)) + 1;
   return added;

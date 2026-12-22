@@ -23,10 +23,10 @@ const VIDEO_EXT = new Set(['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi', 'ogv']);
 const AUDIO_EXT = new Set(['mp3', 'm4a', 'wav', 'aac', 'ogg', 'oga', 'opus', 'flac', 'aif', 'aiff', 'weba']);
 
 /** A file's extension, folded, without its dot. */
-const extOf = (file) => extname(String(file)).slice(1).toLowerCase();
+const extOf = (/** @type {string} */ file) => extname(String(file)).slice(1).toLowerCase();
 /** A path as a manifest writes it: `/` everywhere. */
-const posix = (path) => String(path).split(sep).join('/');
-const isFile = (path) => { try { return statSync(path).isFile(); } catch { return false; } };
+const posix = (/** @type {string} */ path) => String(path).split(sep).join('/');
+const isFile = (/** @type {string} */ path) => { try { return statSync(path).isFile(); } catch { return false; } };
 
 /**
  * The role a path suggests, from the folders above it and its own name. Folding case and Unicode first means
@@ -48,7 +48,7 @@ export function inferRole({ path = '', dir } = {}) {
 }
 
 /** A word a role is named by, with a boundary where its language has spaces (a path is words, not substrings). */
-const word = (w) => new RegExp(`(?:^|[^a-z0-9])${w}(?:[^a-z0-9]|$)`);
+const word = (/** @type {string} */ w) => new RegExp(`(?:^|[^a-z0-9])${w}(?:[^a-z0-9]|$)`);
 /** @type {{ role: import('./inspect.mjs').Role, markers: RegExp[] }[]} */
 const ROLE_TABLE = [
   { role: 'discard', markers: [word('discards?'), word('discarded'), word('trash'), word('rejects?'), /弃用/, /废弃/, /废片/] },
@@ -96,6 +96,7 @@ export async function inspectFile(file, { shots: _shots = false, audio: measure 
     '-of', 'json', file], { encoding: 'utf8', windowsHide: true, maxBuffer: 16 << 20 });
   let info;
   try { info = JSON.parse(probe.stdout); } catch { throw new Error(`ffprobe cannot read ${file}: ${String(probe.stderr ?? '').trim()}`); }
+  /** @type {any[]} */
   const streams = Array.isArray(info.streams) ? info.streams : [];
   if (!streams.length && !Number.isFinite(Number(info.format?.duration))) throw new Error(`ffprobe finds no stream in ${file}`);
   const video = streams.find((s) => s.codec_type === 'video');
@@ -135,12 +136,12 @@ export async function inspectFile(file, { shots: _shots = false, audio: measure 
 }
 
 /** A frame rate as ffprobe writes it (`30000/1001`), when it is a plausible rate. */
-function rateOf(value) {
+function rateOf(/** @type {unknown} */ value) {
   const [a, b] = String(value ?? '').split('/').map(Number);
   const r = b ? a / b : a;
   return r > 0 && r <= 240 ? r : null;
 }
-const numberOrNull = (v) => (Number.isFinite(Number(v)) ? Number(v) : null);
+const numberOrNull = (/** @type {unknown} */ v) => (Number.isFinite(Number(v)) ? Number(v) : null);
 
 /**
  * A file's sha256, streaming: footage of any size is read once, in pieces.
@@ -195,8 +196,11 @@ export async function inspectPath(target, { root, exclude = [] } = {}) {
   return { assets, duplicates, problems };
 }
 
-/** Every media file under `dir`, in no order, folders named in `skip` left out whole. */
-function walk(dir, skip) {
+/**
+ * Every media file under `dir`, in no order, folders named in `skip` left out whole.
+ * @param {string} dir @param {Set<string>} skip @returns {string[]}
+ */
+function walk(/** @type {string} */ dir, /** @type {Set<string>} */ skip) {
   const out = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.name.startsWith('.') || skip.has(entry.name)) continue;

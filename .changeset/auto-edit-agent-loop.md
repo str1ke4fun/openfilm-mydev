@@ -1,0 +1,6 @@
+---
+"openfilm": patch
+"@openfilm/desktop": patch
+---
+
+Agent editing loop: new `openfilm` commands `edit`, `trial`, `plan`, `context`, `task`, `review`, `experience` and `observe`. Controlled edits and trial commits use full `sha256` film hashes with CAS, an append-only operation ledger, typed undo and fixed exit codes; `look --json` now reports full `filmHash`, display `filmRev`, top-level `rev` and per-clip `explicitId`. Observation and context share bounded, read-only queries over footage, film targets and stored evidence. Target review (`openfilm.review/0`), waivers, derived done status and `openfilm task review` use `openfilm.task-review/1` for task-level checks and delivery. Plan files gain reference slots, candidates, coverage and autonomy projection; experience cards support local search, publication and revocation. Studio exposes the matching `/api/projects/{id}/auto-edit/...` and `/context` routes with connection-derived actors and shared locking. The desktop app prepares optional context for prompts and steering, commits cursor state idempotently after delivery, and separates operational logs from opt-in model payloads. The SPEC-027 evaluation harness adds `eval/run.mjs` with prepare, collect, score and report commands.

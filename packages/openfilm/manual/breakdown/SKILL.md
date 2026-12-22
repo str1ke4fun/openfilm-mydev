@@ -28,6 +28,13 @@ Read this before you choose footage for a timeline, and before you answer what t
 - A tempo with `tempoAmbiguous` is a range, not a number.
 - `state: "stale"` means the file changed: do not quote its numbers. Rebuild it with `openfilm breakdown card <path> --force --json`.
 
+## When a hit is missed, evidence is incomplete, or a clip repeats
+
+- Separate fields that were searched from material that was never examined. `find` matches stored fields (name, description, transcript, prompt, tags); a missing hit means "not found in those fields", not "not in the footage". Read `coverage`, `warnings` and each fact's confidence to see what was measured; `null` means not measured, never absent or zero.
+- When evidence is incomplete or stale, or a cut falls between measured points, observe the neighboring range on demand: `openfilm observe window --timeline a:b --neighbors n --json` for frames, captions, audio and evidence around a moment; `openfilm context material --source assets/door.mp4 --range 11.67:15.27 --neighbors 1 --json` for the source side; and `openfilm breakdown probe <path> --cap <id> --range t0:t1 --json` only for the specific capability and range you need. Never run a full-library analysis to answer one question.
+- Before reusing a range, check where it is already used. `openfilm breakdown ranges <path> --json` (or `--used`) lists proposed, confirmed and measured ranges and how the film uses them; `openfilm observe uses --source <path> --range a:b --json` maps a source range into every clip where it appears, including speed changes. Only a complete query with an empty `intersections` list proves a range is unused; when `complete` is false or `uncovered` is not null, say which part was not checked.
+- Cite what the host can verify: file identity by its sha256 (first 12 hex), source-to-timeline time mapping with speed, coverage (`complete`, `coveredSec`, `uncovered`, card `coverage`), and evidence freshness (`evidenceId`, method version, `stale` after the file changed). Re-measure stale or estimated evidence before relying on it; do not quote numbers from a stale card.
+
 ## When the person asks to analyze
 
 - `openfilm breakdown index --max-minutes=2 --json` (or `--wait` only when

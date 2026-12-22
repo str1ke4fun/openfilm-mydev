@@ -19,12 +19,14 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { extname, join, relative, resolve, sep } from 'node:path';
+import { filmHashOf, filmRevOf } from './auto-edit/core.mjs';
+import { evidenceIdOf, findSubtitles } from './auto-edit/observation.mjs';
 import { openDerived } from './derived-store.mjs';
-import { clipSpan, kindOf } from './film-doc.mjs';
+import { clipSpan, kindOf, readFilmFile } from './film-doc.mjs';
 import { fingerprint } from './media-fingerprint.mjs';
 import { fileOf } from './shared.mjs';
 
-/** @typedef {{ code: 'overlap'|'out-of-range'|'missing-media'|'source-audio-dropped'|'reference-used'|'music-not-analyzed'|'synthetic-disclosure'|'range-boundary-unsafe'|'range-mid-speech'|'range-not-frame-aligned'|'derived-missing'|'derived-parent-changed'|'derived-generation-high', asset?: string, clip?: string, t?: number, text?: string, message: string }} LookWarning */
+/** @typedef {{ code: 'overlap'|'out-of-range'|'missing-media'|'source-audio-dropped'|'reference-used'|'music-not-analyzed'|'synthetic-disclosure'|'range-boundary-unsafe'|'range-mid-speech'|'range-not-frame-aligned'|'derived-missing'|'derived-parent-changed'|'derived-generation-high', asset?: string, clip?: string, t?: number, text?: string, evidenceId?: string, target?: any, message: string }} LookWarning */
 
 /** `range.boundary` warnings that make a cut unsafe: a mid-shot edge, a fade, a black or frozen frame, a click. */
 const UNSAFE_EDGE = new Set(['cuts-shot', 'starts-in-fade', 'ends-in-fade', 'black-start', 'black-end', 'frozen-start', 'frozen-end', 'click-risk']);
@@ -43,15 +45,47 @@ export function readAssets(project) {
 
 /**
  * The `look --json` value, from what look already knows and what `lookWarnings` found.
- * @param {{ ok?: boolean, project?: string, film?: string, duration?: number|null, clips?: any[], mix?: { lufs?: number, peak?: number, dbtp?: number }|null, warnings?: LookWarning[], files?: string[] }} [look]
+ * @param {{ ok?: boolean, project?: string, film?: string, duration?: number|null, clips?: any[], mix?: { lufs?: number, peak?: number, dbtp?: number }|null, warnings?: LookWarning[], files?: string[], filmHash?: string|null, filmRev?: string|null, subtitles?: any[]|null }} [look]
  */
-export function structuredLook({ ok = true, duration = null, clips = [], mix = null, warnings = [], files = [] } = {}) {
+export function structuredLook({ ok = true, project = '', film = 'film.html', duration = null, clips = [], mix = null, warnings = [], files = [], filmHash = null, filmRev = null, subtitles = null } = {}) {
+  /* main film content identity: read here when a project is known, null when looking at loose media */
+  let hash = filmHash;
+  let rev = filmRev;
+  /** @type {any[]|null} */
+  let subtitleItems = subtitles;
+  if (project) {
+    if (hash == null) {
+      try {
+        hash = filmHashOf(readFileSync(join(resolve(project), film), 'utf8'));
+        rev = filmRevOf(hash);
+      } catch { /* unreadable film: identity stays null */ }
+    } else if (rev == null) rev = filmRevOf(hash);
+    if (subtitleItems == null) {
+      /** @type {any[]} */
+      const found = [];
+      const seen = new Set();
+      const add = (/** @type {any[]} */ items) => {
+        for (const item of items) {
+          const key = `${item.kind}\0${item.path}\0${item.timeline}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          found.push(item);
+        }
+      };
+      add(findSubtitles(project, null).items);
+      for (const src of new Set(clips.map((clip) => /** @type {any} */ (clip).src).filter((/** @type {any} */ s) => typeof s === 'string'))) {
+        if (!/^[a-z][a-z0-9+.-]*:/i.test(src)) add(findSubtitles(project, src).items.filter((item) => item.kind === 'same-name'));
+      }
+      subtitleItems = found;
+    }
+  }
   return {
     ok: ok !== false,
     version: 1,
     duration: Number.isFinite(duration) ? duration : null,
     clips: clips.map((clip) => ({
       id: clip.id,
+      explicitId: clip.explicitId === undefined ? true : Boolean(clip.explicitId),
       src: clip.src,
       kind: clip.kind,
       at: clip.at,
@@ -60,10 +94,14 @@ export function structuredLook({ ok = true, duration = null, clips = [], mix = n
       length: clip.length,
       muted: clip.muted,
       track: clip.track,
+      source: clip.source ?? clip.src,
+      sourceRange: clip.sourceRange !== undefined ? clip.sourceRange : [clip.from ?? null, clip.to ?? null],
+      timeline: clip.timeline !== undefined ? clip.timeline : Number.isFinite(clip.at) ? [clip.at, Number.isFinite(clip.length) ? clip.at + clip.length : null] : null,
+      ...(clip.sourceTime !== undefined ? { sourceTime: clip.sourceTime } : {}),
     })),
     mix: {
-      lufs: Number.isFinite(mix?.lufs) ? mix.lufs : null,
-      dbtp: Number.isFinite(mix?.dbtp) ? mix.dbtp : Number.isFinite(mix?.peak) ? /** @type {number} */ (mix.peak) : null,
+      lufs: Number.isFinite(mix?.lufs) ? /** @type {number} */ (mix?.lufs) : null,
+      dbtp: Number.isFinite(mix?.dbtp) ? /** @type {number} */ (mix?.dbtp) : Number.isFinite(mix?.peak) ? /** @type {number} */ (mix?.peak) : null,
     },
     warnings: warnings.map((w) => {
       /** @type {any} */
@@ -72,10 +110,25 @@ export function structuredLook({ ok = true, duration = null, clips = [], mix = n
       if (w.clip != null) out.clip = w.clip;
       if (Number.isFinite(w.t)) out.t = w.t;
       if (w.text != null) out.text = w.text;
+      if (w.evidenceId != null) out.evidenceId = w.evidenceId;
+      if (w.target != null) out.target = w.target;
       out.message = w.message;
       return out;
     }),
     files: [...files],
+    filmHash: hash ?? null,
+    filmRev: rev ?? null,
+    rev: rev ?? null,
+    subtitles: (subtitleItems ?? []).map((item) => ({
+      path: item.path,
+      kind: item.kind,
+      timeline: item.timeline,
+      language: item.language ?? null,
+      track: item.track ?? null,
+      cueCount: item.cueCount ?? 0,
+      sample: Array.isArray(item.sample) ? item.sample : [],
+      ...(item.media ? { media: item.media } : {}),
+    })),
   };
 }
 
@@ -83,12 +136,16 @@ export function structuredLook({ ok = true, duration = null, clips = [], mix = n
  * The coded warnings of a project: clips as the film runs them, then the rules. `doc` is `readFilmFile(...).doc`;
  * `assets` the manifest's assets (readAssets). Nothing writes.
  *
- * @param {{ project: string, film?: string, doc: any, assets?: any[] }} what
+ * @param {{ project: string, film?: string, doc: any, assets?: any[], layout?: any }} what
  * @returns {Promise<{ clips: any[], warnings: LookWarning[], duration: number|null }>}
  */
-export async function lookWarnings({ project, film = 'film.html', doc, assets = [] }) {
+export async function lookWarnings({ project, film = 'film.html', doc, assets = [], layout = null }) {
   if (!doc || !Array.isArray(doc.tracks)) return { clips: [], warnings: [], duration: null };
   const root = resolve(project);
+  /* where each clip's element is in film.html: an id written in the file (explicit) or one assigned by position */
+  if (!layout) {
+    try { layout = readFilmFile(readFileSync(join(root, film), 'utf8')).layout; } catch { layout = null; }
+  }
   /** @type {Map<string, { duration: number|null, hasVideo: boolean, hasAudio: boolean }|null>} */
   const probes = new Map();
   /** @param {string} file */
@@ -100,21 +157,23 @@ export async function lookWarnings({ project, film = 'film.html', doc, assets = 
       const info = JSON.parse(r.stdout);
       facts = {
         duration: Number(info.format?.duration) || null,
-        hasVideo: (info.streams ?? []).some((s) => s.codec_type === 'video'),
-        hasAudio: (info.streams ?? []).some((s) => s.codec_type === 'audio'),
+        hasVideo: /** @type {any[]} */ (info.streams ?? []).some((s) => s.codec_type === 'video'),
+        hasAudio: /** @type {any[]} */ (info.streams ?? []).some((s) => s.codec_type === 'audio'),
       };
     } catch { /* missing or unreadable: missing-media says so */ }
     probes.set(file, facts);
     return facts;
   };
   /** The file a clip's src names, or null for an address (which this disk cannot check). */
-  const fileFor = (src) => {
+  const fileFor = (/** @type {any} */ src) => {
     if (typeof src !== 'string' || !src) return null;
     if (/^[a-z][a-z0-9+.-]*:/i.test(src)) return null;
     try { return fileOf(root, film, src); } catch { return resolve(root, src.replace(/^[/\\]+/, '')); }
   };
 
+  /** @type {any[]} */
   const clips = [];
+  /** @type {LookWarning[]} */
   const warnings = [];
   /** @type {Map<string, { clips: any[], file: string }>} */
   const videos = new Map();
@@ -131,9 +190,11 @@ export async function lookWarnings({ project, film = 'film.html', doc, assets = 
     }
   } catch { /* no readable index: no derived warnings */ }
 
-  doc.tracks.forEach((track, ti) => {
+  doc.tracks.forEach((/** @type {any} */ track, /** @type {number} */ ti) => {
     const list = [];
-    for (const clip of track.clips ?? []) {
+    const places = track.clips ?? [];
+    for (let ci = 0; ci < places.length; ci++) {
+      const clip = places[ci];
       const kind = kindOf(clip);
       const file = fileFor(clip.src);
       const facts = file && existsSync(file) ? probeOf(file) : null;
@@ -142,7 +203,7 @@ export async function lookWarnings({ project, film = 'film.html', doc, assets = 
       const at = Number.isFinite(clip.at) ? clip.at : 0;
       const muted = clip.volume === 0 || track.muted === true;
       const row = {
-        id: clip.id, src: clip.src, kind, at, from: span.from, to: span.to, length: span.length,
+        id: clip.id, explicitId: layout?.tracks?.[ti]?.clips?.[ci]?.named ?? true, src: clip.src, kind, at, from: span.from, to: span.to, length: span.length,
         speed: span.speed, muted, track: ti,
       };
       clips.push(row);
@@ -245,7 +306,8 @@ export async function lookWarnings({ project, film = 'film.html', doc, assets = 
       warnings.push({ code: 'synthetic-disclosure', asset: asset.id, t: Number(entry.in) || 0, text, message: `synthetic content is declared in ${asset.path}` });
     }
   }
-  const transcriptFiles = [...new Set([...clips.map((clip) => fileFor(clip.src)), ...assets.map((asset) => resolve(root, String(asset.path)))].filter(Boolean))];
+  /** @type {string[]} */
+  const transcriptFiles = /** @type {string[]} */ ([...new Set([...clips.map((clip) => fileFor(clip.src)), ...assets.map((asset) => resolve(root, String(asset.path)))].filter(Boolean))]);
   for (const file of transcriptFiles) {
     const vtt = `${file.slice(0, file.length - extname(file).length)}.vtt`;
     if (!existsSync(vtt)) continue;
@@ -261,7 +323,7 @@ export async function lookWarnings({ project, film = 'film.html', doc, assets = 
 }
 
 /** A clip's source seconds and film length; a page or a file whose length is unknown still has what it says. */
-function spanOf(clip, native) {
+function spanOf(/** @type {any} */ clip, /** @type {any} */ native) {
   try { return clipSpan(clip, native); }
   catch {
     const time = Array.isArray(clip.time) ? clip.time : [];
@@ -272,29 +334,37 @@ function spanOf(clip, native) {
   }
 }
 
-function formatSpan(from, to) {
+function formatSpan(/** @type {number} */ from, /** @type {number|null} */ to) {
   return to == null ? `from ${from} s` : `${from}–${to} s`;
 }
 
 /** A project path as the cards index spells it. */
-const posix = (path) => path.split(sep).join('/');
+const posix = (/** @type {string} */ path) => path.split(sep).join('/');
 
-/** path → sha256 from `.film/cards.json`; an absent or unreadable index knows nothing. */
-async function knownShas(project) {
+/** path → sha256 from `.film/cards.json` and the manifest; either may be absent, and a verified manifest sha works without a cards index. */
+async function knownShas(/** @type {string} */ project) {
+  /** @type {Map<string, string>} */
+  const shas = new Map();
   try {
     const raw = JSON.parse(await readFile(join(project, '.film', 'cards.json'), 'utf8'));
-    /** @type {Map<string, string>} */
-    const shas = new Map();
     for (const [path, card] of Object.entries(raw?.media ?? {})) {
       const sha = /** @type {any} */ (card)?.sha256;
       if (typeof sha === 'string') shas.set(posix(path), sha.toLowerCase());
     }
-    return shas;
-  } catch { return new Map(); }
+  } catch { /* no cards index: the manifest still carries verified source identity */ }
+  try {
+    const manifest = JSON.parse(await readFile(join(project, '.film', 'assets.json'), 'utf8'));
+    for (const asset of Array.isArray(manifest?.assets) ? manifest.assets : []) {
+      const path = asset?.path;
+      const sha = asset?.sha256;
+      if (typeof path === 'string' && typeof sha === 'string' && !shas.has(posix(path))) shas.set(posix(path), sha.toLowerCase());
+    }
+  } catch { /* no manifest: only cards identity is available */ }
+  return shas;
 }
 
 /** Every stored range record of one source; the evidence store's layout is `<sha>/<cap>/<key>.v<n>.json`. */
-async function rangeRecords(project, sha) {
+async function rangeRecords(/** @type {string} */ project, /** @type {string} */ sha) {
   const base = join(project, '.film', 'analysis', sha);
   /** @type {{ record: any, version: number }[]} */
   const found = [];
@@ -337,7 +407,7 @@ function rangeWarnings(row, records) {
   const t0 = Number(row.from);
   const t1 = row.to == null ? null : Number(row.to);
   if (!Number.isFinite(t0) || (t1 != null && !Number.isFinite(t1))) return [];
-  const matches = (record) => record?.target?.type === 'range'
+  const matches = (/** @type {any} */ record) => record?.target?.type === 'range'
     && Math.abs(Number(record.target.t0) - t0) <= 0.002
     && (t1 == null || Math.abs(Number(record.target.t1) - t1) <= 0.002);
   /** @type {LookWarning[]} */
@@ -353,9 +423,19 @@ function rangeWarnings(row, records) {
     ...edgeWarnings(shots),
   ].filter((/** @type {string} */ w) => UNSAFE_EDGE.has(w));
   if (shots?.m?.startsMidShot === true || shots?.m?.endsMidShot === true) flags.push('cuts-shot');
+  /** The stored evidence that caused a warning, named so it can be looked up and compared. */
+  const traced = (/** @type {any} */ record) => {
+    const out = {};
+    if (record) {
+      try { out.evidenceId = evidenceIdOf(record); } catch { /* a record without identity keeps its warning */ }
+      if (record.target != null) out.target = record.target;
+    }
+    return out;
+  };
   if (flags.length) {
     out.push({
       code: 'range-boundary-unsafe', clip: row.id, t: t0,
+      ...traced(shots?.m?.startsMidShot === true || shots?.m?.endsMidShot === true ? shots : (boundary ?? shots)),
       message: `${row.src} ${formatSpan(t0, t1)} has an unsafe edge (${[...new Set(flags)].join(', ')})`,
     });
   }
@@ -365,7 +445,7 @@ function rangeWarnings(row, records) {
       || (Number.isFinite(delta) && delta !== 0);
     if (offGrid) {
       out.push({
-        code: 'range-not-frame-aligned', clip: row.id, t: t0,
+        code: 'range-not-frame-aligned', clip: row.id, t: t0, ...traced(boundary),
         message: `${row.src} ${formatSpan(t0, t1)} is not on the frame grid; a render may be off by one frame`,
       });
     }
@@ -377,7 +457,7 @@ function rangeWarnings(row, records) {
     const mid = speech.m?.startsMidSpeech === true || speech.m?.endsMidSpeech === true;
     if (speechFlags.length || mid) {
       out.push({
-        code: 'range-mid-speech', clip: row.id, t: t0,
+        code: 'range-mid-speech', clip: row.id, t: t0, ...traced(speech),
         message: `${row.src} ${formatSpan(t0, t1)} is cut inside speech; the word may be clipped`,
       });
     }
@@ -411,7 +491,7 @@ function derivedWarnings(row, asset, known) {
 }
 
 /** Whether a music asset has a beat map: in the manifest, beside its file, or in the analysis cache by fingerprint. */
-async function hasBeats(project, asset, file) {
+async function hasBeats(/** @type {string} */ project, /** @type {any} */ asset, /** @type {string} */ file) {
   if (asset.beats || asset.beatMap) return true;
   const stem = file.slice(0, file.length - extname(file).length);
   if (existsSync(`${stem}.beats.json`)) return true;

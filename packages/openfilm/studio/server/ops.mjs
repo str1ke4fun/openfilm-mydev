@@ -42,10 +42,15 @@ import { plainTrack } from './track-layout.mjs';
  */
 
 export class EditError extends Error {
-  /** @param {string} message @param {'conflict' | 'invalid'} kind */
-  constructor(message, kind) {
+  /**
+   * `code` is an optional stable machine code (SPEC-024 §5.3); `kind` stays `conflict` / `invalid` so the Studio
+   * `/api/edit` route keeps mapping `conflict` to 409 and `invalid` to 422.
+   * @param {string} message @param {'conflict' | 'invalid'} kind @param {string} [code]
+   */
+  constructor(message, kind, code) {
     super(message);
     this.kind = kind;
+    if (code) this.code = code;
   }
 }
 

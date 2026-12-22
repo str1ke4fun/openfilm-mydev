@@ -13,6 +13,23 @@ A folder:
 - `assets/`: media files (video, pictures, sound). The person sees every one in Studio: keep only what the film can use, and delete the pieces you made them from.
 - Files and folders starting with a dot (`.film`, `.git`) belong to the tools: leave them.
 
+## Changing the film: use `openfilm edit`
+
+Change the film through the edit service, not by writing HTML. Read the film first, then make one change or a batch of changes by clip id.
+
+- Before changing, run `openfilm look --json`. Keep the `filmHash` and the `id` of every clip you will touch. `filmHash` is the film's full content hash; `filmRev` is for display only and never a commit guard.
+- One change: use a subcommand. `openfilm edit move <id> --at <s> [--track <n>]` moves a clip (film seconds); `openfilm edit trim <id> [--start <s>] [--end <s>]` trims its source range (source seconds); `openfilm edit split <id> --at <s>` splits it at a film second; `openfilm edit remove <id>` removes it; `openfilm edit speed <id> <x>` and `openfilm edit volume <id> <x>` change its speed or level; `openfilm edit track <n> --lock` (or `--hide`, `--mute`) changes a track flag; `openfilm edit add <file>...` appends project files as before. `openfilm edit stash <id>` and `openfilm edit unstash <id>` move a clip to a hidden stash track and back. A track the person locked stays theirs: do not unlock it; ask them.
+- A batch: write `ops.json` and run `openfilm edit apply ops.json --base-hash <filmHash> --json`. Use `--dry-run` first to see `diff`, `preserveHits` and whether the change needs confirmation; a dry run never writes. Give the batch an `--op-id` when you want a stable name.
+- Controlled commits carry `--base-hash` with the full `filmHash` (`sha256:` and all 64 hex digits). Never guard a commit with `filmRev` or a shortened hash. `edit apply` requires `--base-hash`; when you run several batches in one turn, use the `filmHash` returned by the previous one.
+- Exit status and what to do:
+  - `0` done: read the returned `opId`, `changed[]` and any `warnings`.
+  - `1` rejected: a locked track, an unreadable film, the host offline, or an operation that needs reconciliation. Do not retry blindly; fix the cause, or ask the person to unlock the track or bring Studio back.
+  - `2` usage: wrong options or malformed ops. Fix the command or the ops JSON.
+  - `3` the film changed since your `baseHash`, a guard failed, or a named clip is gone. Run `openfilm look --json` again, rebuild the ops or candidate on the new film, and commit against the new `filmHash`. Never replay stale ids.
+  - `4` stop and show the error to the person, or follow the plan flow for a `preserve-hit`. This includes `needs-confirm` (show the person; once they confirm, rerun the same command with `--confirm <token>`), `over-budget`, and `undo-blocked`.
+- Put the returned `opId` in your reply so the person can inspect or undo the change. Undo with `openfilm edit undo <opId>` (pass the current `--base-hash` when the command asks for it): it applies a typed inverse of that operation, keeps unrelated later edits, and may report `undo-blocked` with the objects and fields another change touched. `openfilm edit log` lists recorded operations.
+- Hand-editing `film.html` is a fallback only when ops cannot express the change, such as adding a new `<style>` or changing caption styles. Read the file right before writing, change only what you mean to, and run `openfilm look` after. Never treat a hand edit as a controlled commit: it has no `opId`, CAS, idempotence or preserve check, and writes that bypass the service are marked `unmanaged`.
+
 ## film.html
 
     <!doctype html>
@@ -92,3 +109,27 @@ Studio plays each change live, as it will be exported: render a video only when 
 A film rendered for the person to publish is rendered with `--loudness=-14`, the loudness Studio exports and previews at, unless they ask for another (`-16` a podcast, `-23` broadcast).
 
 A render that stopped on its own (a crash or the computer asleep) is resumed by running it again with the same options: it draws only what it had not finished. Cancelling on purpose clears its chunks.
+
+## Reviewing changes
+
+These are optional checks, not rules: choose what the scene and the person's goal need. Each says what is easy to miss and what the host can verify without your eyes or ears.
+
+### Looking again after editing
+
+Look again after every edit, at the moments around each change and not only at the whole film. When `openfilm trial` or `openfilm edit` returns a receipt, read `affectedRanges`, the changed tracks and clips, neighboring content references, sample targets and `nextActions`; they say which moments to look at and which can be sampled. For example, `openfilm task review run t17 --target candidate:cA --timeline 7.5:9.5 --json` records what was checked against a target version (`main`, `candidate:<id>` or `artifact:<id>`), and `openfilm task review status t17 --json` derives the task's review state. A check of one range or one version does not cover another: when a candidate is rebuilt or the film changes, review again.
+
+Other commands may exist in managed projects: `openfilm context project` and `openfilm context material` for bounded context; `openfilm observe snapshot` and its siblings `openfilm observe uses`, `openfilm observe sources`, `openfilm observe window`, `openfilm observe sample` for read-only reads of the film, source mappings and windows; `openfilm trial` for candidates, local previews, comparison, commit and undo; `openfilm task` for `create`, `status`, `amend`, `resume`, `cancel`, `review` and `deliver`; and `openfilm experience find` / `openfilm experience show` for published local experience cards. Use them when they exist in the project; `openfilm look`, `openfilm edit` and `openfilm render` remain the base tools.
+
+### Interviews, action continuity and sound-picture offset
+
+- Compare the tail reaction of the person at the end of a cut with the preparation action at the start of the next shot. A cut can look clean at the seam and still chop a reaction, or start the next shot before it is ready.
+- When you keep original sound, listen through the full sentence tail, not just up to the picture cut. The last word or breath often falls after the cut; check the sound under the next shot as well as the sound in the shot it came from.
+- Common misses: judging only the middle of each shot; trimming to the visible gesture while the sentence is still finishing; moving a picture clip whose sound lives on another track and leaving the two offset. Counterexample: the picture cut lands after the person's smile, but the sentence's last word is still carried by the next shot's sound; trimming only the picture cuts the sentence off.
+- What the host can verify: track changes, mute and hidden state, seam times in both source and film time, and protected objects (preserved audio ranges and files). Read `affectedRanges`, `nextActions` and `preserveHits` from `openfilm trial` / `openfilm edit` receipts; if a seam moves, check that picture and sound moved with it. Sample the seam with `openfilm observe window --timeline 8:11 --neighbors 1 --json` or `openfilm look 7.5-9.5`, and read the caption cues on both sides; one cue is not a sentence.
+
+### Cross-segment reorder, subtitle rewrite and the delivery file
+
+- View the context together: read the shots, captions and sound around a moved segment as one passage. Check negation ("not", "never", "no") and pronouns or anaphora ("he", "it", "this", "there"); a reorder or a shortened shot can change who or what a sentence points to.
+- When subtitles grow (a rewrite, a translation or a longer line), look at the frame where they play: check wrapping, line breaks and clipping, not only the text. Re-read the neighboring cues so the sentence boundary still holds.
+- For a delivery, observe the actual exported file, not the timeline or a partial preview: check that it decodes, check its real duration and specs, and confirm it matches the film version it was rendered from. `openfilm observe window --target artifact:<id> --timeline a:b --json` inspects a delivered artifact by id; `openfilm look --full` inspects a rendered film; `openfilm task review run t17 --target artifact:out1 --json` records the check. Counterexample: swapping two subtitle lines leaves the same words but turns a denial into a claim about someone else.
+- What the host can verify: the text diff of the caption file, whether the output file decodes, its real duration and stream specs, and the artifact's film and dependency hashes. Timeline duration and a local preview are not proof of the delivered file.

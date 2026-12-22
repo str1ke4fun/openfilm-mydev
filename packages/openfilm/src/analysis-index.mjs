@@ -59,6 +59,7 @@ export function createAnalysisIndexer({ project }) {
   async function build() {
     /** @type {Record<string, any>} */
     const sources = {};
+    /** @type {string[]} */
     let shas = [];
     try {
       shas = await readdir(dir);
@@ -105,7 +106,7 @@ export function createAnalysisIndexer({ project }) {
         byCap[cap] = {
           version: versionOf(latest),
           file: `${sha}/${cap}/${latest}`,
-          records: records.map((record) => String(record?.evidenceId ?? '')).filter(Boolean),
+          records: records.map((/** @type {any} */ record) => String(record?.evidenceId ?? '')).filter(Boolean),
           confidence,
           paramsHashes: [...paramsHashes].sort(),
         };

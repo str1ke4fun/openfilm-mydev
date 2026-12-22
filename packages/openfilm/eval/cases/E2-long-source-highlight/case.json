@@ -1,0 +1,25 @@
+{
+  "schema": "openfilm.eval-case/0",
+  "id": "E2-long-source-highlight",
+  "title": "Highlight cut from a long English speech source",
+  "required": true,
+  "public": false,
+  "materialSource": "R-503 long-form source (english_731, 731.136 s, English speech). Media is not stored in this repository; place it under the material root before running.",
+  "materials": [
+    {
+      "name": "english_731.mp4",
+      "role": "source",
+      "sha256": null,
+      "duration": 731.136,
+      "hasAudio": true,
+      "note": "R-503 source: 731.136 s with English speech. The repository docs name it english_731 but do not record the container name or sha256. Confirm the real filename, extension and digest, then update this entry before running."
+    }
+  ],
+  "review": {
+    "targets": {
+      "duration.total": 60,
+      "format.ratio": "16:9",
+      "sound.loudness": -14
+    }
+  }
+}

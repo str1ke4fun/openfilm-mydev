@@ -10,13 +10,18 @@
  *                                    resume: the agent's own id of a conversation it had (info.sessionId of an earlier
  *                                    start), taken up where it stopped: the session still open here (a reloaded
  *                                    page), else the agent's own resume; a new one when it cannot
- *   desktop:local-agents:prompt      { key, text, meta?, images? } → { ok, stopReason } | { ok: false, error }
+ *   desktop:local-agents:prompt      { key, text, meta?, images?, context? } → { ok, stopReason, contextDelivery? }
+ *                                    | { ok: false, error, contextDelivery? }
  *                                    images: [{ data (base64), mimeType }], the pictures of the message's references,
  *                                    sent after the text to an agent that takes pictures (the text names their files
- *                                    either way); `model` beside the stopReason: the model that answered, for an
- *                                    agent whose session names none (Copilot's, from its record)
- *   desktop:local-agents:steer       { key, text, images? } → { ok, outcome }   a message sent while a turn runs,
- *                                    into that turn (ok: it joined it); the page sends it as a turn of its own if not
+ *                                    either way); context: auto-edit { summary, snapshotId, attachmentRefs, omitted }
+ *                                    assembled after capability filtering and committed idempotently by deliveryId
+ *                                    only after the prompt succeeds; `model` beside the stopReason: the model that
+ *                                    answered, for an agent whose session names none (Copilot's, from its record)
+ *   desktop:local-agents:steer       { key, text, images?, context? } → { ok, outcome, contextDelivery? }
+ *                                    a message sent while a turn runs, into that turn (ok: it joined it); only an
+ *                                    `injected` outcome commits its context delivery; queued/failed commits nothing;
+ *                                    the page sends it as a turn of its own if not
  *   desktop:local-agents:adopt       { key, turnId | null, meta? }   what the agent does with nobody having written (a
  *                                    background task of its own came back) is the page's turn `turnId`: written in its
  *                                    log from the first of it (kept since the last turn), until null
@@ -50,6 +55,15 @@ import { Worker } from 'node:worker_threads';
 import { recordProblem, problemsFile } from 'openfilm/problems';
 import { LOG_SETTLE_MS } from './agent-logs.mjs';
 import { RECORDED_AGENTS, recordedModel } from './agent-records.mjs';
+import {
+  appendOperationalLog,
+  buildContextBlocks,
+  commitContextDelivery,
+  emptyContextStore,
+  prepareContextDelivery,
+  pruneModelPayloadLogs,
+  utf8Bytes,
+} from './auto-edit-context.mjs';
 import { skillStore } from './agent-skills.mjs';
 import { AGENTS, AgentSession, HARNESS_AGENTS, isAgentId, isChatAgent, listAgents, openAgentSignIn, optionsForModel, probeFolder } from './agents.mjs';
 import { loggedBlocks, logsDir, openLog } from './chat-store.mjs';
@@ -176,6 +190,8 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
   const skillsFor = (agent) => (skills && skillRecord ? { ...skills, allowed: skillRecord.allowed(agent), mcpAllowed: skillRecord.mcpAllowed(agent) } : null);
   /** @type {Map<string, { session: AgentSession, sender: import('electron').WebContents, pending: Map<string, (answer: any) => void>, agent: string, cwd: string, turn: any }>} */
   const sessions = new Map();
+  /** Auto-edit context cursors and delivery idempotency tokens (SPEC-031 §5.2), kept in main memory. */
+  let contextStore = emptyContextStore();
   let activePrompts = 0;
   /** the agent the chat last started a conversation with: the one Studio's own questions go to (`ask`) */
   let lastAgent = null;
@@ -221,6 +237,75 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
     entry.session.close();
     sessions.delete(key);
     if (entry.running > 0) onWorking(working());
+  };
+
+  /* Auto-edit context is assembled here, after the agent's capabilities are known. Preparing it only builds data:
+     the cursor and delivery token are committed only when the send succeeds or steer confirms `injected`. */
+  const prepareContextFor = (opts, meta, kind) => {
+    const raw = opts?.context && typeof opts.context === 'object' ? opts.context : null;
+    if (!raw) return null;
+    const turnId = typeof raw.turnId === 'string' && raw.turnId ? raw.turnId : meta?.turnId ?? null;
+    const deliveryId = typeof raw.deliveryId === 'string' && raw.deliveryId
+      ? raw.deliveryId
+      : typeof raw.requestId === 'string' && raw.requestId
+        ? `${raw.requestId}:${kind}`
+        : turnId && typeof raw.snapshotId === 'string' && raw.snapshotId
+          ? `${turnId}:${kind}:${raw.snapshotId}`
+          : '';
+    return prepareContextDelivery({
+      deliveryId,
+      requestId: raw.requestId ?? null,
+      key: raw.key ?? raw.cursorKey ?? '',
+      turnSeq: raw.turnSeq,
+      context: { ...raw, turnId },
+    });
+  };
+  const commitContextFor = (delivery, outcome) => {
+    if (!delivery) return null;
+    const committed = commitContextDelivery(contextStore, delivery, outcome);
+    contextStore = committed.store;
+    return {
+      deliveryId: delivery.deliveryId,
+      requestId: delivery.requestId,
+      snapshotId: delivery.snapshotId,
+      turnSeq: delivery.turnSeq,
+      taskId: delivery.taskId,
+      resetReason: delivery.resetReason,
+      committed: committed.committed === true,
+      duplicate: committed.duplicate === true,
+      cursorUpdated: committed.cursorUpdated === true,
+      staleCursor: committed.staleCursor === true,
+      ...(committed.reason ? { reason: committed.reason } : {}),
+    };
+  };
+  /* Operational logs carry IDs, status, sizes and durations only; never prompt text, transcripts or image paths. */
+  const logContextDelivery = ({ deliveryKind, delivery, built, ack, result, outcome, durationMs, error = null }) => {
+    if (!delivery) return;
+    const status = ack?.duplicate ? 'duplicate' : ack?.committed ? 'committed' : outcome ?? (result?.ok ? 'sent' : 'failed');
+    appendOperationalLog(log, {
+      event: 'context-delivery',
+      deliveryKind,
+      requestId: delivery.requestId,
+      deliveryId: delivery.deliveryId,
+      taskId: delivery.taskId,
+      snapshotId: delivery.snapshotId ?? built?.context?.snapshotId ?? null,
+      turnId: delivery.turnId,
+      status,
+      ok: result?.ok === true,
+      error: error ?? (result?.ok ? null : result?.error ?? null),
+      bytes: built?.context?.bytes ?? 0,
+      summaryBytes: delivery.summaryBytes,
+      textBytes: built ? utf8Bytes(built.text) : 0,
+      imageCount: built?.imageCount ?? 0,
+      omitted: built?.context?.omitted ?? delivery.omitted,
+      durationMs,
+      resetReason: delivery.resetReason,
+      reason: ack?.reason ?? null,
+      outcome: outcome ?? null,
+      incremental: built?.context?.incremental ?? delivery.incremental,
+      committed: ack?.committed === true,
+      duplicate: ack?.duplicate === true,
+    });
   };
 
   handle('desktop:local-agents:list', () => listAgents());
@@ -358,23 +443,38 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
     const file = meta ? openLog(entry.cwd, meta.turnId, (e) => log(`turn log ${meta.turnId}: ${e.message}\n`)) : null;
     const turn = meta ? { meta, log: [], done: null, file } : null;
     const text = String(opts?.text ?? '');
-    /* an agent that takes no pictures is given none: the text names each one's file, which it can open itself */
-    const images = entry.info?.promptCapabilities?.image ? imageBlocks(opts?.images) : [];
-    entry.between = [];
-    if (turn) {
-      entry.turn = turn;
-      file.write('prompt', { agent: entry.agent, cwd: entry.cwd, session: entry.info ?? null, opened: entry.session.opened ?? null, meta, text, images: images.length });
-    }
+    const startedAt = Date.now();
+    pruneModelPayloadLogs(logsDir(entry.cwd));
+    const delivery = prepareContextFor(opts, meta, 'prompt');
     const from = Date.now();
+    /* busy from the moment the prompt is accepted, before any asynchronous context-image read */
     activePrompts++;
     entry.running = (entry.running ?? 0) + 1;
     onWorking(working());
+    let built = null;
     let result;
     let connectionError = null;
     /* the error as the agent sent it (ACP's code, message and data), for the turn log */
     let raw = null;
     try {
-      result = { ok: true, stopReason: await entry.session.prompt([{ type: 'text', text }, ...images], { turnId: meta?.turnId }) };
+      /* an agent that takes no pictures is given none: the text names each one's file, which it can open itself */
+      built = await buildContextBlocks({
+        text,
+        images: opts?.images,
+        context: delivery,
+        cwd: entry.cwd,
+        imageCapable: Boolean(entry.info?.promptCapabilities?.image),
+        maxExistingImages: PROMPT_IMAGES_MAX,
+        maxImageChars: PROMPT_IMAGE_MAX_CHARS,
+        imageTypes: IMAGE_TYPES,
+      });
+      const images = built.blocks.filter((block) => block.type === 'image');
+      entry.between = [];
+      if (turn) {
+        entry.turn = turn;
+        file.write('prompt', { agent: entry.agent, cwd: entry.cwd, session: entry.info ?? null, opened: entry.session.opened ?? null, meta, text, images: images.length });
+      }
+      result = { ok: true, stopReason: await entry.session.prompt(built.blocks, { turnId: meta?.turnId }) };
     } catch (e) {
       connectionError = e;
       /* `balance`: the service the app's own agent runs on has no balance left (agents.mjs), and where to top it up */
@@ -393,6 +493,17 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
       const model = await turnModel({ agent: entry.agent, sessionId: entry.info?.sessionId, from });
       if (model) result = { ...result, model };
     }
+    const ack = delivery ? commitContextFor(delivery, { kind: 'prompt', ok: result.ok === true }) : null;
+    logContextDelivery({
+      deliveryKind: 'prompt',
+      delivery,
+      built,
+      ack,
+      result,
+      durationMs: Date.now() - startedAt,
+      error: connectionError instanceof Error ? connectionError.message : connectionError ? String(connectionError) : null,
+    });
+    if (ack) result = { ...result, contextDelivery: ack };
     entry.lastUsed = Date.now();
     if (turn) {
       /* a turn that failed: the error as the agent sent it, the step it stopped at, its program and what its process
@@ -432,13 +543,40 @@ export function registerLocalAgentIpc(ipcMain, { trusted, binDir = null, fallbac
 
   handle('desktop:local-agents:steer', async (_event, opts) => {
     const entry = sessions.get(opts?.key);
-    if (!entry || !(entry.running > 0)) return { ok: false, outcome: 'noRunningTurn' };
-    const images = entry.info?.promptCapabilities?.image ? imageBlocks(opts?.images) : [];
+    const startedAt = Date.now();
+    if (!entry || !(entry.running > 0)) {
+      /* a steer with no running turn never reaches the agent: nothing is committed */
+      return { ok: false, outcome: 'noRunningTurn' };
+    }
     const text = String(opts?.text ?? '');
-    noted(opts, 'steer', { text, images: images.length, prompt: loggedBlocks(entry.cwd, [{ type: 'text', text }, ...images]) });
-    const outcome = await entry.session.steer([{ type: 'text', text }, ...images]);
+    pruneModelPayloadLogs(logsDir(entry.cwd));
+    const delivery = prepareContextFor(opts, null, 'steer');
+    const built = await buildContextBlocks({
+      text,
+      images: opts?.images,
+      context: delivery,
+      cwd: entry.cwd,
+      imageCapable: Boolean(entry.info?.promptCapabilities?.image),
+      maxExistingImages: PROMPT_IMAGES_MAX,
+      maxImageChars: PROMPT_IMAGE_MAX_CHARS,
+      imageTypes: IMAGE_TYPES,
+    });
+    const images = built.blocks.filter((block) => block.type === 'image');
+    noted(opts, 'steer', { text, images: images.length, prompt: loggedBlocks(entry.cwd, built.blocks) });
+    const outcome = await entry.session.steer(built.blocks);
     noted(opts, 'steer-answer', { outcome });
-    return { ok: outcome === 'injected', outcome };
+    const result = { ok: outcome === 'injected', outcome };
+    const ack = delivery ? commitContextFor(delivery, { kind: 'steer', ok: result.ok, outcome }) : null;
+    logContextDelivery({
+      deliveryKind: 'steer',
+      delivery,
+      built,
+      ack,
+      result,
+      outcome,
+      durationMs: Date.now() - startedAt,
+    });
+    return ack ? { ...result, contextDelivery: ack } : result;
   });
 
   handle('desktop:local-agents:adopt', (_event, opts) => {

@@ -1,0 +1,246 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, relative } from 'node:path';
+import { filmHtml } from '../film-doc.mjs';
+import { sha256Hex } from './core.mjs';
+import { contextCli } from './context-cli.mjs';
+
+const FILM_VALUE = {
+  stage: { w: 320, h: 180 },
+  tracks: [{
+    clips: [
+      { id: 'other', src: 'assets/other.mp4', at: 0, time: [0, 2] },
+      { id: 'door', src: 'assets/take.mp4', at: 8, time: [10, 14], speed: 2 },
+    ],
+  }],
+};
+const FILM = filmHtml(FILM_VALUE);
+
+async function project(t) {
+  const root = await mkdtemp(join(tmpdir(), 'openfilm-context-cli-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, 'assets'), { recursive: true });
+  await mkdir(join(root, '.film'), { recursive: true });
+  await mkdir(join(root, 'work'), { recursive: true });
+  await writeFile(join(root, 'film.html'), FILM);
+  await writeFile(join(root, 'assets', 'take.mp4'), 'take');
+  await writeFile(join(root, 'assets', 'other.mp4'), 'other');
+  await writeFile(join(root, '.film', 'assets.json'), JSON.stringify({
+    version: 1,
+    assets: [
+      { id: 'a-take', path: 'assets/take.mp4', sha256: 'a'.repeat(64), kind: 'video', duration: 14, role: 'reference', description: 'A door opens slowly' },
+      { id: 'a-other', path: 'assets/other.mp4', sha256: 'b'.repeat(64), kind: 'video', duration: 2 },
+    ],
+  }));
+  return root;
+}
+
+function capture(cwd) {
+  const out = [];
+  const err = [];
+  return {
+    io: { cwd, out: (line) => out.push(line), err: (line) => err.push(line) },
+    out, err,
+  };
+}
+
+function parseEnvelope(out) {
+  assert.equal(out.length, 1, `expected one output line, got ${out.length}: ${out.join(' | ')}`);
+  return JSON.parse(out[0]);
+}
+
+async function tree(dir) {
+  /** @type {Record<string, string>} */
+  const out = {};
+  const walk = async (d) => {
+    for (const entry of await readdir(d, { withFileTypes: true })) {
+      const abs = join(d, entry.name);
+      const rel = relative(dir, abs).split('\\').join('/');
+      if (entry.isDirectory()) { out[`${rel}/`] = 'dir'; await walk(abs); } else out[rel] = sha256Hex(await readFile(abs));
+    }
+  };
+  await walk(dir);
+  return out;
+}
+
+test('context project --json emits one openfilm.context/1 envelope from a nested cwd, and human mode prints the summary', async (t) => {
+  const root = await project(t);
+  const before = await tree(root);
+
+  const nested = capture(join(root, 'work'));
+  const code = await contextCli(['project', '--json'], nested.io);
+  assert.equal(code, 0);
+  assert.deepEqual(nested.err, []);
+  const env = parseEnvelope(nested.out);
+  assert.equal(env.schema, 'openfilm.context/1');
+  assert.equal(env.command, 'context project');
+  assert.equal(env.ok, true);
+  assert.equal(env.status, 'ok');
+  assert.equal(env.data.schema, 'openfilm.context/1');
+  assert.equal(env.data.mode, 'project');
+  assert.equal(env.data.projectRoot, root);
+  assert.ok(env.data.bytes <= 4096);
+  assert.ok(env.data.summary.length > 0);
+  assert.equal(env.data.summary.includes('assets/take.mp4'), true);
+  assert.ok(Array.isArray(env.nextActions) && env.nextActions.includes('bind-task'));
+
+  /* --json accepted anywhere */
+  const anywhere = capture(root);
+  assert.equal(await contextCli(['--json', 'project'], anywhere.io), 0);
+  assert.equal(parseEnvelope(anywhere.out).command, 'context project');
+
+  /* human mode */
+  const human = capture(root);
+  assert.equal(await contextCli(['project'], human.io), 0);
+  assert.equal(human.out.length, 1);
+  assert.match(human.out[0], /(^|\n)coverage:/);
+
+  /* paging-specific options are parsed */
+  const paged = capture(root);
+  assert.equal(await contextCli(['project', '--task', 'tmissing', '--json'], paged.io), 2);
+  assert.equal(parseEnvelope(paged.out).error.code, 'task-missing');
+
+  assert.deepEqual(await tree(root), before, 'CLI reads write nothing');
+});
+
+test('context material subcommands handle source, timeline and query modes with JSON and human output', async (t) => {
+  const root = await project(t);
+
+  const query = capture(root);
+  assert.equal(await contextCli(['material', '--query', 'door', '--json'], query.io), 0);
+  const qenv = parseEnvelope(query.out);
+  assert.equal(qenv.schema, 'openfilm.context/1');
+  assert.equal(qenv.command, 'context material');
+  assert.equal(qenv.ok, true);
+  assert.equal(qenv.data.mode, 'query');
+  assert.equal(qenv.data.view, 'material');
+  assert.equal(qenv.data.materials[0].ref, 'assets/take.mp4');
+  assert.ok(qenv.data.materials[0].hits.some((h) => h.category === 'human-description'));
+  assert.ok(qenv.data.materials[0].hits.some((h) => h.category === 'file-name'));
+
+  const humanQuery = capture(root);
+  assert.equal(await contextCli(['material', '--query', 'door'], humanQuery.io), 0);
+  assert.equal(humanQuery.out.length, 1);
+  assert.match(humanQuery.out[0], /^material query "door": 1 shown/);
+  assert.match(humanQuery.out[0], /hit human-description/);
+  assert.match(humanQuery.out[0], /\ncoverage: /);
+
+  const timeline = capture(root);
+  assert.equal(await contextCli(['material', '--timeline', '8:10', '--json'], timeline.io), 0);
+  const tenv = parseEnvelope(timeline.out);
+  assert.equal(tenv.data.mode, 'timeline');
+  assert.equal(tenv.data.materials[0].ref, 'assets/take.mp4');
+  assert.deepEqual(tenv.data.materials[0].timelineWindows, [[8, 10]]);
+
+  const source = capture(root);
+  assert.equal(await contextCli(['material', '--source', 'assets/take.mp4', '--range', '12:16', '--neighbors', '1', '--json'], source.io), 0);
+  const senv = parseEnvelope(source.out);
+  assert.equal(senv.data.mode, 'source');
+  assert.equal(senv.data.materials[0].ref, 'assets/take.mp4');
+  assert.equal(senv.data.materials[0].usage.coveredSec, 2);
+  assert.deepEqual(senv.data.materials[0].usage.uncovered, [[14, 16]]);
+
+  /* fields limit the expanded fields and query categories */
+  const fields = capture(root);
+  assert.equal(await contextCli(['material', '--timeline', '8:10', '--fields', 'frames', '--json'], fields.io), 0);
+  assert.deepEqual(parseEnvelope(fields.out).data.coverage.queriedFields, ['frames']);
+  const cat = capture(root);
+  assert.equal(await contextCli(['material', '--query', 'door', '--fields', 'transcript', '--json'], cat.io), 0);
+  assert.equal(parseEnvelope(cat.out).data.coverage.searchCategories[0], 'transcript');
+});
+
+test('context argument, range and target errors map to exit 2 envelopes', async (t) => {
+  const root = await project(t);
+  const cases = [
+    { argv: ['frobnicate', '--json'], code: 'invalid-arguments' },
+    { argv: ['project', '--bogus', '1', '--json'], code: 'invalid-arguments' },
+    { argv: ['project', 'extra', '--json'], code: 'invalid-arguments' },
+    { argv: ['project', '--task', '--json'], code: 'invalid-arguments' },
+    { argv: ['project', '--budget', 'zero', '--json'], code: 'invalid-arguments' },
+    { argv: ['project', '--neighbors', '-1', '--json'], code: 'invalid-arguments' },
+    { argv: ['material', '--json'], code: 'invalid-query' },
+    { argv: ['material', '--source', 'assets/take.mp4', '--json'], code: 'invalid-query' },
+    { argv: ['material', '--timeline', '8:10', '--query', 'door', '--json'], code: 'invalid-query' },
+    { argv: ['material', '--timeline', '9:2', '--json'], code: 'invalid-range' },
+    { argv: ['material', '--source', 'assets/take.mp4', '--range', 'bad', '--json'], code: 'invalid-range' },
+    { argv: ['material', '--query', 'door', '--limit', '0', '--json'], code: 'invalid-arguments' },
+    { argv: ['material', '--query', 'door', '--neighbors', 'x', '--json'], code: 'invalid-arguments' },
+    { argv: ['material', '--timeline', '8:10', '--fields', 'nonsense', '--json'], code: 'invalid-args' },
+    { argv: ['material', '--timeline', '8:10', '--target', 'candidate:missing', '--json'], code: 'target-missing' },
+    { argv: ['material', '--range', '1:2', '--json'], code: 'invalid-query' },
+  ];
+  for (const { argv, code: expected } of cases) {
+    const c = capture(root);
+    const code = await contextCli(argv, c.io);
+    assert.equal(code, 2, `exit code for ${argv.join(' ')}`);
+    const env = parseEnvelope(c.out);
+    assert.equal(env.schema, 'openfilm.context/1');
+    assert.equal(env.ok, false);
+    assert.equal(env.status, 'failed');
+    assert.equal(env.error.code, expected, `error code for ${argv.join(' ')}`);
+    assert.equal(c.err.length, 0);
+  }
+
+  /* human errors go to err with the code */
+  const human = capture(root);
+  assert.equal(await contextCli(['material', '--timeline', '9:2'], human.io), 2);
+  assert.deepEqual(human.out, []);
+  assert.match(human.err[0], /invalid-range/);
+
+  /* help */
+  const help = capture(root);
+  assert.equal(await contextCli(['--help'], help.io), 0);
+  assert.match(help.out[0], /openfilm context/);
+  const helpSub = capture(root);
+  assert.equal(await contextCli(['material', '--help'], helpSub.io), 0);
+  assert.match(helpSub.out[0], /openfilm context/);
+  const helpJson = capture(root);
+  assert.equal(await contextCli(['--json', '--help'], helpJson.io), 0);
+  assert.equal(parseEnvelope(helpJson.out).ok, true);
+});
+
+test('context material pages by cursor and a stale paging cursor maps to an exit 1 envelope', async (t) => {
+  const root = await project(t);
+  const before = await tree(root);
+
+  const first = capture(root);
+  assert.equal(await contextCli(['material', '--query', 'assets', '--limit', '1', '--json'], first.io), 0);
+  const firstEnv = parseEnvelope(first.out);
+  assert.equal(firstEnv.data.materials.length, 1);
+  assert.equal(firstEnv.data.page.omitted, 1);
+  assert.ok(firstEnv.data.page.nextCursor);
+
+  const second = capture(root);
+  assert.equal(await contextCli(['material', '--query', 'assets', '--limit', '1', '--cursor', firstEnv.data.page.nextCursor, '--json'], second.io), 0);
+  const secondEnv = parseEnvelope(second.out);
+  assert.equal(secondEnv.data.materials.length, 1);
+  assert.notEqual(secondEnv.data.materials[0].ref, firstEnv.data.materials[0].ref);
+  assert.equal(secondEnv.data.page.complete, true);
+
+  /* incompatible cursor resets (still exit 0) with resetReason and a cursor-reset warning */
+  const reset = capture(root);
+  assert.equal(await contextCli(['material', '--query', 'door', '--limit', '1', '--cursor', firstEnv.data.page.nextCursor, '--json'], reset.io), 0);
+  const resetEnv = parseEnvelope(reset.out);
+  assert.equal(resetEnv.data.resetReason, 'filter-changed');
+  assert.ok(resetEnv.warnings.some((w) => w.code === 'cursor-reset' && w.resetReason === 'filter-changed'));
+
+  assert.deepEqual(await tree(root), before, 'paging reads write nothing');
+
+  /* changed data under a paging cursor is cursor-stale with exit 1 */
+  await writeFile(join(root, 'film.html'), filmHtml({ ...FILM_VALUE, stage: { w: 640, h: 360 } }));
+  const stale = capture(root);
+  const code = await contextCli(['material', '--query', 'assets', '--limit', '1', '--cursor', firstEnv.data.page.nextCursor, '--json'], stale.io);
+  assert.equal(code, 1);
+  const staleEnv = parseEnvelope(stale.out);
+  assert.equal(staleEnv.schema, 'openfilm.context/1');
+  assert.equal(staleEnv.command, 'context material');
+  assert.equal(staleEnv.ok, false);
+  assert.equal(staleEnv.error.code, 'cursor-stale');
+  assert.equal(staleEnv.status, 'failed');
+
+  const staleHuman = capture(root);
+  assert.equal(await contextCli(['material', '--query', 'assets', '--limit', '1', '--cursor', firstEnv.data.page.nextCursor], staleHuman.io), 1);
+  assert.match(staleHuman.err[0], /cursor-stale/);
+});

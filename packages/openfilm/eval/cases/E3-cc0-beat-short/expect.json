@@ -1,0 +1,38 @@
+{
+  "schema": "openfilm.eval-expect/0",
+  "caseId": "E3-cc0-beat-short",
+  "review": {
+    "requiredItems": [
+      "render.exists",
+      "render.fresh",
+      "render.duration",
+      "tech.missing-media",
+      "tech.out-of-range",
+      "tech.overlap",
+      "duration.total",
+      "format.ratio",
+      "sound.loudness",
+      "beat.alignment"
+    ],
+    "advisoryItems": [
+      "pace.cutsPerMinute",
+      "pace.shotLength",
+      "pace.curve",
+      "plan.status",
+      "plan.questions"
+    ],
+    "expectedDoneStatuses": ["done", "done-with-waivers"],
+    "targetSummary": "30 s vertical 9:16, -14 LUFS, beat.alignment evaluated against the provided music (pass or warn, not skip)."
+  },
+  "humanFocus": {
+    "brief_fit": "Is this a coherent 30 s vertical short built around the music, around 30 s long?",
+    "selection": "Were the 20 CC0 shots ordered into a clear arc with strong opening and closing images?",
+    "pace_music": "Do cuts land on musical beats and action accents with varied energy and no dead stretch?",
+    "technical": "Is the vertical framing clean, with no black frames, gaps, clipping or missing media?",
+    "deliverable": "Would you publish this short as it stands?"
+  },
+  "notes": [
+    "Only E3 is intended for public redistribution; all its material must be recorded in sources.md with a CC0 license and source URL before M6.",
+    "The filenames, shot count (20), BPM (120) and durations in case.json are a placeholder contract; update them together with real sha256 digests once the CC0 set is chosen."
+  ]
+}

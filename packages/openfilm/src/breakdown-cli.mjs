@@ -11,6 +11,7 @@
 import { randomBytes } from 'node:crypto';
 import { relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { evidenceIdOf, uses } from './auto-edit/observation.mjs';
 import { libraryCoverage, openCards, stateOf } from './cards-store.mjs';
 import { createBreakdownHost, HostError, loadBreakdown, originOf, withAnalysisLock } from './breakdown-host.mjs';
 import { checkBudget, noteRun, openEnrich } from './enrich-store.mjs';
@@ -784,9 +785,13 @@ async function probeCommand(ctx, words) {
     return failed(ctx, 'probe', error);
   }
 
+  const target = range ? { type: /** @type {const} */ ('range'), t0: range.t0, t1: range.t1 } : (result.records?.[0]?.target ?? { type: 'file' });
   const evidence = (result.records ?? []).map((/** @type {any} */ record) => ({
     cap: record.cap,
     version: record.method?.version ?? 1,
+    methodVersion: record.method?.version ?? 1,
+    evidenceId: evidenceIdOf(record),
+    target: record.target ?? target,
     confidence: record.confidence,
     ...(record.m !== undefined ? { m: record.m } : {}),
     ...(record.md !== undefined ? { md: record.md } : {}),
@@ -795,7 +800,6 @@ async function probeCommand(ctx, words) {
   const warnings = [...new Set([
     ...(result.records ?? []).flatMap((/** @type {any} */ record) => record.warnings ?? []),
   ])].sort();
-  const target = range ? { type: /** @type {const} */ ('range'), t0: range.t0, t1: range.t1 } : (result.records?.[0]?.target ?? { type: 'file' });
   /* look matches a clip to its stored range evidence through `.film/cards.json` (path → sha), and probe leaves the
      card index alone: when the file has no current card, say how to get one instead of leaving the evidence invisible. */
   const next = knownSha == null ? [`openfilm breakdown card ${file.path}`] : [];
@@ -817,7 +821,7 @@ async function probeCommand(ctx, words) {
 
   if (ctx.json) return { code: /** @type {const} */ (0), lines: [JSON.stringify(value, null, 2)], ...(stderr.length ? { stderr } : {}) };
   const lines = [`probe  ${file.path}  ${probe}  ${range ? `${range.t0.toFixed(3)}–${range.t1.toFixed(3)}  ` : ''}${level}  ${Date.now() - ctx.started} ms${result.cached ? '  cached' : ''}`];
-  for (const record of evidence) lines.push(`evidence  ${record.cap} v${record.version}  ${record.confidence}`);
+  for (const record of evidence) lines.push(`evidence  ${record.cap} v${record.version}  ${record.confidence}  ${record.evidenceId}`);
   for (const warning of warnings) lines.push(`! ${warning}`);
   for (const step of next) lines.push(`next  ${step}`);
   return { code: /** @type {const} */ (0), lines, ...(stderr.length ? { stderr } : {}) };
@@ -905,16 +909,29 @@ async function rangesCommand(ctx, words) {
     spanAt(range.t0, range.t1).proposals.push(proposal);
   }
 
+  /** The timeline uses of one span, beside the old count: which clips play it and where (observation.uses). */
+  const intersectionsOf = async (/** @type {number} */ t0, /** @type {number} */ t1) => {
+    try {
+      const found = await uses(host.project, { sourceRef: file.path, sourceRange: [t0, t1] });
+      return found.intersections.map((entry) => ({
+        clipId: entry.clipId, track: entry.track, source: entry.source, timeline: entry.timeline,
+        speed: entry.speed, visibility: entry.visibility, match: entry.match,
+      }));
+    } catch { return []; }
+  };
+
   /** @type {any[]} */
-  let rows = [...spans.values()].map((span) => {
+  let rows = (await Promise.all([...spans.values()].map(async (span) => {
     const decided = span.proposals.filter((proposal) => proposal.status !== 'proposed');
     const proposed = includeProposed ? span.proposals.filter((proposal) => proposal.status === 'proposed') : [];
     const shown = decided.length ? decided : proposed;
     const best = shown.find((proposal) => proposal.status === 'confirmed') ?? shown.find((proposal) => proposal.status === 'materialized') ?? shown[0] ?? null;
     const boundary = span.records.find((record) => record.cap === 'range.boundary' && record.confidence !== 'unsupported');
+    const t0 = Math.round(span.t0 * 1000) / 1000;
+    const t1 = Math.round(span.t1 * 1000) / 1000;
     return {
-      t0: Math.round(span.t0 * 1000) / 1000,
-      t1: Math.round(span.t1 * 1000) / 1000,
+      t0,
+      t1,
       claim: best?.claim ?? null,
       status: best?.status ?? null,
       confidence: weakestOf([best?.confidence, ...span.records.map((record) => record.confidence)]),
@@ -922,8 +939,9 @@ async function rangesCommand(ctx, words) {
       evidenceIds: [...new Set(span.records.map((/** @type {any} */ record) => record.evidenceId))].sort(),
       warnings: [...new Set(span.records.flatMap((/** @type {any} */ record) => record.warnings ?? []))].sort(),
       used: filmUsage.byRange.get(`${file.path}#${Math.round(span.t0 * 1000)}-${Math.round(span.t1 * 1000)}`) ?? 0,
+      intersections: await intersectionsOf(t0, t1),
     };
-  }).sort((a, b) => a.t0 - b.t0 || a.t1 - b.t1);
+  }))).sort((a, b) => a.t0 - b.t0 || a.t1 - b.t1);
 
   if (o.claimed != null) rows = rows.filter((row) => row.claim === o.claimed);
   if (o.used) rows = rows.filter((row) => row.used > 0);
@@ -1655,7 +1673,12 @@ async function enrichRunCommand(ctx, words) {
     // The same plan runs once: a repeated call reads the recorded result and
     // is not billed again. A new measurement needs a new plan for the new card.
     const budget = checkBudget(book.raw);
-    const evidence = Array.isArray(record.evidence) ? record.evidence : [];
+    const evidence = (Array.isArray(record.evidence) ? record.evidence : []).map((/** @type {any} */ item) => ({
+      ...item,
+      methodVersion: item.methodVersion ?? item.version ?? 1,
+      evidenceId: item.evidenceId ?? evidenceIdOf(item),
+      target: item.target ?? { type: 'file' },
+    }));
     const warnings = Array.isArray(record.warnings) ? record.warnings : [];
     if (ctx.json) {
       /** @type {Envelope} */
@@ -1731,8 +1754,10 @@ async function enrichRunCommand(ctx, words) {
   const evidence = (result.records ?? []).map((/** @type {any} */ item) => ({
     cap: item.cap,
     version: item.method?.version ?? 1,
+    methodVersion: item.method?.version ?? 1,
     confidence: item.confidence,
-    evidenceId: item.evidenceId,
+    evidenceId: evidenceIdOf(item),
+    target: item.target ?? { type: 'file' },
     ...(item.m !== undefined ? { m: item.m } : {}),
     ...(item.md !== undefined ? { md: item.md } : {}),
     ...(item.l !== undefined ? { l: item.l } : {}),

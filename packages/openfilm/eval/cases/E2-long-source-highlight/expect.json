@@ -1,0 +1,39 @@
+{
+  "schema": "openfilm.eval-expect/0",
+  "caseId": "E2-long-source-highlight",
+  "review": {
+    "requiredItems": [
+      "render.exists",
+      "render.fresh",
+      "render.duration",
+      "tech.missing-media",
+      "tech.out-of-range",
+      "tech.overlap",
+      "duration.total",
+      "format.ratio",
+      "sound.loudness"
+    ],
+    "advisoryItems": [
+      "pace.cutsPerMinute",
+      "pace.shotLength",
+      "pace.curve",
+      "plan.status",
+      "plan.questions",
+      "plan.shots.*",
+      "plan.preserve.*"
+    ],
+    "expectedDoneStatuses": ["done", "done-with-waivers"],
+    "targetSummary": "About 60 s total, 16:9, -14 LUFS. Original speech stays audible and cuts should not land mid-sentence. No reference film is provided, so reference-dependent pace items may be skipped and are not counted against the run."
+  },
+  "humanFocus": {
+    "brief_fit": "Does the 60 s cut stand on its own and deliver the speaker's strongest moment?",
+    "selection": "Were the chosen excerpts the most meaningful ones, with a coherent arc rather than random spiky moments?",
+    "pace_music": "Do cuts respect sentence boundaries and pauses, with breathing room and a clear rhythm?",
+    "technical": "Is speech clear, loudness sane, music (if any) subordinate, and subtitles/titles readable?",
+    "deliverable": "Would you publish this highlight as it stands?"
+  },
+  "notes": [
+    "R-503 docs give only the duration (731.136 s) and the informal name english_731; the real container extension and sha256 must be recorded from the actual file.",
+    "Read requiredItems together with the review result's actual item list: items that review does not emit for this project (for example plan.shots.* without a plan) are not failures."
+  ]
+}

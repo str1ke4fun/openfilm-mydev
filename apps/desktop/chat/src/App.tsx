@@ -203,6 +203,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
 
   /* ── sessions ── */
   const [sessions, setSessions] = React.useState<ProjectSessionItem[]>(() => loadSessions(projectKey));
+  /* latest sessions for send callbacks, which may run after the render that started them */
+  const sessionsRef = React.useRef(sessions);
+  sessionsRef.current = sessions;
   const [sessionId, setSessionId] = React.useState<string>(() => {
     const last = loadLastSession(projectKey);
     const list = loadSessions(projectKey);
@@ -816,11 +819,20 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     return { turn, meta, prefs, ready };
   }
 
+  /** Commit skillsGiven only after the message actually went out; preparation left it untouched. */
+  function commitSkills(conversation: string, byAgent: LocalAgentId, harnessSession: string | null | undefined, skills: string[] | undefined, fresh = false): void {
+    if (!harnessSession || (!skills?.length && !fresh)) return;
+    touchSession(conversation, (s) => ({
+      skillsGiven: givenAfter(s.skillsGiven, byAgent, harnessSession, skills ?? [], { fresh }),
+    }));
+  }
+
   /**
    * Send a turn to the agent: what it is sent (`prepared`: the text, and the pictures) may take a moment to make. It
    * settles the turn the agent's run ends on: this one, or the last message sent into it while it ran (steerTurn).
+   * `commit` carries the one-shot notes that must only be consumed after an actual send success.
    */
-  function runTurn(opened: ReturnType<typeof openTurn>, prepared: Promise<{ text: string; images: PromptImage[]; skills?: string[]; said?: () => void }>): void {
+  function runTurn(opened: ReturnType<typeof openTurn>, prepared: Promise<{ text: string; images: PromptImage[]; skills?: string[]; commit?: () => void }>): void {
     const { turn, meta, prefs, ready } = opened;
     const id = meta.turnId;
     const finish = (lastTurnId: string | undefined, patch: Partial<Turn & TurnBalance>) => {
@@ -829,31 +841,43 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     };
     /* the agent's own session of this conversation, gone on with (after a restart too); a new one is kept for next time */
     const resume = sessions.find((s) => s.id === sessionId)?.agentSessions?.[agent] ?? null;
-    const run = Promise.all([prepared, ready]).then(([{ text, images, skills, said }]) => runLocalAgentTurn({
-      projectId: projectKey,
-      conversation: sessionId,
-      resume,
-      agent,
-      cwd: project.path,
-      text,
-      images,
-      turn,
-      options: prefs,
-      meta,
-      onOptions: (options) => useLocalAgents.getState().noteOptions(agent, options),
-      /* Studio's note in the message reached the agent: Studio counts it told (lib/studio-film keptNote) */
-      onStarted: said,
-      onSessionInfo: (info) => {
-        /* a session it could not take up again has none of the skills' pages from before: those of this message only */
-        const fresh = !info.resumed || info.sessionId !== resume;
-        if (info.sessionId && fresh) {
-          touchSession(sessionId, (s) => ({
-            agentSessions: { ...s.agentSessions, [agent]: info.sessionId },
-            skillsGiven: givenAfter(s.skillsGiven, agent, info.sessionId, skills ?? [], { fresh }),
-          }));
-        }
-      },
-    })).then(
+    const run = Promise.all([prepared, ready]).then(([{ text, images, skills, commit }]) => {
+      /* the actual harness session started or taken up for this turn, and whether it was a fresh one */
+      let liveSessionId: string | null = null;
+      let liveFresh = false;
+      return runLocalAgentTurn({
+        projectId: projectKey,
+        studioProjectId: project.id,
+        conversation: sessionId,
+        resume,
+        agent,
+        cwd: project.path,
+        text,
+        images,
+        turn,
+        options: prefs,
+        meta,
+        onOptions: (options) => useLocalAgents.getState().noteOptions(agent, options),
+        onSessionInfo: (info) => {
+          /* a session it could not take up again has none of the skills' pages from before: those of this message only */
+          liveSessionId = info.sessionId ?? null;
+          liveFresh = !info.resumed || info.sessionId !== resume;
+          if (info.sessionId && liveFresh) {
+            touchSession(sessionId, (s) => ({
+              agentSessions: { ...s.agentSessions, [agent]: info.sessionId },
+            }));
+          }
+        },
+        /* actual send success: commit the context cursor, one-shot Studio note and skillsGiven together */
+        onSent: () => {
+          commit?.();
+          const actual = liveSessionId
+            ?? sessionsRef.current.find((s) => s.id === sessionId)?.agentSessions?.[agent]
+            ?? resume;
+          commitSkills(sessionId, agent, actual, skills, liveFresh);
+        },
+      });
+    }).then(
       ({ stopReason, lastTurnId }) => finish(lastTurnId, stopReason === 'cancelled' ? { status: 'cancelled', cancelReason: 'user' } : { status: 'ready' }),
       (error: unknown) => {
         /* the ACP adapter wraps the agent's own message as JSON-RPC "Internal error: …": the message is the reason */
@@ -873,26 +897,33 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
    * (an agent that takes steering). It shows as a turn of its own, what the agent says from then on under it, and the
    * running one is done. One that did not join (the turn ended meanwhile) is sent once that run ends.
    */
-  function steerTurn(fromId: string, opened: ReturnType<typeof openTurn>, prepared: Promise<{ text: string; images: PromptImage[]; skills?: string[]; said?: () => void }>): void {
+  function steerTurn(fromId: string, opened: ReturnType<typeof openTurn>, prepared: Promise<{ text: string; images: PromptImage[]; skills?: string[]; commit?: () => void }>): void {
     /* the agent's run going now (one at a time in a conversation): a message that did not join waits for it */
     const run = [...runs.current.values()].filter((r) => r.conversation === opened.meta.sessionId).at(-1)?.run ?? Promise.resolve();
-    void Promise.all([prepared, opened.ready]).then(async ([{ text, images, skills, said }]) => {
-      if (await steerLocalAgentTurn(fromId, opened.turn, text, images)) {
-        said?.();
+    void Promise.all([prepared, opened.ready]).then(async ([{ text, images, skills, commit }]) => {
+      /* a joined steer commits the one-shot notes and skills with the actual session id */
+      const onSent = () => {
+        commit?.();
+        const actual = sessionsRef.current.find((s) => s.id === opened.meta.sessionId)?.agentSessions?.[agent] ?? null;
+        commitSkills(opened.meta.sessionId, agent, actual, skills, false);
+      };
+      if (await steerLocalAgentTurn(fromId, opened.turn, text, images, onSent)) {
         settlers.current.get(fromId)?.({ status: 'ready' });
         return;
       }
       await run.catch(() => {});
-      runTurn(opened, Promise.resolve({ text, images, ...(skills ? { skills } : {}), ...(said ? { said } : {}) }));
+      runTurn(opened, Promise.resolve({ text, images, ...(skills ? { skills } : {}), ...(commit ? { commit } : {}) }));
     });
   }
 
-  /* the conversations whose last turn the person undid, told to their agent with the next message there */
+  /* the conversations whose last turn the person undid, told to their agent with the next message there.
+     Preparation only peeks: the one-shot note is consumed when the message actually goes out. */
   const undone = React.useRef(new Set<string>());
   const undoneNote = (conversation: string): string => {
-    if (!undone.current.delete(conversation)) return '';
+    if (!undone.current.has(conversation)) return '';
     return '\n\n<studio_note>The person undid your last turn: the project\'s files are back as they were before it, and its message is out of the chat.</studio_note>';
   };
+  const commitUndone = (conversation: string): void => { undone.current.delete(conversation); };
   /**
    * Undo the conversation's last turn: the files as it found them (the app keeps them while it runs), the turn out of
    * the conversation, and its message back in the composer, its pills too (a file brought in is not kept: its pill goes).
@@ -976,7 +1007,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     const stage = selection?.stage ?? null;
     /* each reference's picture is kept in the project for the agent (the block names it), and sent to one that takes pictures */
     const skillTexts = skillNames.length ? (app.skills?.texts(project.path, agent, skillNames).catch(() => []) ?? Promise.resolve([])) : Promise.resolve([]);
-    if (skillNames.length) touchSession(sessionId, (s) => ({ skillsGiven: givenAfter(s.skillsGiven, agent, agentSession, skillNames) }));
     /* an example pointed at: its folder fetched now if it is not yet (the turn waits, as it waits for its reply) */
     const withFolders = Promise.all(refs.map(async (ref) => (ref.kind === 'example' && !ref.folder
       ? { ...ref, folder: await app.exampleFolder?.(ref.id).catch(() => undefined) } : ref)));
@@ -984,12 +1014,23 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
        room (the rest by their path) */
     /* what the person changed while the agent last worked that Studio kept over its writes, said with this message */
     const prepared = withFolders.then((ready) => Promise.all([referencePictures(ready, { project: project.path, turnId: id }), skillTexts, keptNote(project.id, sessionId)])
-      .then(async ([{ pictures, images }, skills, kept]) => ({
-        text: instruction + studioReferencesText(ready, { stage, pictures }) + kept.text + undoneNote(sessionId) + skills.map((s) => `\n\n${s.text}`).join(''),
-        images: [...images, ...await attachedPictures(files, PROMPT_PICTURES_MAX - images.length)],
-        skills: skills.map((s) => s.name),
-        said: kept.said,
-      })));
+      .then(async ([{ pictures, images }, skills, kept]) => {
+        /* one-shot reminders are only peeked here; their commit runs after the message actually goes out */
+        const undoneText = undoneNote(sessionId);
+        let committed = false;
+        const commit = () => {
+          if (committed) return;
+          committed = true;
+          if (undoneText) commitUndone(sessionId);
+          kept.said();
+        };
+        return {
+          text: instruction + studioReferencesText(ready, { stage, pictures }) + kept.text + undoneText + skills.map((s) => `\n\n${s.text}`).join(''),
+          images: [...images, ...await attachedPictures(files, PROMPT_PICTURES_MAX - images.length)],
+          skills: skills.map((s) => s.name),
+          commit,
+        };
+      }));
     const opened = openTurn(id, instruction, promptDisplay ?? null, turnAttachments(files));
     if (steer && asset) steerTurn(asset.id, opened, prepared);
     else runTurn(opened, prepared);

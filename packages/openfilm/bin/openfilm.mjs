@@ -16,6 +16,14 @@ ${[
   '  openfilm inspect [file|dir]          what the footage is: streams, duration, role, duplicates (--json)',
   '  openfilm breakdown open|status|find|card|probe|index   what the footage is, from stored material cards (--json)',
   '  openfilm manifest [project]          the project\'s asset manifest: scan, --write, or --check (.film/assets.json)',
+  '  openfilm observe snapshot|uses|sources|window|sample   read the film, source mappings and windows (--json)',
+  '  openfilm context project|material    bounded project/material context for an agent (--json)',
+  '  openfilm task    create|status|amend|resume|cancel|review|deliver   task lifecycle, review and delivery (--json)',
+  '  openfilm edit    apply|add|look|move|trim|split|remove|speed|volume|track|log|undo   edit by clip id with CAS (--json)',
+  '  openfilm trial   create|propose|preview|compare|commit|status|discard|refresh|undo   candidates, previews and commits (--json)',
+  '  openfilm plan    draft|candidates|check|show|…   plan with reference slots and coverage (--json)',
+  '  openfilm review  [--json] | waive | unwaive | status   measure the render and derive done (openfilm.review/0)',
+  '  openfilm experience find|show        search published local experience cards (--json)',
   '  openfilm models  list|explain …      media models, capabilities and why a route would use one (no model calls)',
   '  openfilm skills                      the skills installed for this film; `openfilm skill <name>` prints one',
   '  openfilm publish [folder]            check a workbench or a skill as the community\'s review will, before you publish it',
@@ -173,8 +181,9 @@ if (RAW.length === 1 && (RAW[0] === '--version' || RAW[0] === '-v')) {
   console.log(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
   process.exit(0);
 }
-/* not again in a command a plugin's runs (OPENFILM_PLUGIN): the `openfilm` that ran the plugin has said it */
-if (RAW[0] !== 'update' && !process.env.OPENFILM_PLUGIN) await updateNotice(RAW[0] === 'open');
+/* not again in a command a plugin's runs (OPENFILM_PLUGIN): the `openfilm` that ran the plugin has said it;
+   never for --json, so machine-readable stdout is not delayed by an update check or mixed with its notice */
+if (RAW[0] !== 'update' && !process.env.OPENFILM_PLUGIN && !RAW.includes('--json')) await updateNotice(RAW[0] === 'open');
 /**
  * What the person changed in Studio while the agent worked and Studio kept, said once before a command's answer, on
  * stderr (stdout stays the command's own); Studio hears it was said once it is printed.
@@ -187,7 +196,8 @@ const keptNotice = async (/** @type {string} */ from = '.') => {
 };
 /* a command a plugin brings (src/plugin-commands.mjs): every word after its name is its own, as typed. OpenFilm's own
    commands are never a plugin's */
-const OWN = ['open', 'look', 'render', 'get', 'inspect', 'breakdown', 'manifest', 'models', 'skills', 'skill', 'update', 'doctor'];
+const AUTO_EDIT = ['observe', 'context', 'task', 'edit', 'trial', 'plan', 'review', 'experience'];
+const OWN = ['open', 'look', 'render', 'get', 'inspect', 'breakdown', 'manifest', 'models', 'skills', 'skill', 'update', 'doctor', ...AUTO_EDIT];
 const ofPlugin = RAW[0] && !RAW[0].startsWith('-') && !OWN.includes(RAW[0])
   ? await (await import('../src/plugin-commands.mjs')).runPluginCommand(RAW, RUN) : null;
 if (ofPlugin != null) {
@@ -208,6 +218,14 @@ if (ofPlugin != null) {
   for (const line of result.lines) console.log(line);
   for (const line of result.stderr ?? []) console.error(line);
   process.exitCode = result.code;
+} else if (AUTO_EDIT.includes(RAW[0])) {
+  /* the auto-edit family parses its own options per subcommand: routed before the fixed option parser below */
+  const { autoEditCli } = await import('../src/auto-edit/cli.mjs');
+  process.exitCode = await autoEditCli(RAW[0], RAW.slice(1), {
+    cwd: process.cwd(),
+    out: (line) => console.log(line),
+    err: (line) => console.error(line),
+  });
 } else {
   /* the help speaks the name this was run as: `openfilm` or `npx openfilm` */
   const named = (text) => text.replace(/^( {2})?openfilm(?= )/gm, `$1${RUN}`).replace('`openfilm <command>', `\`${RUN} <command>`);

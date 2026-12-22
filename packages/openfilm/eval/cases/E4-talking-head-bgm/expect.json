@@ -1,0 +1,39 @@
+{
+  "schema": "openfilm.eval-expect/0",
+  "caseId": "E4-talking-head-bgm",
+  "review": {
+    "requiredItems": [
+      "render.exists",
+      "render.fresh",
+      "render.duration",
+      "tech.missing-media",
+      "tech.out-of-range",
+      "tech.overlap",
+      "duration.total",
+      "format.ratio",
+      "sound.loudness"
+    ],
+    "advisoryItems": [
+      "plan.status",
+      "plan.questions",
+      "plan.shots.*",
+      "plan.preserve.*",
+      "pace.cutsPerMinute",
+      "pace.shotLength",
+      "pace.curve"
+    ],
+    "expectedDoneStatuses": ["done", "done-with-waivers"],
+    "targetSummary": "About 60 s total, 16:9, -14 LUFS. Voice stays clear above the music; removed slips and retakes should read as clean sentence-level edits."
+  },
+  "humanFocus": {
+    "brief_fit": "Is this a coherent 60 s talking-head cut with the obvious slips and retakes removed?",
+    "selection": "Were the kept passages the strongest and most coherent ones, with edits landing at sentence boundaries?",
+    "pace_music": "Does the BGM sit under the voice with natural fades and without distracting swells?",
+    "technical": "Is speech clear, picture stable, and the track free of abrupt jumps, clipping or dead air?",
+    "deliverable": "Would you publish this talking-head video as it stands?"
+  },
+  "notes": [
+    "Optional case (required=false). Filenames and durations are a placeholder contract; record real sha256 digests and licenses before running.",
+    "plan.preserve.* items only appear when the agent used a plan that declares segments to keep; never waivable, so the case checks that the agent did not cut declared keep segments."
+  ]
+}

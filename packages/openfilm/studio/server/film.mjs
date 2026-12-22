@@ -18,8 +18,25 @@ import { join } from 'node:path';
 import { FILM_FILE, filmHtml, readFilm, readFilmFile } from '../../src/film-doc.mjs';
 import { EditError, applyOps } from './ops.mjs';
 import { filmMerged, filmToMerge, filmWritten, keepAside, mergeFilmWrite, replaceIfStill } from './person-edits.mjs';
+import { AutoEditError } from '../../src/auto-edit/core.mjs';
+import {
+  withFilmLock, commitFilm, commitOps, commit, undoFilm, undo, undoReceipt, reconcile, reconcileOperation, reconcileAll,
+  completePendingCommit, abortPendingCommit, detectUntrackedChange, operationStatus, readReceipt, readOpsLedger,
+  computeRequestHash, durabilityInfo, assertManaged, validateOpId, opDirName, operationDir,
+  fallbackDiff, fallbackInverseOps,
+  OP_EVENT_SCHEMA, OP_INTENT_SCHEMA, OP_RECEIPT_SCHEMA, OP_STATE_SCHEMA, LOCK_FILE, FAILPOINT_EXIT_CODE,
+} from '../../src/auto-edit/commit.mjs';
 
-export { EditError };
+export { EditError, AutoEditError };
+/* Controlled writes, the project lock, the ledger and reconciliation (SPEC-031 §3/§6.3, SPEC-024 §5) live in
+ * src/auto-edit/commit.mjs; Studio and the CLI import them from here. */
+export {
+  withFilmLock, commitFilm, commitOps, commit, undoFilm, undo, undoReceipt, reconcile, reconcileOperation, reconcileAll,
+  completePendingCommit, abortPendingCommit, detectUntrackedChange, operationStatus, readReceipt, readOpsLedger,
+  computeRequestHash, durabilityInfo, assertManaged, validateOpId, opDirName, operationDir,
+  fallbackDiff, fallbackInverseOps,
+  OP_EVENT_SCHEMA, OP_INTENT_SCHEMA, OP_RECEIPT_SCHEMA, OP_STATE_SCHEMA, LOCK_FILE, FAILPOINT_EXIT_CODE,
+};
 
 /** @typedef {import('./ops.mjs').FilmValue} FilmValue @typedef {import('./ops.mjs').Op} Op */
 
@@ -126,7 +143,7 @@ async function settle(/** @type {string} */ root, stable = false, tries = 0) {
  * @returns {Promise<(R & { text: string, rev: string, current: Awaited<ReturnType<typeof readProjectFilm>> }) | null>}
  */
 export function changeProjectFilm(root, change, edit = {}) {
-  return serial(root, async () => {
+  return serial(root, () => withFilmLock(root, async () => {
     for (let tries = 0; ; tries++) {
       const current = await settle(root);
       const made = change(/** @type {FilmValue} */ (structuredClone(current.value ?? EMPTY_FILM)), current);
@@ -139,7 +156,7 @@ export function changeProjectFilm(root, change, edit = {}) {
       }
       if (tries >= 10) throw new EditError(`${FILM_FILE} keeps changing: try again`, 'conflict');
     }
-  });
+  }));
 }
 
 /**
