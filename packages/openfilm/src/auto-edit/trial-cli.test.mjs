@@ -341,9 +341,12 @@ test('trial preview renders candidates through the preview capability without to
     const a = await run(root, ['propose', 'tr1', '--ops', 'ops-a.json', '--candidate-id', 'cA']);
     assert.equal(a.code, 0, JSON.stringify(a.env?.error));
 
-    const render = async ({ mode, cacheDir, actualRange }) => ({
-      files: [`${cacheDir}/${mode}.out`], precision: mode === 'sheet' ? 'frame' : 'sample', actualRange,
-    });
+    const render = async ({ mode, cacheDir, actualRange }) => {
+      await mkdir(cacheDir, { recursive: true });
+      const file = join(cacheDir, `${mode}.out`);
+      await writeFile(file, mode, 'utf8');
+      return { files: [file], precision: mode === 'sheet' ? 'frame' : 'sample', actualRange };
+    };
     const rendered = await run(root, ['preview', 'cA', '--timeline', '0:5', '--mode', 'sheet,mix'], { render });
     assert.equal(rendered.code, 0, JSON.stringify(rendered.env?.error));
     assert.equal(rendered.env.schema, TRIAL_SCHEMA);
@@ -358,7 +361,7 @@ test('trial preview renders candidates through the preview capability without to
     assert.deepEqual(rendered.env.requestedRange, [0, 5]);
     assert.deepEqual(rendered.env.actualRange, [0, 5]);
     assert.equal(rendered.env.previews.sheet.files.length, 1);
-    assert.ok(rendered.env.previews.sheet.files[0].endsWith('/sheet.out'));
+    assert.equal(rendered.env.previews.sheet.files[0].split(/[\\/]/).pop(), 'sheet.out');
     assert.equal(rendered.env.previews.mix.precision, 'sample');
     assert.ok(rendered.env.cacheKey);
     assert.match(rendered.env.cacheDir, /^\.film\/auto-edit\/cache\/auto-edit\//);
@@ -372,7 +375,7 @@ test('trial preview renders candidates through the preview capability without to
     const partial = await run(root, ['preview', 'cA']);
     assert.equal(partial.code, 0);
     assert.equal(partial.env.ok, true);
-    assert.equal(partial.env.status, 'partial');
+    assert.equal(partial.env.status, 'unavailable');
     assert.equal(partial.env.previews.sheet.error, 'render-unavailable');
     assert.ok(partial.env.warnings.some((w) => w.code === 'render-unavailable'));
 

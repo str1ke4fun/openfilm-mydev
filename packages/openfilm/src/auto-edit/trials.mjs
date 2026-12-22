@@ -820,7 +820,28 @@ export async function compareTrial(root, args = /** @type {any} */ ({})) {
       ...(baseValueForDiff && source.candidateId ? { diff: diffFilm(baseValueForDiff, parsed.value) } : {}),
     });
   }
-  const problems = missing.length + ambiguous.length;
+  const invalidTargets = results.filter((r) => r.status === 'film-invalid' || r.status === 'candidate-missing').map((r) => r.target);
+  const problems = missing.length + ambiguous.length + invalidTargets.length;
+  /** @type {{ code: string, target: string, reason: string | null, message: string }[]} */
+  const warnings = [];
+  for (const r of results) {
+    if (r.status === 'ok') continue;
+    warnings.push({
+      code: r.status,
+      target: r.target,
+      reason: r.reason ?? null,
+      message: r.status === 'anchor-missing'
+        ? `anchor ${clipId} @ ${sourceTime}s could not be mapped in ${r.target}${r.reason ? ` (${r.reason})` : ''}`
+        : `${r.target} could not be compared: ${r.status}`,
+    });
+  }
+  /** @type {{ action: string, reason: string }[]} */
+  const nextActions = problems
+    ? [
+      { action: 'inspect-structural-diff', reason: 'at least one target has no comparable anchor window; inspect the structural diff before using the comparison' },
+      ...(missing.length || ambiguous.length ? [{ action: 'observe-project', reason: 'resolve the anchor clip in the missing or ambiguous targets' }] : []),
+    ]
+    : [];
   return {
     schema: 'openfilm.trial-compare/1',
     trialId,
@@ -832,6 +853,8 @@ export async function compareTrial(root, args = /** @type {any} */ ({})) {
     windows,
     missing,
     ambiguous,
+    warnings,
+    nextActions,
     status: problems ? 'partial' : 'ok',
     ok: true,
   };

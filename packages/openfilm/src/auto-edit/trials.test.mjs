@@ -260,6 +260,8 @@ test('compare maps the a2 anchor to window [7.73, 9.73], reports missing and amb
     const cut = miss.targets.find((t) => t.target === 'cCut');
     assert.equal(cut.status, 'anchor-missing');
     assert.equal(cut.reason, 'clip-not-found');
+    assert.ok(Array.isArray(miss.warnings) && miss.warnings.some((w) => w.code === 'anchor-missing' && w.target === 'cCut'));
+    assert.ok(miss.nextActions.some((a) => a.action === 'inspect-structural-diff'));
 
     // sourceTime outside the clip source range is also anchor-missing
     const outside = mapAnchorToTimeline(readFilmFile(BASE_HTML).value, { clipId: 'a2', sourceTime: 20 });

@@ -7,13 +7,13 @@
  * ledger or baseline snapshots.
  */
 import { existsSync } from 'node:fs';
-import { lstat, mkdir, readFile, readdir, rmdir, stat, unlink as fsUnlink, utimes, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, rm, rmdir, stat, unlink as fsUnlink, utimes, writeFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { arch as osArch, platform as osPlatform } from 'node:os';
-import { join, relative, resolve, sep } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
-  AutoEditError, AUTO_EDIT_DIR, canonicalJson, dependencySummary, isoNow, parseRange, roundSec, safeProjectPath,
-  sha256Hex, writeJsonAtomic,
+  AutoEditError, AUTO_EDIT_DIR, canonicalJson, contentRevOf, dependencySummary, filmContentHashOf, isoNow, parseRange,
+  roundSec, safeProjectPath, sha256Hex, writeJsonAtomic,
 } from './core.mjs';
 import { clipSpeed, kindOf, lutsOf, readFilmFile } from '../film-doc.mjs';
 import { parseTarget, targetView } from './target.mjs';
@@ -322,18 +322,32 @@ export async function previewCapability({ root, target = 'main', view = null, su
   };
 }
 
+/** Normalize a renderer descriptor into a stable string key component. */
+function rendererKeyOf(/** @type {unknown} */ r) {
+  if (r && typeof r === 'object' && !Array.isArray(r)) {
+    const o = /** @type {any} */ (r);
+    return `${String(o.id ?? 'unknown')}@${String(o.version ?? 'unknown')}`;
+  }
+  return r == null ? 'openfilm-preview/1' : String(r);
+}
+
 /**
- * Stable cache key from the preview inputs (SPEC-031 §6.2). Environment fields default to the running host so
- * entries from different platforms/renderers never collide.
+ * Stable cache key from the preview inputs (SPEC-031 §6.2, SPEC-032 §5.7). Environment fields default to the
+ * running host so entries from different platforms/renderers never collide. The key binds the actual renderer
+ * id/version, candidate/base hashes, semantic content revision, dependency hash, window and subtitle/mix modes.
  * @param {Record<string, any>} parts
  */
 export function previewKey(parts = {}) {
   const p = parts && typeof parts === 'object' ? parts : {};
   const norm = {
     targetHash: p.targetHash ?? p.filmHash ?? null,
+    candidateHash: p.candidateHash ?? null,
+    baseHash: p.baseHash ?? null,
+    contentRev: p.contentRev ?? null,
     depsHash: p.depsHash ?? p.depsKey ?? 'unverified',
     range: p.actualRange ?? p.range ?? p.timelineRange ?? null,
     requestedRange: p.requestedRange ?? null,
+    window: p.window ?? p.actualRange ?? p.range ?? p.timelineRange ?? null,
     mode: Array.isArray(p.mode) ? p.mode.map(String).sort() : p.mode ?? 'sheet,mix',
     resolution: p.resolution ?? null,
     fps: p.fps ?? null,
@@ -342,10 +356,11 @@ export function previewKey(parts = {}) {
     loudness: p.loudness ?? null,
     lut: p.lut ?? null,
     subtitleMode: normSubtitleMode(p.subtitleMode),
+    includeMuted: Boolean(p.includeMuted ?? false),
     fonts: p.fonts ?? p.fontChain ?? [],
     platform: p.platform ?? osPlatform(),
     arch: p.arch ?? osArch(),
-    renderer: p.renderer ?? 'openfilm-preview/1',
+    renderer: rendererKeyOf(p.renderer ?? 'openfilm-preview/1'),
     ffmpeg: p.ffmpeg ?? process.env.OPENFILM_FFMPEG_VERSION ?? 'unknown',
     ...(p.extra && typeof p.extra === 'object' ? { extra: p.extra } : {}),
   };
@@ -536,29 +551,129 @@ function parseModes(/** @type {unknown} */ mode) {
 /** Normalize one preview mode result entry. */
 function entryOf(/** @type {string} */ mode, /** @type {any} */ raw, requestedRange, actualRange) {
   const e = raw && typeof raw === 'object' ? raw : {};
+  const files = Array.isArray(e.files)
+    ? e.files.map((/** @type {any} */ f) => (typeof f === 'string' ? f : f && typeof f === 'object' ? String(f.path ?? f.file ?? '') : '')).filter(Boolean)
+    : [];
   return {
     mode,
     requestedRange: Array.isArray(e.requestedRange) ? e.requestedRange : requestedRange,
     actualRange: Array.isArray(e.actualRange) ? e.actualRange : actualRange,
-    files: Array.isArray(e.files) ? e.files.map(String) : [],
+    files,
     precision: typeof e.precision === 'string' ? e.precision : 'none',
     ...(e.error ? { error: String(e.error) } : {}),
   };
 }
 
+/** Extract renderer id/version returned by one renderer result. */
+function rendererMetaOf(/** @type {any} */ raw, fallback = null) {
+  if (!raw || typeof raw !== 'object') return fallback ? { id: String(fallback.id), version: String(fallback.version) } : null;
+  const rr = raw.renderer && typeof raw.renderer === 'object' && !Array.isArray(raw.renderer) ? raw.renderer : null;
+  const id = rr?.id ?? raw.rendererId ?? null;
+  const version = rr?.version ?? raw.rendererVersion ?? null;
+  if (id == null && version == null) return fallback ? { id: String(fallback.id), version: String(fallback.version) } : null;
+  return { id: String(id ?? fallback?.id ?? 'unknown'), version: String(version ?? fallback?.version ?? 'unknown') };
+}
+
+/** Resolve an output path returned by a renderer against the project and its cache dirs. */
+function resolveOutputPath(/** @type {string} */ filePath, project, modeDir, cacheDir) {
+  if (isAbsolute(filePath)) return existsSync(filePath) ? filePath : null;
+  for (const base of [project, modeDir, cacheDir]) {
+    const candidate = join(base, filePath);
+    if (existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+/**
+ * Validate one mode's renderer outputs: files exist and are readable, hashes are computed (and checked when the
+ * renderer supplied expected hashes), and optional mime/dimension/frame/audio metadata is structurally valid.
+ */
+async function inspectModeOutputs({ project, cacheDir, modeDir, mode, raw, entry, requestedRange }) {
+  /** @type {{ dimension: string, code: string, message: string, severity: 'partial', mode?: string }[]} */
+  const reasons = [];
+  /** @type {any[]} */
+  const details = [];
+  const rawFiles = raw && typeof raw === 'object' && Array.isArray(raw.files) ? raw.files : [];
+  /** @type {Map<string, any>} */
+  const rawByPath = new Map();
+  for (const f of rawFiles) {
+    if (typeof f === 'string') rawByPath.set(f, {});
+    else if (f && typeof f === 'object') {
+      const fp = String(f.path ?? f.file ?? '');
+      if (fp) rawByPath.set(fp, f);
+    }
+  }
+  const meta = raw && typeof raw === 'object' ? raw : {};
+  if (meta.mime !== undefined && meta.mime !== null && (typeof meta.mime !== 'string' || !/^[\w.+-]+\/[\w.+-]+$/.test(meta.mime.trim()))) {
+    reasons.push({ dimension: 'outputs', code: 'invalid-mime', message: `renderer reported an invalid mime type for ${mode}`, severity: 'partial' });
+  }
+  for (const k of ['width', 'height']) {
+    if (meta[k] !== undefined && meta[k] !== null && (!Number.isInteger(Number(meta[k])) || Number(meta[k]) <= 0)) {
+      reasons.push({ dimension: 'outputs', code: 'invalid-dimensions', message: `renderer reported invalid ${k} for ${mode}`, severity: 'partial' });
+    }
+  }
+  if (meta.frames !== undefined && meta.frames !== null && (!Number.isInteger(Number(meta.frames)) || Number(meta.frames) <= 0)) {
+    reasons.push({ dimension: 'outputs', code: 'no-output-frames', message: `renderer reported no frames for ${mode}`, severity: 'partial' });
+  }
+  if (meta.audioSeconds !== undefined && meta.audioSeconds !== null) {
+    const audioSeconds = Number(meta.audioSeconds);
+    const windowSec = Array.isArray(requestedRange) ? Math.max(0, Number(requestedRange[1]) - Number(requestedRange[0])) : 0;
+    if (!Number.isFinite(audioSeconds) || audioSeconds < 0) {
+      reasons.push({ dimension: 'outputs', code: 'invalid-audio-duration', message: `renderer reported an invalid audio duration for ${mode}`, severity: 'partial' });
+    } else if (mode === 'mix' || mode === 'video') {
+      if (windowSec > 0 && audioSeconds === 0) {
+        reasons.push({ dimension: 'outputs', code: 'output-duration-mismatch', message: `renderer reported zero audio for a ${roundSec(windowSec, 6)} s window in ${mode}`, severity: 'partial' });
+      }
+    }
+  }
+  for (const [filePath] of rawByPath) {
+    const fmeta = rawByPath.get(filePath) ?? {};
+    const abs = resolveOutputPath(filePath, project, modeDir, cacheDir);
+    if (!abs) {
+      reasons.push({ dimension: 'outputs', code: 'output-missing', message: `renderer output file is missing: ${filePath}`, severity: 'partial' });
+      details.push({ mode, path: filePath, sha256: null, bytes: null, verified: false, error: 'missing' });
+      continue;
+    }
+    try {
+      const data = await readFile(abs);
+      const sha = sha256Hex(data);
+      const expected = typeof fmeta.sha256 === 'string' ? fmeta.sha256 : null;
+      if (expected && expected !== sha) {
+        reasons.push({ dimension: 'outputs', code: 'output-hash-mismatch', message: `renderer output hash does not match for ${filePath}`, severity: 'partial' });
+      }
+      /** @type {any} */
+      const detail = { mode, path: filePath, sha256: sha, bytes: data.length, verified: !(expected && expected !== sha) };
+      if (typeof fmeta.mime === 'string' && fmeta.mime.trim()) detail.mime = fmeta.mime.trim();
+      for (const k of ['width', 'height', 'frames']) {
+        if (fmeta[k] !== undefined && fmeta[k] !== null && Number.isFinite(Number(fmeta[k]))) detail[k] = Number(fmeta[k]);
+      }
+      details.push(detail);
+    } catch (e) {
+      reasons.push({ dimension: 'outputs', code: 'output-unreadable', message: `renderer output file is unreadable: ${filePath}`, severity: 'partial' });
+      details.push({ mode, path: filePath, sha256: null, bytes: null, verified: false, error: 'unreadable' });
+    }
+  }
+  if (entry.files.length === 0 && raw && typeof raw === 'object' && Array.isArray(raw.files) && raw.files.length > 0) {
+    /* paths were normalized away as empty */
+    reasons.push({ dimension: 'outputs', code: 'output-missing', message: `renderer returned ${raw.files.length} output(s) without a path for ${mode}`, severity: 'partial' });
+  }
+  return { files: details, reasons };
+}
+
 /**
  * Preview any target (main, candidate or artifact). Never modifies the main film; writes only cache entries under
- * `.film/cache/auto-edit/<cacheKey>/`. When no renderer is injected the entries are recorded as partial
- * (`render-unavailable`) instead of pretending a preview exists.
+ * `.film/cache/auto-edit/<cacheKey>/`. Base capability comes from `previewCapability`; after rendering the
+ * effective capability is re-derived from the renderer, verified outputs and dependency state (SPEC-032 §5.7).
+ * A target with no renderer or no outputs is never exact.
  * @param {string} root
- * @param {{ target?: unknown, timelineRange?: string | [number, number] | null, mode?: string | string[], resolution?: any, fps?: any, mixMode?: string, normalized?: boolean, subtitleMode?: string, now?: number, render?: Function, fonts?: any, page?: any, deps?: any, taskId?: string | null, trialId?: string | null }} [opts]
+ * @param {{ target?: unknown, timelineRange?: string | [number, number] | null, mode?: string | string[], resolution?: any, fps?: any, mixMode?: string, normalized?: boolean, subtitleMode?: string, now?: number, render?: Function, renderer?: { id?: string, version?: string }, includeMuted?: boolean, candidateHash?: string | null, baseHash?: string | null, fonts?: any, page?: any, deps?: any, taskId?: string | null, trialId?: string | null }} [opts]
  */
 export async function previewTarget(root, opts = {}) {
   const project = resolve(root);
   const {
     target = 'main', timelineRange = null, mode = 'sheet,mix', resolution = null, fps = null,
     mixMode = 'local-mix', normalized = false, subtitleMode = 'native', now = Date.now(),
-    render = null, fonts = null, page = null, deps = null,
+    render = null, fonts = null, page = null, deps = null, includeMuted = false,
   } = opts;
   const view = targetView(project, target, { taskId: opts.taskId ?? null });
   const subMode = normSubtitleMode(subtitleMode);
@@ -571,11 +686,23 @@ export async function previewTarget(root, opts = {}) {
   let requestedRange = null;
   if (timelineRange != null) requestedRange = parseRange(timelineRange, 'timeline');
   const parsed = readFilmFile(view.filmText);
-  const duration = durationOf(parsed.value ?? { tracks: [] });
+  const filmValue = parsed.value ?? { tracks: [] };
+  const duration = durationOf(filmValue);
   if (!requestedRange) requestedRange = [0, roundSec(duration ?? 0, 6)];
   let actualRange = [...requestedRange];
   if (duration != null) actualRange = [Math.max(0, Math.min(requestedRange[0], duration)), Math.max(0, Math.min(requestedRange[1], duration))];
   const modes = parseModes(mode);
+  const contentRev = contentRevOf(filmContentHashOf(filmValue));
+  const candidateHash = opts.candidateHash ?? (view.origin?.kind === 'candidate' ? view.filmHash : null);
+  let baseHash = opts.baseHash ?? null;
+  if (baseHash == null && view.origin?.kind === 'candidate' && typeof view.origin.path === 'string') {
+    try {
+      const candDir = join(project, ...view.origin.path.split('/').slice(0, -1));
+      const meta = JSON.parse(await readFile(join(candDir, 'candidate.json'), 'utf8'));
+      if (typeof meta?.baseHash === 'string') baseHash = meta.baseHash;
+    } catch { /* candidate metadata is optional for the cache key */ }
+  }
+
   /** @type {Record<string, any>} */
   const previews = {};
   const warnings = [];
@@ -584,12 +711,17 @@ export async function previewTarget(root, opts = {}) {
     return {
       ok: false,
       status: 'unsupported',
+      capabilityOverall: 'unsupported',
       target: typeof target === 'string' ? target : (target?.kind ?? 'main'),
       origin: view.origin,
       targetHash: view.filmHash,
       filmHash: view.filmHash,
       filmRev: view.filmRev,
+      contentRev,
+      candidateHash,
+      baseHash,
       capability: cap,
+      effectiveCapability: { overall: 'unsupported', baseOverall: 'unsupported', renderer: null, outputs: { files: 0, hashes: 0, verified: false }, reasons: cap.reasons },
       depsStatus: cap.depsStatus,
       requestedRange,
       actualRange: null,
@@ -597,74 +729,287 @@ export async function previewTarget(root, opts = {}) {
       cacheDir: null,
       previews,
       files: [],
+      renderer: null,
+      outputs: { files: 0, hashes: 0, verified: false },
+      reasons: cap.reasons,
       warnings: cap.reasons.map((r) => ({ code: r.code, message: r.message, dimension: r.dimension })),
       nextActions: [{ action: 'use-supported-target-or-mode', reason: 'unsupported preview; no fallback to main' }],
     };
   }
-  const key = previewKey({
+
+  const renderFn = typeof render === 'function' ? render : null;
+  const declaredRenderer = renderFn
+    ? (opts.renderer && typeof opts.renderer === 'object' ? opts.renderer
+      : (/** @type {any} */ (renderFn).renderer && typeof /** @type {any} */ (renderFn).renderer === 'object' ? /** @type {any} */ (renderFn).renderer : null))
+    : null;
+  /* A stable declared renderer identity lets a verified cache entry be served again; anonymous renderers always render. */
+  const cacheAllowed = Boolean(renderFn && declaredRenderer);
+  /** @type {{ id: string, version: string }} */
+  let rendererMeta = renderFn
+    ? (declaredRenderer
+      ? { id: String(declaredRenderer.id ?? 'injected'), version: String(declaredRenderer.version ?? '1') }
+      : { id: 'injected', version: '1' })
+    : { id: 'openfilm-preview/1', version: '0' };
+
+  /** @param {{ id: string, version: string }} rm */
+  const keyFor = (rm) => previewKey({
     targetHash: view.filmHash,
+    candidateHash,
+    baseHash,
+    contentRev,
     depsHash: cap.depsHash ?? 'unverified',
     requestedRange,
     actualRange,
+    window: actualRange,
     mode: modes,
     resolution, fps, mixMode: mm, normalized: normalizedRequested, subtitleMode: subMode,
+    includeMuted: Boolean(includeMuted),
     fonts: cap.dimensions.fonts.chain ?? [],
-    renderer: render ? 'injected' : 'openfilm-preview/1',
+    renderer: rm,
   });
-  const dir = previewCacheDir(project, key);
-  await mkdir(dir, { recursive: true });
-  const lease = await acquireLease(project, key, { now });
-  let renderedAll = true;
-  /** @type {Map<string, any>} */
-  const rawByMode = new Map();
-  try {
-    for (const m of modes) {
-      let raw = null;
-      let error = null;
-      if (typeof render === 'function') {
-        try {
-          raw = await render({
-            root: project, target, view, capability: cap, cacheDir: dir, key, mode: m,
-            requestedRange, actualRange, timelineRange: timelineRange ?? null,
-            resolution, fps, mixMode: mm, normalized: normalizedRequested, subtitleMode: subMode, now,
+
+  /** One render pass for a fixed cache key: reuse verified cached entries, render the rest, write result.json. */
+  const renderPass = async (/** @type {string} */ key, /** @type {string} */ dir, /** @type {{ id: string, version: string }} */ rm) => {
+    const passPreviews = {};
+    /** @type {Map<string, any>} */
+    const rawByMode = new Map();
+    /** @type {Map<string, string|null>} */
+    const errorsByMode = new Map();
+    /** @type {Map<string, any[]>} */
+    const detailsByMode = new Map();
+    /** @type {Map<string, any[]>} */
+    const outputReasonsByMode = new Map();
+    let cacheHits = 0;
+    await mkdir(dir, { recursive: true });
+    const lease = await acquireLease(project, key, { now });
+    try {
+      for (const m of modes) {
+        const modeDir = join(dir, m);
+        const resultPath = join(modeDir, 'result.json');
+        /* cache hit only when the entry's renderer/target/range metadata matches and files still hash equal */
+        let cached = null;
+        if (cacheAllowed) try {
+          const stored = JSON.parse(await readFile(resultPath, 'utf8'));
+          const cm = stored?.cacheMeta;
+          if (!stored.error && cm && cm.version === 1
+            && cm.renderer?.id === rm.id && cm.renderer?.version === rm.version
+            && cm.targetHash === view.filmHash
+            && (cm.candidateHash ?? null) === (candidateHash ?? null)
+            && (cm.baseHash ?? null) === (baseHash ?? null)
+            && cm.contentRev === contentRev
+            && cm.mode === m
+            && canonicalJson(cm.requestedRange ?? null) === canonicalJson(requestedRange)
+            && canonicalJson(cm.actualRange ?? null) === canonicalJson(actualRange)
+            && Boolean(cm.includeMuted) === Boolean(includeMuted)
+            && Array.isArray(stored.files) && stored.files.length > 0 && Array.isArray(stored.fileDetails)
+            && stored.fileDetails.every((/** @type {any} */ d) => d && d.verified === true && typeof d.sha256 === 'string' && d.sha256)) {
+            const details = [];
+            let ok = true;
+            for (const f of stored.files) {
+              const d = stored.fileDetails.find((/** @type {any} */ x) => x && x.path === f);
+              if (!d || d.verified !== true || typeof d.sha256 !== 'string' || !d.sha256) { ok = false; break; }
+              const abs = isAbsolute(f) ? f : join(project, f);
+              try {
+                const bytes = await readFile(abs);
+                if (sha256Hex(bytes) !== d.sha256) { ok = false; break; }
+                details.push({ ...d, verified: true, bytes: bytes.length });
+              } catch { ok = false; break; }
+            }
+            if (ok) cached = { stored, details };
+          }
+        } catch { cached = null; }
+        if (cached) {
+          cacheHits += 1;
+          const { stored, details } = cached;
+          passPreviews[m] = { ...stored, fileDetails: details, cached: true, resultFile: relative(project, resultPath).split(sep).join('/') };
+          rawByMode.set(m, {
+            __cached: true, renderer: stored.renderer ?? { id: rm.id, version: rm.version, executed: true },
+            targetHash: stored.cacheMeta.targetHash, actualRange: stored.actualRange,
+            ...(typeof stored.rawNormalized === 'boolean' ? { normalized: stored.rawNormalized } : {}),
           });
-        } catch (e) {
-          error = e instanceof Error ? e.message : String(e);
+          errorsByMode.set(m, stored.error ?? null);
+          detailsByMode.set(m, details);
+          outputReasonsByMode.set(m, []);
+          continue;
         }
-      } else {
-        error = 'render-unavailable';
+        let raw = null;
+        let error = null;
+        if (renderFn) {
+          try {
+            raw = await renderFn({
+              root: project, target, view, capability: cap, cacheDir: dir, key, mode: m,
+              requestedRange, actualRange, timelineRange: timelineRange ?? null,
+              resolution, fps, mixMode: mm, normalized: normalizedRequested, subtitleMode: subMode, now,
+              includeMuted: Boolean(includeMuted), renderer: { ...rm },
+            });
+          } catch (e) {
+            error = e instanceof Error ? e.message : String(e);
+          }
+        } else {
+          error = 'render-unavailable';
+        }
+        rawByMode.set(m, raw);
+        errorsByMode.set(m, error);
+        const entry = entryOf(m, raw, requestedRange, actualRange);
+        if (error && !entry.error) entry.error = error;
+        const inspected = await inspectModeOutputs({ project, cacheDir: dir, modeDir, mode: m, raw, entry, requestedRange });
+        const returnedRenderer = rendererMetaOf(raw, null);
+        const storedEntry = {
+          schema: 'openfilm.preview-entry/1',
+          ...entry,
+          renderer: { id: rm.id, version: rm.version, executed: !error && raw != null, ...(returnedRenderer ? { returned: returnedRenderer } : {}), ...(error ? { error } : {}) },
+          fileDetails: inspected.files,
+          ...(raw && typeof raw === 'object' && typeof raw.normalized === 'boolean' ? { rawNormalized: raw.normalized } : {}),
+          cacheMeta: {
+            version: 1, renderer: { id: rm.id, version: rm.version }, targetHash: view.filmHash,
+            candidateHash: candidateHash ?? null, baseHash: baseHash ?? null, contentRev, mode: m,
+            requestedRange, actualRange, includeMuted: Boolean(includeMuted),
+          },
+        };
+        await mkdir(modeDir, { recursive: true });
+        await writeJsonAtomic(resultPath, storedEntry);
+        await utimes(modeDir, new Date(now), new Date(now)).catch(() => {});
+        detailsByMode.set(m, inspected.files);
+        outputReasonsByMode.set(m, inspected.reasons);
+        passPreviews[m] = { ...storedEntry, resultFile: relative(project, resultPath).split(sep).join('/') };
       }
-      rawByMode.set(m, raw);
-      const entry = entryOf(m, raw, requestedRange, actualRange);
-      if (error && !entry.error) entry.error = error;
-      if (!entry.files.length) renderedAll = false;
-      const modeDir = join(dir, m);
-      await mkdir(modeDir, { recursive: true });
-      const resultPath = join(modeDir, 'result.json');
-      await writeJsonAtomic(resultPath, entry);
-      await utimes(modeDir, new Date(now), new Date(now)).catch(() => {});
-      previews[m] = { ...entry, resultFile: relative(project, resultPath).split(sep).join('/') };
+    } finally {
+      await releaseLease(project, key, lease.token);
     }
-  } finally {
-    await releaseLease(project, key, lease.token);
+    return { previews: passPreviews, rawByMode, errorsByMode, detailsByMode, outputReasonsByMode, cacheHits };
+  };
+
+  let key = keyFor(rendererMeta);
+  let dir = previewCacheDir(project, key);
+  let pass = await renderPass(key, dir, rendererMeta);
+  /* If the renderer identified itself with a different id/version at runtime, bind the real identity into the key. */
+  if (renderFn) {
+    let actualMeta = null;
+    for (const m of modes) {
+      const raw = pass.rawByMode.get(m);
+      if (!raw || raw.__cached) continue;
+      const rm = rendererMetaOf(raw, null);
+      if (rm) { actualMeta = rm; break; }
+    }
+    if (actualMeta && (actualMeta.id !== rendererMeta.id || actualMeta.version !== rendererMeta.version)) {
+      const finalKey = keyFor(actualMeta);
+      if (finalKey !== key) {
+        await rm(dir, { recursive: true, force: true }).catch(() => {});
+        rendererMeta = actualMeta;
+        key = finalKey;
+        dir = previewCacheDir(project, key);
+        pass = await renderPass(key, dir, rendererMeta);
+      }
+    }
   }
-  if (!renderedAll) {
-    warnings.push({ code: 'render-unavailable', message: 'no frame/audio renderer was available for this preview; the cache records the attempt only' });
-    nextActions.push({ action: 'provide-renderer-or-open-in-studio', reason: 'render output was not produced' });
+  const { rawByMode, errorsByMode, detailsByMode, outputReasonsByMode } = pass;
+  for (const [m, p] of Object.entries(pass.previews)) previews[m] = p;
+
+  const rendererMissing = !renderFn;
+  const baseReasons = cap.reasons.map((r) => ({ ...r }));
+  /** @type {any[]} */
+  const effReasons = [...baseReasons];
+  /** @param {any} r */
+  const pushReason = (r) => {
+    if (effReasons.some((x) => x.dimension === r.dimension && x.code === r.code && (x.mode ?? null) === (r.mode ?? null))) return;
+    effReasons.push({ severity: 'partial', ...r });
+  };
+  if (rendererMissing) {
+    pushReason({ dimension: 'renderer', code: 'render-unavailable', message: 'no preview renderer was available; no frame or audio output was produced' });
   }
-  for (const r of cap.reasons) warnings.push({ code: r.code, message: r.message, dimension: r.dimension });
-  const status = renderedAll && cap.overall === 'exact' ? 'exact' : 'partial';
+  let executedAny = false;
+  let rendererFailed = false;
+  /** @type {string|null} */
+  let firstRendererError = null;
+  let outputProblems = 0;
+  /** @type {any[]} */
+  const allFileDetails = [];
+  for (const m of modes) {
+    const raw = rawByMode.get(m);
+    const err = errorsByMode.get(m);
+    const details = detailsByMode.get(m) ?? [];
+    for (const d of details) allFileDetails.push({ ...d, mode: m });
+    if (raw && raw.__cached) { executedAny = true; continue; }
+    if (err) {
+      rendererFailed = true;
+      firstRendererError = firstRendererError ?? err;
+      pushReason({ dimension: 'renderer', code: 'render-failed', message: `the preview renderer failed for ${m}: ${err}`, mode: m });
+      continue;
+    }
+    if (raw == null) continue;
+    executedAny = true;
+    if (typeof raw === 'object' && raw.error) {
+      rendererFailed = true;
+      firstRendererError = firstRendererError ?? String(raw.error);
+      pushReason({ dimension: 'renderer', code: 'render-failed', message: `the preview renderer failed for ${m}: ${String(raw.error)}`, mode: m });
+      continue;
+    }
+    if (typeof raw === 'object') {
+      const th = raw.targetHash ?? raw.filmHash ?? raw.candidateHash ?? null;
+      if (th != null && String(th) !== view.filmHash) {
+        pushReason({ dimension: 'target', code: 'target-hash-mismatch', message: `renderer target hash ${String(th)} does not match requested target ${view.filmHash}`, mode: m });
+      }
+      if (Array.isArray(raw.actualRange)) {
+        const same = raw.actualRange.length === 2
+          && Math.abs(Number(raw.actualRange[0]) - requestedRange[0]) < 1e-6
+          && Math.abs(Number(raw.actualRange[1]) - requestedRange[1]) < 1e-6;
+        if (!same && raw.rangeOverride !== true) {
+          pushReason({ dimension: 'range', code: 'range-mismatch', message: `renderer window [${raw.actualRange.join(', ')}] does not match requested [${requestedRange.join(', ')}]`, mode: m });
+        }
+      }
+    }
+    for (const r of outputReasonsByMode.get(m) ?? []) {
+      outputProblems += 1;
+      pushReason({ ...r, mode: m });
+    }
+  }
+  const totalFiles = allFileDetails.length;
+  if (!rendererMissing && totalFiles === 0) {
+    pushReason({ dimension: 'outputs', code: 'no-output-files', message: 'the preview renderer produced no output files' });
+  }
+  const hashes = allFileDetails.filter((d) => typeof d.sha256 === 'string' && d.sha256.length > 0).length;
+  const outputsVerified = totalFiles > 0 && outputProblems === 0 && allFileDetails.every((d) => d.verified === true && typeof d.sha256 === 'string');
+  const outputs = { files: totalFiles, hashes, verified: outputsVerified };
+  const rendererInfo = {
+    id: rendererMeta.id,
+    version: rendererMeta.version,
+    executed: rendererMissing ? false : executedAny,
+    ...(firstRendererError ? { error: firstRendererError } : {}),
+  };
+  const extraReasons = effReasons.length - baseReasons.length;
+  let effectiveOverall;
+  if (rendererMissing) effectiveOverall = 'unavailable';
+  else if (totalFiles === 0) effectiveOverall = 'partial';
+  else if (cap.overall === 'exact' && extraReasons === 0) effectiveOverall = 'exact';
+  else effectiveOverall = 'partial';
+  const status = effectiveOverall === 'exact' ? 'exact' : effectiveOverall === 'unavailable' ? 'unavailable' : 'partial';
+
+  if (rendererMissing || rendererFailed || totalFiles === 0) {
+    warnings.push({ code: 'render-unavailable', message: 'no frame/audio renderer output was available for this preview; the cache records the attempt only' });
+  }
+  for (const r of effReasons) {
+    if (warnings.some((w) => w.code === r.code)) continue;
+    warnings.push({ code: r.code, message: r.message, dimension: r.dimension });
+  }
+  if (effectiveOverall !== 'exact') {
+    if (rendererMissing || rendererFailed || totalFiles === 0 || outputProblems > 0) {
+      nextActions.push({ action: 'provide-renderer', reason: 'a renderer with verified outputs is required for an exact preview' });
+    }
+    nextActions.push({ action: 'inspect-structural-diff', reason: 'inspect the structural capability and output verification details before relying on this preview' });
+  }
   /* Only a real renderer output for a full-mix mode can back a normalized / export-comparable claim. */
-  const fullMixModes = modes.filter((m) => (m === 'mix' || m === 'video') && previews[m]?.files?.length && !previews[m]?.error);
+  const fullMixModes = modes.filter((m) => (m === 'mix' || m === 'video') && previews[m]?.files?.length && !previews[m]?.error
+    && (detailsByMode.get(m) ?? []).every((d) => d.verified === true && typeof d.sha256 === 'string'));
   const rawClaimOf = (m) => {
     const raw = rawByMode.get(m);
     return raw && typeof raw === 'object' && typeof raw.normalized === 'boolean' ? raw.normalized : undefined;
   };
-  const normalizedClaimed = typeof render === 'function' && normalizedRequested && mm === 'full-mix'
+  const normalizedClaimed = !rendererMissing && normalizedRequested && mm === 'full-mix'
     && fullMixModes.length > 0
     && fullMixModes.every((m) => rawClaimOf(m) !== false)
     && fullMixModes.some((m) => rawClaimOf(m) === true || rawClaimOf(m) === undefined);
-  const comparableToExport = normalizedClaimed && cap.depsStatus === 'complete' && cap.overall === 'exact' && status === 'exact';
+  const comparableToExport = normalizedClaimed && mm === 'full-mix' && normalizedRequested === true
+    && cap.depsStatus === 'complete' && cap.overall === 'exact' && effectiveOverall === 'exact' && status === 'exact';
   cap.dimensions.mix = {
     ...cap.dimensions.mix,
     normalizedRequested,
@@ -672,15 +1017,37 @@ export async function previewTarget(root, opts = {}) {
     normalizedClaimed,
     comparableToExport,
   };
+  const effectiveCapability = {
+    overall: effectiveOverall,
+    baseOverall: cap.overall,
+    renderer: rendererInfo,
+    outputs,
+    reasons: effReasons,
+    dimensions: cap.dimensions,
+  };
+  const files = allFileDetails.map((d) => ({
+    mode: d.mode,
+    path: d.path,
+    sha256: d.sha256,
+    bytes: d.bytes,
+    ...(d.mime ? { mime: d.mime } : {}),
+    ...(d.width !== undefined ? { width: d.width } : {}),
+    ...(d.height !== undefined ? { height: d.height } : {}),
+    ...(d.verified !== true ? { verified: false } : {}),
+  }));
   return {
     ok: true,
     status,
-    capabilityOverall: cap.overall,
+    capabilityOverall: effectiveOverall,
+    effectiveCapability,
     target: typeof target === 'string' ? target : target?.id ?? target?.kind ?? 'main',
     origin: view.origin,
     targetHash: view.filmHash,
     filmHash: view.filmHash,
     filmRev: view.filmRev,
+    contentRev,
+    candidateHash,
+    baseHash,
     capability: cap,
     depsStatus: cap.depsStatus,
     requestedRange,
@@ -688,7 +1055,10 @@ export async function previewTarget(root, opts = {}) {
     cacheKey: key,
     cacheDir: relative(project, dir).split(sep).join('/'),
     previews,
-    files: Object.values(previews).flatMap((/** @type {any} */ p) => p.files),
+    files,
+    renderer: rendererInfo,
+    outputs,
+    reasons: effReasons,
     warnings,
     nextActions,
   };

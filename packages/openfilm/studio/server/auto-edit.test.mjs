@@ -332,6 +332,14 @@ test('candidate preview: capability + depsStatus, cache-only writes, unsupported
   assert.equal(data.target, 'candidate:cA');
   assert.equal(data.origin.kind, 'candidate');
   assert.equal(data.filmHash, candidateHash, 'preview reports the candidate content identity');
+  assert.equal(data.status, 'unavailable');
+  assert.equal(data.capabilityOverall, 'unavailable');
+  assert.equal(data.effectiveCapability.overall, 'unavailable');
+  assert.equal(data.renderer.executed, false);
+  assert.deepEqual(data.outputs, { files: 0, hashes: 0, verified: false });
+  assert.ok(data.reasons.some((r) => r.code === 'render-unavailable'));
+  assert.ok(data.nextActions.some((a) => a.action === 'provide-renderer'));
+  assert.ok(data.nextActions.some((a) => a.action === 'inspect-structural-diff'));
   assert.deepEqual(data.requestedRange, [0, 4]);
   assert.equal(readFileSync(join(root, 'film.html'), 'utf8'), mainBefore, 'preview never modifies the main film');
   assert.equal(filmHashOf(readFileSync(join(root, 'film.html'), 'utf8')), mainHash);
