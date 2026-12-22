@@ -224,8 +224,9 @@ if (ofPlugin != null) {
   const { autoEditCli } = await import('../src/auto-edit/cli.mjs');
   process.exitCode = await autoEditCli(RAW[0], RAW.slice(1), {
     cwd: process.cwd(),
-    out: (line) => console.log(line),
-    err: (line) => console.error(line),
+    /* The family CLIs hand back complete lines; some already end in a newline (observe), so write one newline. */
+    out: (line) => process.stdout.write(String(line).endsWith('\n') ? String(line) : `${line}\n`),
+    err: (line) => process.stderr.write(String(line).endsWith('\n') ? String(line) : `${line}\n`),
   });
 } else {
   /* the help speaks the name this was run as: `openfilm` or `npx openfilm` */

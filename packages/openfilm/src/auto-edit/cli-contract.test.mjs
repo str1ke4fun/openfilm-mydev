@@ -115,6 +115,7 @@ test('spawned CLI: --help equals renderHelp and --json stdout is exactly one cli
       const label = args.join(' ');
       const r = runCli(args, tmp);
       assert.ok(r.stdout.endsWith('\n'), `${label}: stdout should end with a newline, got ${JSON.stringify(r.stdout)}`);
+      assert.equal(r.stdout.split('\n').length, 2, `${label}: --json stdout must be exactly one JSON line plus its newline, got ${JSON.stringify(r.stdout)}`);
       const lines = r.stdout.trimEnd().split('\n');
       assert.equal(lines.length, 1, `${label}: --json stdout must be exactly one line, got ${lines.length}: ${r.stdout}`);
       assert.ok(!r.stdout.includes(' is out (this is an older one)'), `${label}: stdout looks like an update notice`);
@@ -152,6 +153,23 @@ test('top-level USAGE mentions the auto-edit doctor, trial list and trial refres
     assert.ok(r.stdout.includes('openfilm auto-edit doctor --project <path> [--json]'), r.stdout);
     assert.ok(r.stdout.includes('trial list'), r.stdout);
     assert.ok(r.stdout.includes('refresh --new-revision'), r.stdout);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+
+test('spawned CLI: successful observe snapshot --json is exactly one JSON line on stdout', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'openfilm-cli-stdout-'));
+  try {
+    writeFileSync(join(tmp, 'film.html'), '<!doctype html><html><body></body></html>');
+    const r = runCli(['observe', 'snapshot', '--project', tmp, '--json'], tmp);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout.split('\n').length, 2, `stdout must be one JSON line plus newline: ${JSON.stringify(r.stdout.slice(-40))}`);
+    const env = JSON.parse(r.stdout);
+    assert.equal(env.schema, 'openfilm.cli-result/2');
+    assert.equal(env.status, 'ok');
+    assert.equal(r.stderr, '');
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
