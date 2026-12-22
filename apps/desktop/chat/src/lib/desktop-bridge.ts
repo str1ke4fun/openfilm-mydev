@@ -9,6 +9,13 @@
  */
 import type { Balance } from './balance';
 import type { HostAgentCatalog } from 'openfilm/studio-ui/lib/host.ts';
+import type { PlanView, PlanFile, PlanProblem, PlanDecision } from 'openfilm/plan';
+
+/* A project's plan (.film/plan.json): one shape for the shell and the page, declared beside the module that reads it. */
+export type { PlanView, PlanFile, PlanProblem, PlanDecision };
+
+/** A plan write's answer: the view as written, or the code the shell refused it with (SPEC-023 §6.4). */
+export type PlanResult = { ok: true; view: PlanView } | { ok: false; code: string; error: string };
 
 /** The coding agents the shell can connect to its MCP endpoint. */
 export type DesktopAgentId = 'claude' | 'codex' | 'cursor' | 'copilot' | 'opencode' | 'codebuddy' | 'devin';
@@ -402,6 +409,20 @@ export interface DesktopBridge {
     answerQuestion?(key: string, requestId: string, answers: Record<string, LocalAgentAnswer> | null): Promise<{ ok: boolean }>;
     close(key: string): Promise<{ ok: true }>;
     onEvent(cb: (event: LocalAgentEvent) => void): () => void;
+  };
+  /**
+   * A project's plan (`.film/plan.json`, SPEC-023): the card beside the chat, answered and decided on the host's side.
+   * `answer` and `decide` say which revision they read: a plan changed since refuses as `plan-changed`.
+   * Older shells, and the app started with OPENFILM_PLAN_CARD=0, lack it.
+   */
+  plan?: {
+    watch(project: string): Promise<{ ok: boolean; view: PlanView }>;
+    unwatch(project: string): Promise<{ ok: boolean }>;
+    read(project: string): Promise<{ ok: boolean; view: PlanView }>;
+    answer(project: string, questionId: string, answer: string | string[], expectedRevision: number): Promise<PlanResult>;
+    decide(project: string, action: 'approve' | 'revise' | 'reject', note: string | null, expectedRevision: number): Promise<PlanResult>;
+    /** a changed plan, sent to the pages watching the project */
+    onEvent(listener: (event: { project: string; view: PlanView }) => void): () => void;
   };
   /** System notifications, the Dock badge, and coming back from a notification. */
   tasks?: {

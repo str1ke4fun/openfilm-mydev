@@ -12,7 +12,7 @@
 import { BaseWindow, Menu, Notification, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, safeStorage, screen, shell } from 'electron';
 import { execFile } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -29,6 +29,7 @@ import { appLanguage } from './i18n/language.mjs';
 import { PAGE_FAILURE_WORDS } from './i18n/page-failure.mjs';
 import { applicationMenuTemplate } from './menu.mjs';
 import { registerLocalAgentIpc } from './local-agents-ipc.mjs';
+import { registerPlanIpc } from './plan-ipc.mjs';
 import { readPreferences, registerChatIpc } from './chat-ipc.mjs';
 import { registerSkillsIpc } from './skills-ipc.mjs';
 import { createConnectors, registerConnectorsIpc } from './connectors.mjs';
@@ -161,6 +162,8 @@ let quitting = false;
 let cancelWindowClose = () => {};
 /** @type {ReturnType<typeof registerLocalAgentIpc> | null} */
 let localAgents = null;
+/** @type {ReturnType<typeof registerPlanIpc> | null} */
+let planIpc = null;
 /** @type {ReturnType<typeof createRoster> | null} */
 let roster = null;
 let agentCatalogs = null;
@@ -976,6 +979,22 @@ async function start() {
     /* each session's skills: its maker's, OpenFilm's, and of the person's own those let in (agent-skills.mjs) */
     skills: { dataDir: DATA, mine: mySkills, prefsHome, connectorsFor: (servers) => connectors.forSession(servers) },
   });
+  /* `.film/plan.json` (SPEC-023): the plan card beside the chat, and the host's decisions written to the project */
+  if (process.env.OPENFILM_PLAN_CARD !== '0') {
+    planIpc = registerPlanIpc(ipcMain, {
+      trusted: fromPage,
+      projects: async () => { const { projects } = await studioApi('/api/projects'); return projects.filter((p) => !projectGone(projects, p.id)).map((p) => p.path); },
+      /* an agent still running in the project may be writing the plan: a decision now would race it */
+      isAgentWorking: (project) => {
+        const root = resolve(project);
+        return (localAgents?.working() ?? []).some((folder) => {
+          const cwd = resolve(folder);
+          return cwd === root || cwd.startsWith(root + sep);
+        });
+      },
+      log,
+    });
+  }
   /* the connectors: signed in here once, reached by every agent at their doors (connectors.mjs) */
   registerConnectorsIpc(ipcMain, connectors, { trusted: fromPage, log });
   /* the composer's Skills button */
@@ -1185,6 +1204,6 @@ app.on('before-quit', (event) => {
   quitAfterStudio(event, {
     quitting, markQuitting: () => { quitting = true; }, studio,
     /* and the ones opened only to ask (signed in? its options?), which belong to no chat */
-    closeAgents: () => { agentUpdates?.stop(); agentCatalogs?.close(); localAgents?.closeAll(); closeEverySession(); }, quit: () => app.quit(),
+    closeAgents: () => { planIpc?.stop(); agentUpdates?.stop(); agentCatalogs?.close(); localAgents?.closeAll(); closeEverySession(); }, quit: () => app.quit(),
   });
 });

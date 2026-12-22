@@ -48,8 +48,12 @@ export interface ProjectVersionEntry {
   fileChanges?: FileChange[];
   /** The app keeps the files as the turn found them, so the turn can be undone (while it runs). */
   undoable?: boolean;
-  /** 'background': the agent started it by itself, a background task of its own having come back (no message) */
-  origin?: 'background';
+  /** 'background': the agent started it by itself, a background task of its own having come back (no message);
+   *  'plan': the person's decision on the project's plan sent the agent on (SPEC-023, no message of theirs) */
+  origin?: 'background' | 'plan';
+  /** a plan turn: which decision sent the agent on, and the plan revision it read */
+  planAction?: 'approve' | 'revise';
+  planRevision?: number;
 }
 
 /** Longest believable turn: anything longer most likely means a later write touched updatedAt. */
@@ -75,6 +79,20 @@ function frameOf(asset: Turn): Pick<ProjectVersionEntry, 'agent' | 'model' | 'du
     ...(asset.createdAt ? { createdAt: asset.createdAt } : {}),
     ...(settled && asset.updatedAt ? { settledAt: asset.updatedAt } : {}),
   };
+}
+
+/** How the turn was started, when nobody wrote it: by the agent itself, or by the person's decision on the plan. */
+function originOf(asset: Turn): Pick<ProjectVersionEntry, 'origin' | 'planAction' | 'planRevision'> {
+  const extra = asset as Turn & { origin?: unknown; planAction?: unknown; planRevision?: unknown };
+  if (extra.origin === 'background') return { origin: 'background' };
+  if (extra.origin === 'plan') {
+    return {
+      origin: 'plan',
+      ...(extra.planAction === 'approve' || extra.planAction === 'revise' ? { planAction: extra.planAction } : {}),
+      ...(typeof extra.planRevision === 'number' && Number.isInteger(extra.planRevision) ? { planRevision: extra.planRevision } : {}),
+    };
+  }
+  return {};
 }
 
 function statusOf(asset: Turn, hasFilm: boolean): ProjectVersionEntry['status'] {
@@ -113,7 +131,7 @@ export function deriveProjectTurns(
       ...frameOf(asset),
       ...(fileChanges ? { fileChanges } : {}),
       ...((asset as Turn & { undoable?: unknown }).undoable === true ? { undoable: true } : {}),
-      ...((asset as Turn & { origin?: unknown }).origin === 'background' ? { origin: 'background' as const } : {}),
+      ...originOf(asset),
     };
   });
 }

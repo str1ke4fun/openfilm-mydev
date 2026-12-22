@@ -30,6 +30,7 @@
     "./host": "./src/host.mjs",
     "./shared": "./src/shared.mjs",
     "./look": "./src/look.mjs",
+    "./plan": "./src/plan.mjs",
     "./render": "./src/render.mjs",
     "./problems": "./src/problems.mjs",
     "./plugins": "./src/plugins.mjs",

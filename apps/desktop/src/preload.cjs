@@ -158,6 +158,15 @@ contextBridge.exposeInMainWorld('openfilmNative', {
     changes: (project, turnId) => ipcRenderer.invoke('desktop:chat:changes', { project, turnId }),
     undo: (project, turnId) => ipcRenderer.invoke('desktop:chat:undo', { project, turnId }),
   },
+  /* a project's plan (.film/plan.json, SPEC-023): the card beside the chat; answered and decided on the host's side */
+  plan: {
+    watch: (project) => ipcRenderer.invoke('desktop:plan:watch', { project }),
+    unwatch: (project) => ipcRenderer.invoke('desktop:plan:unwatch', { project }),
+    read: (project) => ipcRenderer.invoke('desktop:plan:read', { project }),
+    answer: (project, questionId, answer, expectedRevision) => ipcRenderer.invoke('desktop:plan:answer', { project, questionId, answer, expectedRevision }),
+    decide: (project, action, note, expectedRevision) => ipcRenderer.invoke('desktop:plan:decide', { project, action, note, expectedRevision }),
+    onEvent: on('desktop:plan:event'),
+  },
   /* the composer's Skills button (skills-ipc.mjs) */
   skills: {
     list: (project, agent) => ipcRenderer.invoke('desktop:skills:list', { project, agent }),

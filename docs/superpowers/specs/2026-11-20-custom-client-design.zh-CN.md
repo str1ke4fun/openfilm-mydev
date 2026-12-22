@@ -3,7 +3,7 @@ id: SPEC-000
 type: spec
 status: 草案
 date: 2026-11-20
-related: [R-001, R-002, R-003, R-004, R-005, R-006, R-007, R-008, R-009, R-010, R-011, R-012, R-013, R-014, R-015, R-016, R-017, R-018, R-101, R-401, R-402, R-403, R-501, R-502, R-503, R-504, R-505, R-506, R-507, R-508, R-509, R-510, R-511, R-512, R-513, R-514, R-515, R-516, R-517, R-518, R-519, R-520, R-521, R-522, R-523, R-531, R-532, R-533, R-534, R-535]
+related: [R-001, R-002, R-003, R-004, R-005, R-006, R-007, R-008, R-009, R-010, R-011, R-012, R-013, R-014, R-015, R-016, R-017, R-018, R-101, R-401, R-402, R-403, R-501, R-502, R-503, R-504, R-505, R-506, R-507, R-508, R-509, R-510, R-511, R-512, R-513, R-514, R-515, R-516, R-517, R-518, R-519, R-520, R-521, R-522, R-523, R-525, R-531, R-532, R-533, R-534, R-535]
 ---
 
 # 定制客户端设计文档（OpenFilm 二开）
@@ -520,6 +520,7 @@ node apps/desktop/scripts/release.mjs --platform=win
 | R-521 | 区间提案门与 Studio 物化 | P2 | 部分实现（提案 CLI） | 是 |
 | R-522 | Harness 自动连接与首启配置 | P0 | 已实现 | 是 |
 | R-523 | 首启模型可见性：WorkBuddy 内置模型与 DSH 全量模型 | P0 | 已实现 | 是 |
+| R-525 | 宿主侧计划卡与确认门 | P0 | 已实现（M1–M2） | 是 |
 | R-531 | 面向 Agent 的机械层观察与结果回读 | P0 | 设计中 | 是 |
 | R-532 | 项目上下文与素材上下文 | P0 | 设计中 | 是 |
 | R-533 | 可比较、可撤回的局部试剪 | P1 | 设计中 | 是 |
@@ -555,6 +556,7 @@ node apps/desktop/scripts/release.mjs --platform=win
 | R-508 | 连接状态机与错误恢复 | P0 | 已实现 | `absent/found/cli-broken/needs-login/provider-missing/key-missing/model-invalid/testing/ready/failed` |
 | R-522 | 首启向导与启动器 AI 环境面板 | P0 | 已实现 | 空白安装自动打开一次、关闭后 7 天抑制；`OPENFILM_SETUP` / `--setup` / `openfilm://setup[/<id>]` 强制打开并预选；启动器只读扫描、失败不阻塞，并以 `OPENFILM_SETUP` 打开桌面向导；见 SPEC-020 |
 | R-523 | 首启向导显示 WorkBuddy 内置模型与 DSH 全量模型 | P0 | 已实现 | 目的地新增 `workbuddy-builtin`（条目单选 + API 选择）；DSH 行显示 profile/provider/聊天可用计数；模型管理页可一键把全部 DSH provider 合并进 overlay；见 SPEC-021 |
+| R-525 | 宿主侧计划卡与确认门 | P0 | 已实现（M1–M2） | 计划卡读 `.film/plan.json`，排在提问/权限卡之后；批准 / 要求修改 / 拒绝后由宿主发一条短消息恢复 Agent；过期或无效计划禁用批准；见 SPEC-023 |
 |  |  |  |  |  |
 
 ### 8.6 工作流 / 默认值

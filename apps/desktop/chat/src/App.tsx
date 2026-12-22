@@ -26,6 +26,7 @@ import { SKILLS_CHANGED } from 'openfilm/studio-ui/lib/project-sources.ts';
 import { CardActions, CardButton, ComposerCard } from '@/components/ComposerCard';
 import { AgentPermissionCard } from '@/components/AgentPermissionCard';
 import { LocalAgentQuestionCard } from '@/components/TurnQuestionCard';
+import { PlanCard } from '@/components/PlanCard';
 import { Tooltip } from '@/components/Tooltip';
 import { StickToBottomContext, useStickToBottom, useTailSpacer } from '@/components/useStickToBottom';
 import { PromptEditor, PromptPill, PromptPillHoverContext, PromptPillRevealContext, activatedSkillIds, fileReferenceId, fileReferencePath, promptReferenceToken, resolvePromptReferences, skillReferenceId, skillReferencePackage, splitPromptReferenceText, type MentionProvider, type PromptEditorHandle, type PromptEditorState, type PromptPillHover, type PromptReference } from '@/components/prompt-editor';
@@ -85,6 +86,7 @@ import { draftRefs, linkOfRef, pillCard, refFromPill, refPill, sameStudioThing, 
 import { inChat } from './lib/chat-layer';
 import { escStopper } from './lib/esc-stop';
 import { useProjectChat } from './lib/chat-store';
+import { useProjectPlan } from './lib/plan-store';
 import { givenAfter, pagesToSend } from './lib/skill-pages';
 import { ChatProjectContext, WaitingContext } from './lib/developer';
 
@@ -200,6 +202,8 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
 function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { project: Project; banners: React.ReactNode; selection: StudioSelection | null; assetsOpen: boolean; assetsOverlay: boolean }) {
   const t = useT();
   const projectKey = project.path;
+  /* the project's plan (.film/plan.json): watched while this project is shown, drawn above the composer */
+  const planState = useProjectPlan(projectKey);
 
   /* ── sessions ── */
   const [sessions, setSessions] = React.useState<ProjectSessionItem[]>(() => loadSessions(projectKey));
@@ -750,9 +754,13 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
    */
   function openTurn(
     id: string, instruction: string, promptDisplay: Turn['promptDisplay'] | null, attachments: Turn['attachments'] = [],
-    /* a turn the agent started by itself (a background task of its own came back): in its own conversation, maybe not
-       the one shown, by the agent of that session */
-    { conversation = sessionId, by = agent, origin }: { conversation?: string; by?: LocalAgentId; origin?: 'background' } = {},
+    /* a turn nobody wrote: the agent started it by itself (a background task of its own came back), or the person's
+       decision on the project's plan sent it on (SPEC-023) — in its own conversation, maybe not the one shown, by the
+       agent of that session */
+    { conversation = sessionId, by = agent, origin, planAction, planRevision }: {
+      conversation?: string; by?: LocalAgentId; origin?: 'background' | 'plan';
+      planAction?: 'approve' | 'revise'; planRevision?: number;
+    } = {},
   ): { turn: LocalAgentTurn; meta: LocalAgentTurnMeta; prefs: Record<string, unknown>; ready: Promise<boolean> } {
     const agent = by;
     const sessionId = conversation;
@@ -774,6 +782,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
       ...(attachments?.length ? { attachments } : {}),
       localAgent: { id: agent, model: modelLabel || null },
       ...(origin ? { origin } : {}),
+      ...(planAction ? { planAction } : {}),
+      ...(planRevision != null ? { planRevision } : {}),
     } as Turn;
     if (shown) setTurns((list) => mergeAssetLists([started], list));
     /* the conversation is named by the words: a reference reads as its name there, not as "[1: name]" */
@@ -781,7 +791,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     /* the agent and the model and effort it ran on, kept on the conversation: it goes on with them when opened again.
        A turn the agent started by itself keeps no options: the person chose none there */
     touchSession(sessionId, (s) => ({
-      title: s.title || title, turns: s.turns + 1, agent,
+      /* a plan resume is not the person's words: it neither names the conversation nor picks its options */
+      title: origin === 'plan' ? s.title : s.title || title, turns: s.turns + 1, agent,
       ...(origin ? {} : { agentPrefs: { ...s.agentPrefs, [agent]: { ...s.agentPrefs?.[agent], ...keptPrefs(options, prefs) } } }),
     }));
     const meta: LocalAgentTurnMeta = {
@@ -1049,6 +1060,19 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
     () => new Map(allRunning.filter((r) => r.projectId === projectKey).map((r) => [r.sessionId, r.id])),
     [allRunning, projectKey],
   );
+  /**
+   * A plan decision sends the agent on (SPEC-023 §6.8): the plan's own message, as a turn of this conversation with
+   * `origin: 'plan'` — a notice in the chat, not the person's words, and no new title. One agent at a time: false
+   * while a turn runs in the project (the shell refuses plan writes then too).
+   */
+  function sendPlanResume(text: string, meta: { revision: number; action: 'approve' | 'revise' }): boolean {
+    if (running.size > 0) return false;
+    const id = makeLocalAgentTurnId();
+    thread.scrollToBottom({ smooth: true });
+    const opened = openTurn(id, text, null, [], { origin: 'plan', planAction: meta.action, planRevision: meta.revision });
+    runTurn(opened, Promise.resolve({ text, images: [] }));
+    return true;
+  }
   /* those that stopped while another was shown, and how their last turn ended: lit until shown */
   const [unseen, setUnseen] = React.useState<Map<string, 'done' | 'error'>>(() => new Map());
   const wasRunning = React.useRef(running);
@@ -1358,6 +1382,15 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay }: { 
                       agentName={agentName}
                       permission={localTurn.state.permission}
                       onAnswer={(optionId) => { if (asset) void answerLocalAgentPermission(asset.id, optionId); }}
+                    />
+                  ) : null}
+                  {planState.available && planState.view ? (
+                    <PlanCard
+                      project={projectKey}
+                      view={planState.view}
+                      busy={running.size > 0}
+                      folded={Boolean(localTurn?.state.question || localTurn?.state.permission)}
+                      onResume={sendPlanResume}
                     />
                   ) : null}
                   {undoAsk ? (

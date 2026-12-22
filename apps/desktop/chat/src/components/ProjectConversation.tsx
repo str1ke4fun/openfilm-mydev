@@ -3,7 +3,7 @@
 import React from 'react';
 import { AGENT_DEFINITIONS, isAgentId } from '../../../src/agent-definitions.mjs';
 import type { PublicProgressSnapshot, TurnAttachment } from '@openfilm/shared';
-import { BellRing, Check, ChevronRight, Copy, KeyRound, Undo2 } from 'lucide-react';
+import { BellRing, Check, ChevronRight, ClipboardCheck, Copy, KeyRound, Undo2 } from 'lucide-react';
 import { AgentActivityList, formatWorkDuration, StatusLine, type AgentActivityItem } from './AgentActivityRow';
 import { AgentIcon, hasAgentIcon } from './AgentIcons';
 import { BrandLogo } from './BrandLogo';
@@ -351,11 +351,12 @@ const ConversationTurn = React.memo(function ConversationTurn({
           The border is a hairline: the background is already half a step off the panel, and the border only
           sharpens that edge so two close tones don't blur. Any heavier and it becomes a card, for what is
           only a sentence. */}
-      {/* A turn the agent started by itself (a background task of its own came back): no message, a line saying so */}
-      {entry.origin === 'background' ? (
+      {/* A turn nobody wrote: the agent's background task came back, or the person's decision on the project's plan
+          sent it on — a line saying so, not a message of theirs */}
+      {entry.origin ? (
         <div className="flex items-center gap-2 text-[12px] text-[var(--text-faint)]">
-          <BellRing size={12} aria-hidden className="shrink-0" />
-          <span>{t('turnFrame.background')}</span>
+          {entry.origin === 'plan' ? <ClipboardCheck size={12} aria-hidden className="shrink-0" /> : <BellRing size={12} aria-hidden className="shrink-0" />}
+          <span>{entry.origin === 'plan' ? t(entry.planAction === 'revise' ? 'turnFrame.planRevise' : 'turnFrame.planApprove') : t('turnFrame.background')}</span>
         </div>
       ) : (
       <div className="group/ask flex min-w-0 flex-col gap-1">
