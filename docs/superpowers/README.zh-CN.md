@@ -25,6 +25,10 @@
 
 工程评审和实现参考 [SPEC-031 全自动剪片详细设计](specs/2026-12-16-autonomous-editing-detailed-design.zh-CN.md)。§1 提供可复现的时间线样例，§3～9 说明任务、接口、提交与预览边界，§10 给出端到端验收、盲评口径和安全停止矩阵。观察字段以 SPEC-031 §4 为准。
 
+实现后契约闭环与安全修正见 [SPEC-032](specs/2026-12-18-agent-autoedit-contract-hardening-design.zh-CN.md)，包括宿主协议、CLI/JSON 契约、写入保真、计划过期检查、材料检索和预览能力验收。实施任务见[计划](plans/2026-12-18-agent-autoedit-contract-hardening.zh-CN.md)。
+
+**当前基线（2026-12-22）：** 文档与实现统一以本地 `dev` 为准；覆盖率评估应在包含最新合并的 `dev` 或其同步工作树上进行，不使用停在历史提交 `20e7b81` 的游离检出。
+
 ## 全量索引
 
 路径相对本文件（`docs/superpowers/`）。
@@ -55,14 +59,15 @@
 | SPEC-021 | [SPEC-021 首启模型可见性：WorkBuddy 内置模型与 DSH 全量模型](specs/2026-12-04-harness-model-visibility-design.zh-CN.md) | spec | 已实现 | R-523、R-522、[SPEC-020](specs/2026-12-03-harness-autolink-design.zh-CN.md)、[SPEC-002](specs/2026-11-20-harness-providers-design.zh-CN.md)、[计划](plans/2026-12-04-harness-model-visibility.zh-CN.md) |
 | SPEC-022 | [SPEC-022 Harness 提问通道与计划确认](specs/2026-12-02-harness-question-loop-design.zh-CN.md) | spec | 待审 | R-503、R-511、R-515、R-525、[RES-021](research/2026-12-02-harness-question-loop.zh-CN.md) |
 | SPEC-023 | [SPEC-023 宿主侧计划卡与 `plan.json` 确认门](specs/2026-12-04-host-plan-card-design.zh-CN.md) | spec | 待审 · 已实现（M1–M2） | R-525、[SPEC-022](specs/2026-12-02-harness-question-loop-design.zh-CN.md)、[RES-021](research/2026-12-02-harness-question-loop.zh-CN.md)、[RES-023](research/2026-12-02-other-design-verification.zh-CN.md)、[SPEC-019](specs/2026-11-27-range-and-derived-assets-design.zh-CN.md) |
-| SPEC-024 | [SPEC-024 编辑操作 CLI 与可撤回账本](specs/2026-12-10-edit-ops-cli-design.zh-CN.md) | spec | 待审 · 已实现（未合并） | R-526、SPEC-022、SPEC-023、SPEC-025、SPEC-026、SPEC-027、SPEC-028、RES-020 |
+| SPEC-024 | [SPEC-024 编辑操作 CLI 与可撤回账本](specs/2026-12-10-edit-ops-cli-design.zh-CN.md) | spec | 待审 · 已实现 | R-526、SPEC-022、SPEC-023、SPEC-025、SPEC-026、SPEC-027、SPEC-028、RES-020 |
 | SPEC-025 | [SPEC-025 素材语义、用途与连续片段](specs/2026-12-10-material-semantics-design.zh-CN.md) | spec | 待审 · 未实现 | R-527、SPEC-005、SPEC-013、SPEC-014、SPEC-017、SPEC-018、SPEC-019、SPEC-023、SPEC-024、RES-020 |
-| SPEC-026 | [SPEC-026 从参考片到剪辑计划](specs/2026-12-10-reference-to-plan-design.zh-CN.md) | spec | 待审 · 已实现（未合并） | R-528、R-525、SPEC-007、SPEC-010、SPEC-016、SPEC-019、SPEC-022、SPEC-023、SPEC-024、SPEC-025、RES-016、RES-020 |
-| SPEC-027 | [SPEC-027 目标审片与完成判定](specs/2026-12-10-target-review-and-done-design.zh-CN.md) | spec | 待审 · 已实现（未合并） | R-529、R-525、R-528、SPEC-007、SPEC-015、SPEC-016、SPEC-017、SPEC-022、SPEC-023、SPEC-024、SPEC-025、SPEC-026、SPEC-028、RES-019 |
+| SPEC-026 | [SPEC-026 从参考片到剪辑计划](specs/2026-12-10-reference-to-plan-design.zh-CN.md) | spec | 待审 · 已实现 | R-528、R-525、SPEC-007、SPEC-010、SPEC-016、SPEC-019、SPEC-022、SPEC-023、SPEC-024、SPEC-025、RES-016、RES-020 |
+| SPEC-027 | [SPEC-027 目标审片与完成判定](specs/2026-12-10-target-review-and-done-design.zh-CN.md) | spec | 待审 · 已实现 | R-529、R-525、R-528、SPEC-007、SPEC-015、SPEC-016、SPEC-017、SPEC-022、SPEC-023、SPEC-024、SPEC-025、SPEC-026、SPEC-028、RES-019 |
 | SPEC-028 | [SPEC-028 Skill 与命令对齐](specs/2026-12-10-skill-command-alignment-design.zh-CN.md) | spec | 待审 · 未实现 | SPEC-000、SPEC-014、SPEC-018、SPEC-019、SPEC-022、SPEC-023、SPEC-024、SPEC-025、SPEC-026、SPEC-027、R-525～R-530 |
-| SPEC-029 | [SPEC-029 面向 Agent 的机械层观察与结果回读](specs/2026-12-16-mechanical-observation-design.zh-CN.md) | spec | 草案 · 已实现（未合并） | R-531、SPEC-019、SPEC-024、SPEC-025、RES-025、RES-026 |
-| SPEC-030 | [SPEC-030 全自动剪片指导性设计](specs/2026-12-16-autonomous-editing-design.zh-CN.md) | spec | 待审 · 已实现（未合并） | R-531～535、ADR-019、SPEC-029、RES-017、RES-018、RES-024～026 |
-| SPEC-031 | [SPEC-031 全自动剪片详细设计](specs/2026-12-16-autonomous-editing-detailed-design.zh-CN.md) | spec | 待审 · 已实现（未合并） | R-531～535、ADR-019、SPEC-029、SPEC-030、RES-025、RES-026 |
+| SPEC-029 | [SPEC-029 面向 Agent 的机械层观察与结果回读](specs/2026-12-16-mechanical-observation-design.zh-CN.md) | spec | 草案 · 已实现 | R-531、SPEC-019、SPEC-024、SPEC-025、RES-025、RES-026 |
+| SPEC-030 | [SPEC-030 全自动剪片指导性设计](specs/2026-12-16-autonomous-editing-design.zh-CN.md) | spec | 待审 · 已实现 | R-531～535、ADR-019、SPEC-029、RES-017、RES-018、RES-024～026 |
+| SPEC-031 | [SPEC-031 全自动剪片详细设计](specs/2026-12-16-autonomous-editing-detailed-design.zh-CN.md) | spec | 待审 · 已实现 | R-531～535、ADR-019、SPEC-029、SPEC-030、RES-025、RES-026 |
+| SPEC-032 | [SPEC-032 全自动剪片契约闭环与安全修正](specs/2026-12-18-agent-autoedit-contract-hardening-design.zh-CN.md) | spec | 待审 · 部分实现 | R-536、SPEC-031、SPEC-030、SPEC-029 |
 | EX-001 | [EX-001 provider catalog 示例](specs/examples/providers.catalog.example.json) | example | 参考 | R-507 |
 | EX-002 | [EX-002 媒体 catalog 示例](specs/examples/media.catalog.example.json) | example | 参考 | [SPEC-003](specs/2026-11-20-media-providers-design.zh-CN.md)、R-509 |
 | TPL-001 | [TPL-001 需求设计模板](templates/requirement-design.zh-CN.md) | template | 参考 | — |

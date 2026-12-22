@@ -30,10 +30,12 @@ related: [RES-005, RES-009, RES-012, RES-015, RES-016, RES-019, RES-020, RES-022
 
 | 本地快照 | 本报告如何使用 |
 | --- | --- |
-| 根目录 `20e7b81`，分离 HEAD | 当前交付目录，含未提交的调研与 SPEC-019。根目录缺少 `packages/breakdown`，仅看这里会低估项目进度 |
+| 根目录 `20e7b81`，分离 HEAD | 本文撰写时的交付目录，含未提交的调研与 SPEC-019。当时根目录缺少 `packages/breakdown`，仅看这里会低估项目进度；2026-12-22 已对齐 `dev` |
 | `dev` · `6fdd5e1` · 2026-12-11 | 产品实现基线。`packages/openfilm/package.json` 标为 `0.5.0-custom.1`。计入 R-519 后续修正，未核验已安装版本 |
 | `feat/R-525-plan-card` · `942de67` | 单独核验计划校验、CLI、桌面卡和 IPC。SPEC-023 标为 M1～M2 已实现，尚未合入上述 `dev` |
 | `feat/design-agent-autoedit` · `058ae9b` | SPEC-024～028 均为待审、未实现。相对共同祖先 `1256dcf` 仅改动 7 份文档，且早于上述区间修正 |
+
+> 基线更新（2026-12-22）：根工作树已对齐 `dev`；计划卡、SPEC-024～028 与 R-531/R-536 均已合入 `dev`。上表保留首次评审时的快照口径。
 
 下文默认路径相对 `dev`，`P` 指计划卡分支，`D` 指设计分支。复查可用 `git show 6fdd5e1:packages/openfilm/src/look-json.mjs` 这样的命令。新测结果、历史样本和设计推演分开陈述。本文延续 [RES-020 成片流有向图](2026-11-27-film-workflow-graph.zh-CN.md)，更新其中已变化的判断。
 

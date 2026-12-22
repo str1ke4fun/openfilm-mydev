@@ -10,7 +10,7 @@ related: [SPEC-005, SPEC-013, SPEC-014, SPEC-017, SPEC-018, SPEC-019, SPEC-023, 
 # 素材语义层设计
 
 > 日期：2026-12-10
-> 基线：`feat/design-agent-autoedit`，基于 `dev` 1256dcf（0.5.0-custom.1）；上游基线 `main`（OpenFilm 0.4.0）。`.film/plan.json` 的 shot 字段引用未合入的 `feat/R-525-plan-card`（942de67）中的 `packages/openfilm/src/plan.mjs` 与 SPEC-023（`docs/superpowers/specs/2026-12-04-host-plan-card-design.zh-CN.md`）。
+> 基线：`feat/design-agent-autoedit`，基于 `dev` 1256dcf（0.5.0-custom.1）；上游基线 `main`（OpenFilm 0.4.0）。`.film/plan.json` 的 shot 字段引用计划卡（最初在 `feat/R-525-plan-card`，942de67）中的 `packages/openfilm/src/plan.mjs` 与 SPEC-023（`docs/superpowers/specs/2026-12-04-host-plan-card-design.zh-CN.md`）。基线更新（2026-12-22）：计划卡与 R-531/R-536 均已合入 `dev`，当前实现与文档以 `dev` 为准。
 > 范围：设计，本文不改代码。需求 R-527。
 > 关联：证据模型 [SPEC-013](2026-11-24-portable-evidence-package-design.zh-CN.md)、有效性门 [SPEC-017](2026-11-27-breakdown-evidence-validity-design.zh-CN.md)、完整卡增强 [SPEC-018](2026-11-27-complete-card-enrichment-design.zh-CN.md)（本文是它 M5 留下的"VLM 另立 spec"）、区间 [SPEC-019](2026-11-27-range-and-derived-assets-design.zh-CN.md)、素材卡 [SPEC-014](2026-11-25-material-cards-ui-and-agent-loop-design.zh-CN.md)；姊妹篇 [SPEC-024 编辑操作](2026-12-10-edit-ops-cli-design.zh-CN.md)、[SPEC-026 参考到计划](2026-12-10-reference-to-plan-design.zh-CN.md)（自主模式由它定）、[SPEC-027 目标复核与完成](2026-12-10-target-review-and-done-design.zh-CN.md)、[SPEC-028 skill 与命令对齐](2026-12-10-skill-command-alignment-design.zh-CN.md)；调研 [RES-012](../research/2026-11-24-semantic-capability-gaps.zh-CN.md)、[RES-005](../research/2026-11-23-product-asr-path-validation.zh-CN.md)、[RES-009](../research/2026-11-24-breakdown-on-project-wingman.zh-CN.md)、[RES-020](../research/2026-11-27-film-workflow-graph.zh-CN.md)。
 > 不做什么：不给图片建拆解卡，不接向量检索服务，不做人脸身份识别，不给素材打"好不好用"的评价分，不选定自主模式。

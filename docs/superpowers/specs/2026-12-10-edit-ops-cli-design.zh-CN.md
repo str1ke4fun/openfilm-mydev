@@ -2,7 +2,7 @@
 id: SPEC-024
 type: spec
 status: 待审
-implementation: 已实现（未合并）
+implementation: 已实现
 date: 2026-12-10
 related: [R-526, SPEC-007, SPEC-022, SPEC-023, SPEC-025, SPEC-026, SPEC-027, SPEC-028, RES-016, RES-020]
 ---
@@ -10,9 +10,9 @@ related: [R-526, SPEC-007, SPEC-022, SPEC-023, SPEC-025, SPEC-026, SPEC-027, SPE
 # 编辑操作 CLI（edit ops + filmHash CAS）设计
 
 > 日期：2026-12-10
-> 基线：`feat/design-agent-autoedit`，基于 `dev` 1256dcf（0.5.0-custom.1）；上游基线 `main`（0.4.0）。`.film/plan.json` 与 `preserve[]` 引用未合入的 `feat/R-525-plan-card`（942de67）。
+> 基线：`feat/design-agent-autoedit`，基于 `dev` 1256dcf（0.5.0-custom.1）；上游基线 `main`（0.4.0）。`.film/plan.json` 与 `preserve[]` 引用计划卡（最初在 `feat/R-525-plan-card`，942de67）。基线更新（2026-12-22）：计划卡、R-531 与 R-536 均已合入 `dev`，当前实现与文档以 `dev` 为准。
 > 范围：设计，本文不改代码。
-> 关联：路线图 [SPEC-007](2026-11-20-roadmap.zh-CN.md) §3.4 M1、§3.6 M3；成片流总图 RES-020 [`2026-11-27-film-workflow-graph`](../research/2026-11-27-film-workflow-graph.zh-CN.md)；原子契约 [`openfilm-cli-filmhtml-atomic-contract`](../../openfilm-cli-filmhtml-atomic-contract.zh-CN.md) §7；计划卡 SPEC-022 `docs/superpowers/specs/2026-12-02-harness-question-loop-design.zh-CN.md`、SPEC-023 `docs/superpowers/specs/2026-12-04-host-plan-card-design.zh-CN.md`（均在 R-525 分支）；同批 [SPEC-025](2026-12-10-material-semantics-design.zh-CN.md)、[SPEC-026](2026-12-10-reference-to-plan-design.zh-CN.md)（自治模式归它）、[SPEC-027](2026-12-10-target-review-and-done-design.zh-CN.md)、[SPEC-028](2026-12-10-skill-command-alignment-design.zh-CN.md)。
+> 关联：路线图 [SPEC-007](2026-11-20-roadmap.zh-CN.md) §3.4 M1、§3.6 M3；成片流总图 RES-020 [`2026-11-27-film-workflow-graph`](../research/2026-11-27-film-workflow-graph.zh-CN.md)；原子契约 [`openfilm-cli-filmhtml-atomic-contract`](../../openfilm-cli-filmhtml-atomic-contract.zh-CN.md) §7；计划卡 SPEC-022 `docs/superpowers/specs/2026-12-02-harness-question-loop-design.zh-CN.md`、SPEC-023 `docs/superpowers/specs/2026-12-04-host-plan-card-design.zh-CN.md`（最初在 R-525 分支，已合入 `dev`）；同批 [SPEC-025](2026-12-10-material-semantics-design.zh-CN.md)、[SPEC-026](2026-12-10-reference-to-plan-design.zh-CN.md)（自治模式归它）、[SPEC-027](2026-12-10-target-review-and-done-design.zh-CN.md)、[SPEC-028](2026-12-10-skill-command-alignment-design.zh-CN.md)。
 > 不做什么：不新增编辑语义（replace、音量包络、转场不在本轮）；不改 `film.html` 格式和 Studio 面向人工编辑的 `/api/<project>/edit`；不决定自治模式。受控 Agent 写入走 SPEC-031 定义的共享 service，不复用人工编辑路由。
 
 ## 0. 结论

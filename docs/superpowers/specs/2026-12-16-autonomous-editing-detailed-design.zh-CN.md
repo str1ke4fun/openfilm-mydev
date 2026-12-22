@@ -2,14 +2,14 @@
 id: SPEC-031
 type: spec
 status: 待审
-implementation: 已实现（未合并）
+implementation: 已实现
 date: 2026-12-16
 related: [SPEC-030, SPEC-029, SPEC-019, SPEC-023, SPEC-024, SPEC-025, SPEC-026, SPEC-027, SPEC-028, R-531, R-532, R-533, R-534, R-535, ADR-019, RES-025, RES-026]
 ---
 
 # OpenFilm 全自动剪片详细设计
 
-> 本文细化 [SPEC-030 全自动剪片指导性设计](2026-12-16-autonomous-editing-design.zh-CN.md) 登记的 R-531～535，并作为观察接口、提交事务和任务级审片的唯一详细契约。适用于桌面宿主、第三方 Harness、CLI 和 Studio。实现基线为 `dev` 的 `6fdd5e1`；新增命令、字段、路由、目录与性能预算已在未合并分支 `feat/R-531-auto-edit` 实现，现有代码验证范围见 §1。
+> 本文细化 [SPEC-030 全自动剪片指导性设计](2026-12-16-autonomous-editing-design.zh-CN.md) 登记的 R-531～535，并作为观察接口、提交事务和任务级审片的唯一详细契约。适用于桌面宿主、第三方 Harness、CLI 和 Studio。实现基线为 `dev`；新增命令、字段、路由、目录与性能预算已随 R-531 合入 `dev`（最初在 `feat/R-531-auto-edit`；2026-12-22 基线统一），现有代码验证范围见 §1。
 
 | 要评审的决策 | 阅读位置 | 对应验收 |
 | --- | --- | --- |
@@ -108,7 +108,7 @@ related: [SPEC-030, SPEC-029, SPEC-019, SPEC-023, SPEC-024, SPEC-025, SPEC-026, 
 
 ### 2.2 与其他分支的关系
 
-计划卡在 `feat/R-525-plan-card` 的 `942de67`。SPEC-024～028 属于 `feat/design-agent-autoedit` 的 `058ae9b`，均按待接入设计处理。具体调整如下。
+计划卡最初在 `feat/R-525-plan-card` 的 `942de67`，SPEC-024～028 最初属于 `feat/design-agent-autoedit` 的 `058ae9b`；两者现已合入 `dev`（2026-12-22 基线统一）。具体调整如下。
 
 | 接口 | 接入约定 |
 | --- | --- |
@@ -641,4 +641,4 @@ R-534 两项主观指标按固定盲评集计算：
 
 **需要样本决定的参数。** §5 的上下文大小、图片数量与等待时间由首轮成功率、重复查询和等待实测校准。§6 的预览一致性需用多种页面与字幕依赖的真实项目验证，特别关注局部混音和全片响度归一化的差异。§8 的检索窗口和融合参数依赖留出集。以上均属于实现试验，不能作为硬性剪辑规则。
 
-**验证边界。** 本文已用现有编辑内核验证 §1 的工程变换。新增模块、命令、IPC 扩展、受控并发、真实媒体预览和经验库已在未合并分支 `feat/R-531-auto-edit` 实现；跨 Harness 恢复与效果评估仍需按本节矩阵验证。讨论依据见 [RES-025](../research/2026-12-16-agent-editing-layers-review.zh-CN.md) 和 [RES-026](../research/2026-12-16-agent-context-trials-learning.zh-CN.md)。
+**验证边界。** 本文已用现有编辑内核验证 §1 的工程变换。新增模块、命令、IPC 扩展、受控并发、真实媒体预览和经验库已随 R-531 合入 `dev`（最初在 `feat/R-531-auto-edit`）；跨 Harness 恢复与效果评估仍需按本节矩阵验证。讨论依据见 [RES-025](../research/2026-12-16-agent-editing-layers-review.zh-CN.md) 和 [RES-026](../research/2026-12-16-agent-context-trials-learning.zh-CN.md)。
