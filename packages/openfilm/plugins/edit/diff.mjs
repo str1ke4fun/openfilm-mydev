@@ -1,7 +1,8 @@
 // @ts-check
 /**
- * Edit batch classification (SPEC-024 §5.5): before/after classes, `changed` list, preserve hits and the destructive
- * list. All pure except `readPreserve`, which reads the approved plan's `preserve[]` through `src/plan.mjs`.
+ * Edit batch classification (SPEC-024 §5.5, SPEC-032 §5.7): before/after classes, unified `changed` entries,
+ * preserve hits and the destructive list. All pure except `readPreserve`, which reads the approved plan's
+ * `preserve[]` through `src/plan.mjs`.
  */
 import { diffFilm } from '../../src/auto-edit/edits.mjs';
 
@@ -32,26 +33,10 @@ function clipMap(value) {
   return map;
 }
 
-/** Fields of two clips that differ, as `{ before, after }` snapshots of those fields. @param {any} beforeClip @param {any} afterClip */
-function fieldDelta(beforeClip, afterClip) {
-  /** @type {Record<string, unknown>} */
-  const before = {};
-  /** @type {Record<string, unknown>} */
-  const after = {};
-  const keys = new Set([...Object.keys(beforeClip ?? {}), ...Object.keys(afterClip ?? {})]);
-  for (const key of keys) {
-    if (key === 'id') continue;
-    const a = beforeClip ? beforeClip[key] : undefined;
-    const b = afterClip ? afterClip[key] : undefined;
-    if (JSON.stringify(a) === JSON.stringify(b)) continue;
-    before[key] = a === undefined ? null : structuredClone(a);
-    after[key] = b === undefined ? null : structuredClone(b);
-  }
-  return { before, after };
-}
-
 /**
- * Classify one batch (SPEC-024 §5.5).
+ * Classify one batch (SPEC-024 §5.5, SPEC-032 §5.7).
+ * `changed` carries the unified `{clipId, track, property, before, after, class, range}` entries plus the legacy
+ * helper fields `id`, `kind` and `byFit`.
  * @param {any} beforeValue
  * @param {any} afterValue
  * @param {any[]} [ops]
@@ -66,7 +51,6 @@ export function classifyChanges(beforeValue, afterValue, ops = []) {
     ids[key] = (classes[key] ?? []).map((/** @type {any} */ entry) => entry.clipId);
   }
   const mentioned = new Set(mentionedClipIds(ops));
-  const beforeMap = clipMap(beforeValue);
   const afterMap = clipMap(afterValue);
 
   /* per-class id lists (details carried as objects with `id`, kept as bare ids) */
@@ -85,48 +69,32 @@ export function classifyChanges(beforeValue, afterValue, ops = []) {
   for (const entry of classes.muted ?? []) destructive.push({ id: entry.clipId, kind: 'muted', reason: entry.reason ?? null, ...(entry.from !== undefined ? { from: entry.from, to: entry.to } : {}) });
   for (const entry of classes.shortened ?? []) destructive.push({ id: entry.clipId, kind: 'shortened', source: entry.source ?? null, length: entry.length ?? null });
 
-  /* `changed` list for apply output: `{ id, kind, before, after }` */
-  /** @type {any[]} */
-  const changed = [];
-  for (const entry of classes.removed ?? []) changed.push({ id: entry.clipId, kind: 'removed' });
-  const entryById = new Map();
-  for (const entry of raw.changed ?? []) if (entry && typeof entry.clipId === 'string') entryById.set(entry.clipId, entry);
+  /* unified `changed` entries with legacy `id`/`kind`/`byFit` helper fields */
   const sets = {
     replaced: new Set(ids.replaced), muted: new Set(ids.muted), shortened: new Set(ids.shortened),
     moved: new Set(ids.moved), retimed: new Set(ids.retimed),
   };
-  const mutated = [...new Set([...sets.replaced, ...sets.muted, ...sets.shortened, ...sets.moved, ...sets.retimed])];
-  for (const id of mutated) {
-    const kind = sets.replaced.has(id) ? 'replaced'
-      : sets.shortened.has(id) ? 'shortened'
-        : sets.muted.has(id) ? 'muted'
-          : sets.moved.has(id) ? 'moved' : 'retimed';
-    const delta = fieldDelta(beforeMap.get(id), afterMap.get(id));
-    if (!Object.keys(delta.before).length && !Object.keys(delta.after).length && entryById.has(id)) {
-      /* track-flag mutation (mute/hide) or other structural entry with no raw clip field change */
-      const entry = entryById.get(id);
-      /** @type {Record<string, any>} */
-      const before = {};
-      /** @type {Record<string, any>} */
-      const after = {};
-      for (const [k, v] of Object.entries(entry)) {
-        if (k === 'clipId' || !Array.isArray(v) || v.length !== 2) continue;
-        before[k] = structuredClone(v[0]);
-        after[k] = structuredClone(v[1]);
+  /** @type {any[]} */
+  const changed = (raw.changed ?? []).map((/** @type {any} */ entry) => {
+    const id = entry?.clipId ?? null;
+    let kind = entry?.class ?? 'field';
+    if (typeof id === 'string') {
+      for (const key of ['replaced', 'shortened', 'muted', 'moved', 'retimed']) {
+        if (sets[key].has(id)) { kind = key; break; }
       }
-      changed.push({ id, kind, before, after, ...(mentioned.has(id) ? {} : { byFit: true }) });
-    } else {
-      changed.push({ id, kind, before: delta.before, after: delta.after, ...(mentioned.has(id) ? {} : { byFit: true }) });
     }
-  }
-  for (const entry of classes.added ?? []) {
-    const clip = afterMap.get(entry.clipId);
-    changed.push({ id: entry.clipId, kind: 'added', after: clip ? structuredClone(clip) : {} });
-  }
+    return {
+      ...structuredClone(entry),
+      id,
+      kind,
+      ...(typeof id === 'string' && !mentioned.has(id) ? { byFit: true } : {}),
+    };
+  });
+  diff.changed = changed;
 
   /* post-fit clips that changed without being named in the ops */
-  const byFit = [...new Set(raw.changed ?? []
-    .filter((/** @type {any} */ entry) => entry?.clipId && !mentioned.has(entry.clipId) && afterMap.has(entry.clipId))
+  const byFit = [...new Set((raw.changed ?? [])
+    .filter((/** @type {any} */ entry) => typeof entry?.clipId === 'string' && !mentioned.has(entry.clipId) && afterMap.has(entry.clipId))
     .map((/** @type {any} */ entry) => entry.clipId))];
 
   return {
@@ -149,12 +117,19 @@ export function classifyChanges(beforeValue, afterValue, ops = []) {
  */
 export { sourceCoverage, normalizePreserveItem, preserveHitsFor, readPreserve } from '../../src/auto-edit/guard.mjs';
 
-/** Human-readable diff summary for non-JSON output. @param {any} diff */
-export function formatDiff(diff) {
+/** Human-readable diff summary for non-JSON output. @param {any} diff @param {any[]} [changed] */
+export function formatDiff(diff, changed) {
   const lines = [];
   for (const key of ['removed', 'replaced', 'muted', 'shortened', 'moved', 'added', 'retimed']) {
     const list = diff?.[key] ?? [];
     if (list.length) lines.push(`${key}: ${list.map((/** @type {any} */ e) => e.id ?? e.clipId).join(', ')}`);
+  }
+  const entries = Array.isArray(changed) ? changed : (Array.isArray(diff?.changed) ? diff.changed : []);
+  const show = (/** @type {any} */ v) => (v === null || v === undefined ? 'null' : typeof v === 'string' ? v : JSON.stringify(v));
+  for (const entry of entries) {
+    if (!entry || typeof entry.property !== 'string') continue;
+    const label = entry.clipId != null ? String(entry.clipId) : entry.track != null ? `track:${entry.track}` : 'film';
+    lines.push(`${label} ${entry.property} ${show(entry.before)} -> ${show(entry.after)}`);
   }
   return lines.join('\n');
 }

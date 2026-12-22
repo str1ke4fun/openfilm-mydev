@@ -394,7 +394,9 @@ async function taskRequirementHits(root, before, after, task) {
         requirementId: v.requirementId ?? clipId, source: 'task', object: { clipId }, clipId,
         reason: v.reason, range,
       };
-      if (v.reason === 'clip-missing-before' || v.reason === 'clip-missing') push(base, 'clip', true, false);
+      /* A requirement pointing at a clip absent from the base film has nothing to preserve yet. */
+      if (v.reason === 'clip-missing-before') continue;
+      if (v.reason === 'clip-missing') push(base, 'clip', true, false);
       else if (v.reason === 'audio-props-changed') {
         const beforeProj = v.before ?? {};
         const afterProj = v.after ?? {};

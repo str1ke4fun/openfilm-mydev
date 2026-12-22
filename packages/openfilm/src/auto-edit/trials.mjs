@@ -456,7 +456,8 @@ export async function proposeCandidate(root, args = /** @type {any} */ ({})) {
     candidateHash,
     candidateRev,
     affectedRanges: diff.affectedRanges ?? [],
-    changed: Boolean(diff.changed),
+    changed: diff.changed,
+    diff,
     classes: diff.classes,
     unchangedBindings: diff.unchangedBindings ?? [],
     ops,
@@ -632,7 +633,8 @@ export async function refreshCandidate(root, candidateId, opts = {}) {
     candidateHash,
     candidateRev: filmRevOf(candidateHash),
     affectedRanges: diff.affectedRanges ?? [],
-    changed: Boolean(diff.changed),
+    changed: diff.changed,
+    diff,
     classes: diff.classes,
     unchangedBindings: diff.unchangedBindings ?? [],
     ops: structuredClone(old.ops),
@@ -762,6 +764,7 @@ export async function compareTrial(root, args = /** @type {any} */ ({})) {
   if (!Number.isFinite(before) || before < 0 || !Number.isFinite(after) || after < 0) {
     throw new AutoEditError('invalid-arguments', 'anchor before/after must be non-negative seconds', { where: 'anchor', exitCode: 2 });
   }
+  const baseValueForDiff = found.baseText != null ? (readFilmFile(found.baseText).value ?? null) : null;
   const rawTargets = Array.isArray(args.targets) && args.targets.length ? args.targets : ['base', ...listTrialCandidateIds(found.dir)];
   const targets = rawTargets.map((t) => String(t ?? '').trim()).filter(Boolean);
 
@@ -814,6 +817,7 @@ export async function compareTrial(root, args = /** @type {any} */ ({})) {
       target: raw, candidateId: source.candidateId, status: 'ok', clipId, sourceTime,
       timelineTime: mapped.timelineTime, window, before, after,
       speed: mapped.speed, at: mapped.at, sourceRange: [mapped.sourceStart, mapped.sourceEnd], track: mapped.track,
+      ...(baseValueForDiff && source.candidateId ? { diff: diffFilm(baseValueForDiff, parsed.value) } : {}),
     });
   }
   const problems = missing.length + ambiguous.length;

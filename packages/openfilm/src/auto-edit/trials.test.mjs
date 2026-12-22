@@ -126,7 +126,9 @@ test('propose creates immutable independent candidates A and B without touching 
     assert.equal(cA.baseHash, trial.baseHash);
     assert.equal(cA.baseRev, trial.baseRev);
     assert.equal(cA.reviewed, false);
-    assert.equal(cA.changed, true);
+    assert.ok(Array.isArray(cA.changed) && cA.changed.length > 0);
+    assert.ok(cA.changed.some((/** @type {any} */ c) => c.clipId === 'face'));
+    assert.ok(cA.diff && Array.isArray(cA.diff.changed));
     assert.equal(cA.classes.shortened.some((c) => c.clipId === 'face'), true);
     assert.deepEqual(cA.unchangedBindings, ['a2', 'captions/zh.vtt']);
     assert.deepEqual(cA.affectedRanges, cA.classes ? cA.affectedRanges : []);

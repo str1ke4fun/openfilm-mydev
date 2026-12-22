@@ -227,9 +227,24 @@ export function assertExpectGuards(value, ops, expect = {}) {
   }
 }
 
-/** Derive `changed` from a stored receipt diff (replays). */
+/** Derive `changed` from a stored receipt diff (replays). Handles unified `changed[]` and legacy raw receipts. */
 /** @param {any} diff */
 export function changedFromReceiptDiff(diff) {
+  const list = Array.isArray(diff?.changed) ? diff.changed : null;
+  const unified = Boolean(list && list.length && list.every((/** @type {any} */ e) => e && typeof e === 'object' && typeof e.property === 'string' && typeof e.class === 'string'));
+  if (unified && list) {
+    return list.map((/** @type {any} */ e) => ({
+      clipId: e.clipId ?? null,
+      track: e.track ?? null,
+      property: e.property,
+      before: structuredClone(e.before ?? null),
+      after: structuredClone(e.after ?? null),
+      class: e.class,
+      range: Array.isArray(e.range) ? structuredClone(e.range) : null,
+      id: e.clipId ?? null,
+      kind: e.class,
+    }));
+  }
   /** @type {any[]} */
   const out = [];
   const classes = diff?.classes ?? {};
@@ -241,7 +256,7 @@ export function changedFromReceiptDiff(diff) {
     moved: new Set((classes.moved ?? []).map((/** @type {any} */ e) => e.clipId)),
     retimed: new Set((classes.retimed ?? []).map((/** @type {any} */ e) => e.clipId)),
   };
-  for (const entry of diff?.changed ?? []) {
+  for (const entry of Array.isArray(diff?.changed) ? diff.changed : []) {
     if (!entry?.clipId) continue;
     const id = entry.clipId;
     const kind = sets.replaced.has(id) ? 'replaced' : sets.shortened.has(id) ? 'shortened' : sets.muted.has(id) ? 'muted' : sets.moved.has(id) ? 'moved' : 'retimed';

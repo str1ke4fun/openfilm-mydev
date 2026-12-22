@@ -255,7 +255,8 @@ test('trial propose creates immutable candidates without touching the film; stat
     assert.equal(a.env.taskId, taskId);
     assert.equal(a.env.state, 'proposed');
     assert.equal(a.env.baseHash, BASE_HASH);
-    assert.equal(a.env.changed, true);
+    assert.ok(Array.isArray(a.env.changed) && a.env.changed.length > 0);
+    assert.ok(a.env.diff && Array.isArray(a.env.diff.changed));
     assert.match(a.env.candidateHash, /^sha256:[0-9a-f]{64}$/);
     assert.match(a.env.requestHash, /^sha256:[0-9a-f]{64}$/);
     assert.ok(Array.isArray(a.env.ops) && a.env.ops.length === 1);

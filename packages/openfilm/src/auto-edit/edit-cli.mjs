@@ -202,7 +202,7 @@ function nowOf(io) {
 function humanDryRun(data) {
   /** @type {string[]} */
   const lines = [];
-  const d = formatDiff(data.diff);
+  const d = formatDiff(data.diff, data.changed);
   if (d) lines.push(d);
   if (data.preserveHits?.length) lines.push(`preserve: ${data.preserveHits.map((/** @type {any} */ h) => `${h.clipId} (${h.reason})`).join(', ')}`);
   if (data.destructive?.length) lines.push(`destructive: ${data.destructive.map((/** @type {any} */ x) => `${x.id} (${x.kind})`).join(', ')}`);
@@ -541,7 +541,7 @@ export async function editCli(argv = [], io = {}) {
           warnings: [...(preserveInfo.warnings ?? [])],
         };
         const lines = [];
-        const d = formatDiff(data.diff);
+        const d = formatDiff(data.diff, data.changed);
         if (d) lines.push(d);
         if (preserveHits.length) lines.push(`preserve: ${preserveHits.map((/** @type {any} */ h) => `${h.clipId} (${h.reason})`).join(', ')}`);
         for (const v of violations) lines.push(`locked: ${v.message} (${v.clipId ?? v.reason})`);
