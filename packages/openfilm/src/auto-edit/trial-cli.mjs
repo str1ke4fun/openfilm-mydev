@@ -371,12 +371,14 @@ export async function trialCli(argv = [], io = {}) {
       ];
       human = lines.join('\n');
     } else if (sub === 'list') {
-      if (opts._.length !== 1) throw argError('list needs exactly one <trialId>', 'trialId', opts._);
-      const candidates = await listTrialCandidates(root, opts._[0], { taskId: taskFlag() });
-      data = { ok: true, trialId: opts._[0], candidates, count: candidates.length };
-      human = candidates.length
-        ? candidates.map((/** @type {any} */ c) => `${c.candidateId}  ${c.state}  ${c.candidateRev ?? ''}${c.parentCandidateId ? `  <- ${c.parentCandidateId}` : ''}`).join('\n')
-        : 'no candidates';
+      if (opts._.length > 1) throw argError('list accepts at most one <trialId>', 'trialId', opts._);
+      const trialId = opts._.length === 1 ? opts._[0] : null;
+      const candidates = await listTrialCandidates(root, trialId, { taskId: taskFlag() });
+      data = { ok: true, trialId, candidates, count: candidates.length };
+      const row = (/** @type {any} */ c) => trialId == null
+        ? `${c.trialId}  ${c.candidateId}  ${c.state}  ${c.candidateRev ?? ''}${c.parentCandidateId ? `  <- ${c.parentCandidateId}` : ''}`
+        : `${c.candidateId}  ${c.state}  ${c.candidateRev ?? ''}${c.parentCandidateId ? `  <- ${c.parentCandidateId}` : ''}`;
+      human = candidates.length ? candidates.map(row).join('\n') : 'no candidates';
     } else if (sub === 'discard') {
       if (opts._.length !== 1) throw argError('discard needs exactly one <candidateId>', 'candidateId', opts._);
       const result = await discardCandidate(root, opts._[0], {
@@ -388,10 +390,13 @@ export async function trialCli(argv = [], io = {}) {
       if (opts._.length !== 1) throw argError('refresh needs exactly one <candidateId>', 'candidateId', opts._);
       const oldId = opts._[0];
       const result = await refreshCandidate(root, oldId, {
-        taskId: taskFlag(), trialId: opts['trial-id'] ?? null, candidateId: opts['candidate-id'] ?? null, now,
+        taskId: taskFlag(), trialId: opts['trial-id'] ?? null, candidateId: opts['candidate-id'] ?? null,
+        newRevision: opts['new-revision'] === true, reason: opts.reason ?? null, now,
       });
       data = { ok: true, previousCandidateId: oldId, ...result };
-      human = `candidate ${result.candidateId} refreshed from ${oldId} (base ${result.baseRev})`;
+      human = result.replayed
+        ? `candidate ${result.candidateId} replayed from ${oldId} (base ${result.baseRev})`
+        : `candidate ${result.candidateId} refreshed from ${oldId} (base ${result.baseRev})`;
     } else if (sub === 'commit') {
       if (opts._.length !== 1) throw argError('commit needs exactly one <candidateId>', 'candidateId', opts._);
       const candidateId = opts._[0];

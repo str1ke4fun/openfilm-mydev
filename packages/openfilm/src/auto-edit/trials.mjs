@@ -18,8 +18,8 @@ import { existsSync, readdirSync } from 'node:fs';
 import { mkdir, readdir, readFile, rm } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import {
-  AutoEditError, isAutoEditError, FILM_FILE, filmHashOf, filmRevOf, filmContentHashOf, requireHash, hashCanonical, isoNow,
-  writeAtomic, writeJsonAtomic, readJsonFile, dependencySummary, roundSec,
+  AutoEditError, isAutoEditError, FILM_FILE, filmHashOf, filmRevOf, filmContentHashOf, requireHash, hashCanonical,
+  sha256Hex, canonicalJson, isoNow, writeAtomic, writeJsonAtomic, readJsonFile, dependencySummary, roundSec,
 } from './core.mjs';
 import { readFilm, readFilmFile, filmHtml } from '../film-doc.mjs';
 import { applyOps, EditError } from '../../studio/server/ops.mjs';
@@ -361,11 +361,12 @@ async function deriveState({ root, candidate, trial, dir, currentHash, currentTe
       return { state: 'stale', reason: 'dependencies-changed', depsHash: now.depsHash ?? null };
     }
   }
-  if (trial?.taskRev != null) {
+  const expectedTaskRev = candidate?.taskRev != null ? candidate.taskRev : (trial?.taskRev ?? null);
+  if (expectedTaskRev != null) {
     const taskRaw = await readJsonFile(join(project, TASKS_ROOT, trial.taskId, 'task.json'), null);
     if (taskRaw && typeof taskRaw === 'object') {
       const rev = taskRaw.taskRev ?? taskRaw.rev ?? taskRaw.revision ?? null;
-      if (rev != null && rev !== trial.taskRev) return { state: 'stale', reason: 'task-rev-changed', taskRev: rev };
+      if (rev != null && rev !== expectedTaskRev) return { state: 'stale', reason: 'task-rev-changed', taskRev: rev };
     }
   }
   return { state: 'proposed' };
@@ -462,6 +463,7 @@ export async function proposeCandidate(root, args = /** @type {any} */ ({})) {
     unchangedBindings: diff.unchangedBindings ?? [],
     ops,
     requestHash,
+    taskRev: trial.taskRev ?? null,
     ...(parentCandidateId ? { parentCandidateId } : {}),
     reviewed: Boolean(args.reviewed),
     createdAt: at,
@@ -508,21 +510,38 @@ export async function getCandidate(root, candidateIdOrOpts, opts = {}) {
 /** All candidates of a trial with derived states. @param {string} root @param {string} trialId @param {{ taskId?: string | null }} [opts] */
 export async function listTrialCandidates(root, trialId, opts = {}) {
   const project = resolve(root);
-  const found = await findTrial(project, trialId, { taskId: opts.taskId ?? null });
-  const entries = safeDirs(found.dir).filter(isId);
+  /** @type {{ taskId: string, trialId: string, dir: string }[]} */
+  const trials = [];
+  if (trialId == null) {
+    const tasks = opts.taskId != null ? [checkId(opts.taskId, 'taskId')] : safeDirs(join(project, TASKS_ROOT)).filter(isId);
+    for (const task of tasks) {
+      for (const tr of safeDirs(join(project, TASKS_ROOT, task, 'trials')).filter(isId)) {
+        const dir = join(project, TASKS_ROOT, task, 'trials', tr);
+        if (existsSync(join(dir, 'trial.json'))) trials.push({ taskId: task, trialId: tr, dir });
+      }
+    }
+  } else {
+    const found = await findTrial(project, checkId(trialId, 'trialId'), { taskId: opts.taskId ?? null });
+    trials.push({ taskId: found.taskId, trialId: found.trialId, dir: found.dir });
+  }
   /** @type {any[]} */
   const out = [];
-  for (const id of entries) {
-    if (!existsSync(join(found.dir, id, 'candidate.json'))) continue;
-    try {
-      const c = await getCandidate(project, { id, taskId: found.taskId, trialId });
-      out.push(c);
-    } catch (e) {
-      if (isAutoEditError(e) && e.code === 'target-missing') continue;
-      throw e;
+  for (const t of trials) {
+    const entries = safeDirs(t.dir).filter(isId);
+    for (const id of entries) {
+      if (!existsSync(join(t.dir, id, 'candidate.json'))) continue;
+      try {
+        const c = await getCandidate(project, { id, taskId: t.taskId, trialId: t.trialId });
+        out.push({ ...c, trialId: t.trialId, taskId: c.taskId ?? t.taskId });
+      } catch (e) {
+        if (isAutoEditError(e) && e.code === 'target-missing') continue;
+        throw e;
+      }
     }
   }
-  out.sort((a, b) => String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? '')) || String(a.candidateId).localeCompare(String(b.candidateId)));
+  out.sort((a, b) => String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? ''))
+    || String(a.candidateId).localeCompare(String(b.candidateId))
+    || String(a.trialId ?? '').localeCompare(String(b.trialId ?? '')));
   return out;
 }
 
@@ -563,19 +582,71 @@ export async function trialStatus(root, trialId, opts = {}) {
 
 /* ── refresh ─────────────────────────────────────────────────────────────── */
 
+/** Read raw candidate records in one trial directory (no derived state). */
+async function readTrialCandidateRecords(/** @type {string} */ project, /** @type {any} */ old) {
+  const dir = join(project, TASKS_ROOT, old.taskId, 'trials', old.trialId);
+  /** @type {{ id: string, candidate: any }[]} */
+  const out = [];
+  for (const id of safeDirs(dir).filter(isId)) {
+    const raw = await readJsonFile(join(dir, id, 'candidate.json'), null);
+    if (raw && typeof raw === 'object') out.push({ id, candidate: raw });
+  }
+  return out;
+}
+
+/** Current task revision for a refreshed candidate (prefers task.json, falls back to the trial record). */
+async function currentTaskRev(/** @type {string} */ project, /** @type {any} */ old) {
+  const taskRaw = await readJsonFile(join(project, TASKS_ROOT, old.taskId, 'task.json'), null);
+  if (taskRaw && typeof taskRaw === 'object') {
+    const rev = taskRaw.taskRev ?? taskRaw.rev ?? taskRaw.revision ?? null;
+    if (rev != null) return rev;
+  }
+  const trialRaw = await readJsonFile(join(project, TASKS_ROOT, old.taskId, 'trials', old.trialId, 'trial.json'), null);
+  return trialRaw?.taskRev ?? null;
+}
+
+/** Deterministic refresh candidate id: `c_` + first 12 hex of the canonical request hash. */
+function refreshIdFor(/** @type {Record<string, any>} */ input) {
+  return `c_${sha256Hex(canonicalJson(input)).slice(0, 12)}`;
+}
+
 /**
- * Replay a stale candidate's ops on the current film as a new candidate in the same trial. The old candidate is
- * left untouched (still stale) and the new candidate records `parentCandidateId`.
+ * Refresh a stale or failed candidate by replaying its ops on the current film. Default refresh is
+ * deterministic and idempotent: repeating it returns the same candidate with `replayed: true`. An explicit
+ * `newRevision` with a non-empty `reason` creates a new revision while keeping the old candidate.
  * @param {string} root @param {string} candidateId
- * @param {{ taskId?: string | null, trialId?: string | null, candidateId?: string | null, now?: number }} [opts]
+ * @param {{ taskId?: string | null, trialId?: string | null, candidateId?: string | null, newRevision?: boolean, reason?: string | null, rendererRev?: string | null, now?: number }} [opts]
  */
 export async function refreshCandidate(root, candidateId, opts = {}) {
   const project = resolve(root);
   const old = await getCandidate(project, { id: checkId(candidateId, 'candidateId'), taskId: opts.taskId ?? null, trialId: opts.trialId ?? null });
-  if (!['stale', 'commit-failed'].includes(old.state)) {
-    throw new AutoEditError('not-refreshable', `candidate ${old.candidateId} is ${old.state}; only a stale or failed candidate can be refreshed`, {
-      exitCode: 1, where: 'candidateId', data: { candidateId: old.candidateId, state: old.state }, retryable: false,
+  if (old.state === 'committing') {
+    throw new AutoEditError('reconcile-required', `candidate ${old.candidateId} has a commit in progress; reconcile before refreshing`, {
+      exitCode: 1, where: 'candidateId', retryable: false,
+      data: { code: 'reconcile-required', candidateId: old.candidateId, state: old.state, ...(old.pendingOpId ? { opId: old.pendingOpId } : {}) },
     });
+  }
+  const newRevision = opts.newRevision === true;
+  const reasonText = opts.reason != null ? String(opts.reason).trim() : '';
+  if (newRevision && !reasonText) {
+    throw new AutoEditError('invalid-arguments', '--new-revision needs a non-empty --reason <text>', {
+      exitCode: 2, where: '--reason', data: { code: 'invalid-arguments', missing: ['reason'] },
+    });
+  }
+  const oldRendererRev = old.rendererRev != null ? String(old.rendererRev) : null;
+  const rendererRev = opts.rendererRev !== undefined
+    ? (opts.rendererRev != null && String(opts.rendererRev).trim() !== '' ? String(opts.rendererRev) : null)
+    : oldRendererRev;
+  const rendererChanged = rendererRev !== oldRendererRev;
+  if (!['stale', 'commit-failed'].includes(old.state)) {
+    if (old.state === 'proposed' && !newRevision && !rendererChanged) {
+      return { ...old, replayed: true };
+    }
+    if (old.state !== 'proposed') {
+      throw new AutoEditError('not-refreshable', `candidate ${old.candidateId} is ${old.state}; only a stale or failed candidate can be refreshed`, {
+        exitCode: 1, where: 'candidateId', data: { candidateId: old.candidateId, state: old.state }, retryable: false,
+      });
+    }
   }
   const currentText = (await readTextSafe(join(project, FILM_FILE))) ?? '';
   const currentHash = filmHashOf(currentText);
@@ -602,22 +673,80 @@ export async function refreshCandidate(root, candidateId, opts = {}) {
   if (candidateHash === currentHash) {
     throw new AutoEditError('no-change', 'replaying the candidate leaves the current film unchanged', { exitCode: 1, where: 'ops' });
   }
-  const newId = opts.candidateId != null ? checkId(opts.candidateId, 'candidateId') : uniqueCandidateId(project, randomId('c'));
-  if (candidateIdExists(project, newId)) {
-    throw new AutoEditError('id-exists', `candidate id ${newId} is already used in this project`, { where: 'candidateId', actual: newId, exitCode: 2 });
-  }
-  const diff = diffFilm(baseParsed.value, checked.value);
   const baseContentHash = filmContentHashOf(baseParsed.value);
-  const requestHash = hashCanonical({ taskId: old.taskId, candidateId: newId, ops: old.ops });
   const refs2 = targetDependencyRefs(project, { filmText: text }, checked.value);
   const summary = await dependencySummary(project, refs2);
-  const at = isoNow(typeof opts.now === 'number' ? opts.now : Date.now());
+  const depsHash = summary.depsHash ?? null;
+  const taskRev = await currentTaskRev(project, old);
+  /** @type {Record<string, any>} */
+  const idInput = {
+    kind: 'refresh',
+    parentCandidateId: old.candidateId,
+    taskId: old.taskId,
+    trialId: old.trialId,
+    ops: old.ops,
+    baseHash: currentHash,
+    baseContentHash,
+    depsHash,
+    taskRev: taskRev ?? null,
+    rendererRev,
+    intent: newRevision ? 'explicit' : 'default',
+  };
+  if (newRevision) {
+    const records = await readTrialCandidateRecords(project, old);
+    /* Same explicit reason on the same baseline replays the existing revision instead of minting another. */
+    for (const rec of records) {
+      const c = rec.candidate;
+      if (c.parentCandidateId !== old.candidateId || c.refreshReason !== reasonText || typeof c.refreshRevision !== 'number') continue;
+      const input = { ...idInput, reason: reasonText, revision: c.refreshRevision };
+      if (rec.id === refreshIdFor(input) && c.requestHash === hashCanonical(input)) {
+        const existing = await getCandidate(project, { id: rec.id, taskId: old.taskId, trialId: old.trialId });
+        return { ...existing, replayed: true };
+      }
+    }
+    const prior = records.filter((r) => r.candidate.parentCandidateId === old.candidateId
+      && (typeof r.candidate.refreshRevision === 'number' || typeof r.candidate.refreshReason === 'string'));
+    idInput.reason = reasonText;
+    idInput.revision = prior.length + 1;
+  }
+  const requestHash = hashCanonical(idInput);
+  const explicitId = opts.candidateId != null ? checkId(opts.candidateId, 'candidateId') : null;
+  const newId = explicitId ?? refreshIdFor(idInput);
   const dir = candidateDir(project, old.taskId, old.trialId, newId);
+  if (existsSync(dir)) {
+    const existingRaw = await readJsonFile(join(dir, 'candidate.json'), null);
+    if (!explicitId && existingRaw && typeof existingRaw === 'object' && existingRaw.requestHash === requestHash) {
+      const existing = await getCandidate(project, { id: newId, taskId: old.taskId, trialId: old.trialId });
+      return { ...existing, replayed: true };
+    }
+    if (!explicitId) {
+      throw new AutoEditError('candidate-id-collision', `candidate id ${newId} already exists with a different refresh request`, {
+        exitCode: 1, where: 'candidateId', actual: newId, retryable: false,
+        data: { candidateId: newId, expectedRequestHash: requestHash, actualRequestHash: existingRaw?.requestHash ?? null },
+      });
+    }
+    throw new AutoEditError('id-exists', `candidate id ${newId} is already used in this project`, { where: 'candidateId', actual: newId, exitCode: 2 });
+  }
+  if (explicitId && candidateIdExists(project, newId)) {
+    throw new AutoEditError('id-exists', `candidate id ${newId} is already used in this project`, { where: 'candidateId', actual: newId, exitCode: 2 });
+  }
+  if (!explicitId) {
+    /* collision outside this trial/task directory still refuses rather than reusing a foreign id */
+    const all = allCandidateDirs(project);
+    if (all.some((c) => c.candidateId === newId)) {
+      throw new AutoEditError('candidate-id-collision', `candidate id ${newId} is already used in another trial`, {
+        exitCode: 1, where: 'candidateId', actual: newId, retryable: false,
+        data: { candidateId: newId, expectedRequestHash: requestHash, actualRequestHash: null },
+      });
+    }
+  }
+  const diff = diffFilm(baseParsed.value, checked.value);
+  const at = isoNow(typeof opts.now === 'number' ? opts.now : Date.now());
   await mkdir(dir, { recursive: true });
   await writeAtomic(join(dir, FILM_FILE), text);
   await writeJsonAtomic(join(dir, 'dependencies.json'), {
     schema: TRIAL_DEPENDENCIES_SCHEMA, candidateId: newId, baseHash: currentHash, baseContentHash, candidateHash,
-    refs: refs2, depsHash: summary.depsHash ?? null, depsStatus: summary.depsStatus ?? 'unverified',
+    refs: refs2, depsHash, depsStatus: summary.depsStatus ?? 'unverified',
     dependencies: summary.dependencies ?? [], computedAt: at,
   });
   /** @type {Record<string, any>} */
@@ -640,13 +769,16 @@ export async function refreshCandidate(root, candidateId, opts = {}) {
     ops: structuredClone(old.ops),
     requestHash,
     parentCandidateId: old.candidateId,
+    ...(newRevision ? { refreshReason: reasonText, refreshRevision: idInput.revision } : {}),
+    ...(rendererRev != null ? { rendererRev } : {}),
+    taskRev: taskRev ?? null,
     reviewed: false,
     createdAt: at,
-    depsHash: summary.depsHash ?? null,
+    depsHash,
     depsStatus: summary.depsStatus ?? 'unverified',
   };
   await writeJsonAtomic(join(dir, 'candidate.json'), candidate);
-  return { ...candidate, dir, state: 'proposed' };
+  return { ...candidate, dir, state: 'proposed', replayed: false };
 }
 
 /* ── discard ─────────────────────────────────────────────────────────────── */

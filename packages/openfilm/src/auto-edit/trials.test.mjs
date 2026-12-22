@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, rm, stat, utimes } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { filmHtml, readFilmFile } from '../film-doc.mjs';
 import { applyOps } from '../../studio/server/ops.mjs';
-import { filmHashOf, filmContentHashOf, AUTO_EDIT_DIR } from './core.mjs';
+import { filmHashOf, filmContentHashOf, AUTO_EDIT_DIR, sha256Hex, canonicalJson } from './core.mjs';
 import { TASK_INPUT_SCHEMA, createTask } from './tasks.mjs';
 import {
   createTrial, proposeCandidate, propose, getCandidate, trialStatus, listTrialCandidates, refreshCandidate,
@@ -220,8 +220,11 @@ test('refresh replays ops onto the newer film as a new candidate with parentCand
     assert.equal(await readFile(join(candidateDir(root, taskId, trial.trialId, 'cA'), 'film.html'), 'utf8'), filmA);
     assert.equal((await getCandidate(root, 'cA')).state, 'stale');
     assert.equal((await getCandidate(root, 'cA2')).state, 'proposed');
-    // a proposed candidate on the current base is not refreshable
-    await assert.rejects(() => refreshCandidate(root, 'cA2'), (e) => e.code === 'not-refreshable' && e.exitCode === 1);
+    // a proposed candidate on the current base replays itself unchanged
+    const self = await refreshCandidate(root, 'cA2', { candidateId: 'cA3' });
+    assert.equal(self.candidateId, 'cA2');
+    assert.equal(self.replayed, true);
+    assert.equal(existsSync(join(candidateDir(root, taskId, trial.trialId, 'cA3'), 'candidate.json')), false);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -653,5 +656,237 @@ test('T5 proposeCandidate converts serialize-unsafe to a typed AutoEditError and
       return true;
     });
     assert.equal(existsSync(candidateDir(root, taskId, trial.trialId, 'cUnsafe')), false);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('T15 refresh is deterministic and idempotent, and baseline changes mint a new parent-linked candidate', async () => {
+  const { root, taskId, trial } = await setup();
+  try {
+    const cA = await proposeCandidate(root, { trialId: trial.trialId, candidateId: 'cA', ops: OPS_A, now: 10 });
+    const newerValue = structuredClone(sampleValue);
+    newerValue.tracks[1].clips[0].volume = 0.5;
+    const newerText = filmHtml(newerValue, BASE_HTML);
+    await writeFile(join(root, 'film.html'), newerText);
+    assert.equal((await getCandidate(root, 'cA')).state, 'stale');
+
+    const first = await refreshCandidate(root, 'cA', { now: 30 });
+    assert.match(first.candidateId, /^c_[0-9a-f]{12}$/);
+    assert.equal(first.parentCandidateId, 'cA');
+    assert.equal(first.replayed, false);
+    assert.equal(first.baseHash, filmHashOf(newerText));
+    assert.equal(first.baseContentHash, filmContentHashOf(readFilmFile(newerText).value));
+    assert.equal(first.taskRev, trial.taskRev);
+    const expectedInput = {
+      kind: 'refresh', parentCandidateId: 'cA', taskId, trialId: trial.trialId, ops: cA.ops,
+      baseHash: filmHashOf(newerText), baseContentHash: first.baseContentHash,
+      depsHash: first.depsHash, taskRev: trial.taskRev, rendererRev: null, intent: 'default',
+    };
+    assert.equal(first.candidateId, `c_${sha256Hex(canonicalJson(expectedInput)).slice(0, 12)}`);
+
+    const dir = candidateDir(root, taskId, trial.trialId, first.candidateId);
+    const candidateFile = join(dir, 'candidate.json');
+    const filmFile = join(dir, 'film.html');
+    const oldTime = new Date(Date.UTC(2020, 0, 1));
+    await utimes(candidateFile, oldTime, oldTime);
+    await utimes(filmFile, oldTime, oldTime);
+    const beforeJson = await readFile(candidateFile, 'utf8');
+    const beforeFilm = await readFile(filmFile, 'utf8');
+    const cjTime = (await stat(candidateFile)).mtimeMs;
+    const filmTime = (await stat(filmFile)).mtimeMs;
+
+    const second = await refreshCandidate(root, 'cA', { now: 40 });
+    assert.equal(second.candidateId, first.candidateId);
+    assert.equal(second.replayed, true);
+    assert.equal(second.parentCandidateId, 'cA', 'replayed refresh must not deepen the parent chain');
+    assert.equal((await stat(candidateFile)).mtimeMs, cjTime);
+    assert.equal((await stat(filmFile)).mtimeMs, filmTime);
+    assert.equal(await readFile(candidateFile, 'utf8'), beforeJson);
+    assert.equal(await readFile(filmFile, 'utf8'), beforeFilm);
+
+    // refreshing the fresh proposed candidate returns itself with replayed:true
+    const self = await refreshCandidate(root, first.candidateId);
+    assert.equal(self.candidateId, first.candidateId);
+    assert.equal(self.replayed, true);
+    assert.equal((await getCandidate(root, 'cA')).state, 'stale', 'the original candidate is kept');
+
+    // a further film change gives a different deterministic id and keeps the earlier candidates
+    const newerValue2 = structuredClone(sampleValue);
+    newerValue2.tracks[1].clips[0].volume = 0.75;
+    const newerText2 = filmHtml(newerValue2, BASE_HTML);
+    await writeFile(join(root, 'film.html'), newerText2);
+    const third = await refreshCandidate(root, 'cA', { now: 50 });
+    assert.notEqual(third.candidateId, first.candidateId);
+    assert.equal(third.parentCandidateId, 'cA');
+    assert.equal(third.baseHash, filmHashOf(newerText2));
+    assert.ok(existsSync(join(candidateDir(root, taskId, trial.trialId, first.candidateId), 'candidate.json')));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('T15 refresh id changes with rendererRev, dependencies and taskRev and records them on the candidate', async () => {
+  const { root, taskId, trial } = await setup();
+  try {
+    await proposeCandidate(root, { trialId: trial.trialId, candidateId: 'cA', ops: OPS_A, now: 10 });
+    const newerValue = structuredClone(sampleValue);
+    newerValue.tracks[1].clips[0].volume = 0.5;
+    await writeFile(join(root, 'film.html'), filmHtml(newerValue, BASE_HTML));
+
+    const plain = await refreshCandidate(root, 'cA', { now: 30 });
+    const rendered = await refreshCandidate(root, 'cA', { now: 31, rendererRev: 'renderer-a@1' });
+    assert.notEqual(rendered.candidateId, plain.candidateId);
+    assert.equal(rendered.rendererRev, 'renderer-a@1');
+    assert.equal(rendered.parentCandidateId, 'cA');
+    const raw = JSON.parse(await readFile(join(candidateDir(root, taskId, trial.trialId, rendered.candidateId), 'candidate.json'), 'utf8'));
+    assert.equal(raw.rendererRev, 'renderer-a@1');
+    assert.ok(raw.baseContentHash);
+    const rendered2 = await refreshCandidate(root, 'cA', { now: 32, rendererRev: 'renderer-a@2' });
+    assert.notEqual(rendered2.candidateId, rendered.candidateId);
+    assert.equal(rendered2.parentCandidateId, 'cA');
+
+    // dependency content change alters the refresh id even when the film did not change
+    const filmBeforeDeps = await readFile(join(root, 'film.html'), 'utf8');
+    await writeFile(join(root, 'assets', 'talk.mp4'), 'talk-changed');
+    assert.equal((await getCandidate(root, plain.candidateId)).state, 'stale');
+    assert.equal((await getCandidate(root, plain.candidateId)).stateReason, 'dependencies-changed');
+    const depsRefreshed = await refreshCandidate(root, plain.candidateId, { now: 33 });
+    assert.notEqual(depsRefreshed.candidateId, plain.candidateId);
+    assert.equal(depsRefreshed.parentCandidateId, plain.candidateId);
+    assert.equal(await readFile(join(root, 'film.html'), 'utf8'), filmBeforeDeps);
+
+    // task revision change alters the refresh id and the refreshed candidate is fresh at the new rev
+    const taskFile = join(root, AUTO_EDIT_DIR, 'tasks', taskId, 'task.json');
+    const taskRaw = JSON.parse(await readFile(taskFile, 'utf8'));
+    taskRaw.taskRev = 2;
+    await writeFile(taskFile, JSON.stringify(taskRaw, null, 2));
+    assert.equal((await getCandidate(root, depsRefreshed.candidateId)).state, 'stale');
+    assert.equal((await getCandidate(root, depsRefreshed.candidateId)).stateReason, 'task-rev-changed');
+    const revRefreshed = await refreshCandidate(root, depsRefreshed.candidateId, { now: 34 });
+    assert.notEqual(revRefreshed.candidateId, depsRefreshed.candidateId);
+    assert.equal(revRefreshed.parentCandidateId, depsRefreshed.candidateId);
+    assert.equal(revRefreshed.taskRev, 2);
+    assert.equal((await getCandidate(root, revRefreshed.candidateId)).state, 'proposed');
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('T15 refresh rejects an existing deterministic id with a different requestHash as candidate-id-collision', async () => {
+  const { root, taskId, trial } = await setup();
+  try {
+    await proposeCandidate(root, { trialId: trial.trialId, candidateId: 'cA', ops: OPS_A, now: 10 });
+    const newerValue = structuredClone(sampleValue);
+    newerValue.tracks[1].clips[0].volume = 0.5;
+    await writeFile(join(root, 'film.html'), filmHtml(newerValue, BASE_HTML));
+    const first = await refreshCandidate(root, 'cA', { now: 30 });
+    const candidateFile = join(candidateDir(root, taskId, trial.trialId, first.candidateId), 'candidate.json');
+    const raw = JSON.parse(await readFile(candidateFile, 'utf8'));
+    raw.requestHash = `sha256:${'0'.repeat(64)}`;
+    await writeFile(candidateFile, JSON.stringify(raw, null, 2));
+    await assert.rejects(() => refreshCandidate(root, 'cA', { now: 31 }), (e) => {
+      assert.equal(e.code, 'candidate-id-collision');
+      assert.equal(e.exitCode, 1);
+      assert.equal(e.data.candidateId, first.candidateId);
+      return true;
+    });
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('T15 refresh --new-revision requires a reason and forms idempotent incrementing revisions', async () => {
+  const { root, taskId, trial } = await setup();
+  try {
+    const cA = await proposeCandidate(root, { trialId: trial.trialId, candidateId: 'cA', ops: OPS_A, now: 10 });
+    const newerValue = structuredClone(sampleValue);
+    newerValue.tracks[1].clips[0].volume = 0.5;
+    const newerText = filmHtml(newerValue, BASE_HTML);
+    await writeFile(join(root, 'film.html'), newerText);
+
+    await assert.rejects(() => refreshCandidate(root, 'cA', { newRevision: true, now: 20 }), (e) => e.code === 'invalid-arguments' && e.exitCode === 2);
+    await assert.rejects(() => refreshCandidate(root, 'cA', { newRevision: true, reason: '   ', now: 20 }), (e) => e.code === 'invalid-arguments' && e.exitCode === 2);
+
+    const r1 = await refreshCandidate(root, 'cA', { newRevision: true, reason: 'recompute framing', now: 31 });
+    assert.match(r1.candidateId, /^c_[0-9a-f]{12}$/);
+    assert.equal(r1.refreshReason, 'recompute framing');
+    assert.equal(r1.refreshRevision, 1);
+    assert.equal(r1.parentCandidateId, 'cA');
+    const defaultId = `c_${sha256Hex(canonicalJson({
+      kind: 'refresh', parentCandidateId: 'cA', taskId, trialId: trial.trialId, ops: cA.ops,
+      baseHash: filmHashOf(newerText), baseContentHash: r1.baseContentHash,
+      depsHash: r1.depsHash, taskRev: trial.taskRev, rendererRev: null, intent: 'default',
+    })).slice(0, 12)}`;
+    assert.notEqual(r1.candidateId, defaultId, 'explicit revision id must differ from the default refresh id');
+    const raw = JSON.parse(await readFile(join(candidateDir(root, taskId, trial.trialId, r1.candidateId), 'candidate.json'), 'utf8'));
+    assert.equal(raw.refreshReason, 'recompute framing');
+    assert.equal(raw.refreshRevision, 1);
+
+    const again = await refreshCandidate(root, 'cA', { newRevision: true, reason: 'recompute framing', now: 32 });
+    assert.equal(again.candidateId, r1.candidateId);
+    assert.equal(again.replayed, true);
+    assert.equal(again.refreshRevision, 1);
+
+    const r2 = await refreshCandidate(root, 'cA', { newRevision: true, reason: 'second opinion', now: 33 });
+    assert.notEqual(r2.candidateId, r1.candidateId);
+    assert.equal(r2.refreshRevision, 2);
+    assert.equal(r2.parentCandidateId, 'cA');
+    assert.equal((await getCandidate(root, 'cA')).state, 'stale', 'old candidate is preserved');
+    const listed = await listTrialCandidates(root, trial.trialId);
+    assert.equal(listed.length, 3);
+    assert.ok(listed.some((c) => c.candidateId === r1.candidateId && c.refreshReason === 'recompute framing'));
+    assert.ok(listed.some((c) => c.candidateId === r2.candidateId && c.refreshRevision === 2));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('T15 refresh reports reconcile-required for committing and keeps committed/discarded errors', async () => {
+  const { root, taskId, trial } = await setup();
+  try {
+    await proposeCandidate(root, { trialId: trial.trialId, candidateId: 'cA', ops: OPS_A, now: 10 });
+    const opDir = join(root, AUTO_EDIT_DIR, 'operations', 'op_pending');
+    await mkdir(opDir, { recursive: true });
+    await writeFile(join(opDir, 'intent.json'), JSON.stringify({
+      schema: 'openfilm.op-intent/1', opId: 'op_pending', kind: 'commit', candidateId: 'cA', state: 'intent',
+    }));
+    assert.equal((await getCandidate(root, 'cA')).state, 'committing');
+    await assert.rejects(() => refreshCandidate(root, 'cA'), (e) => {
+      assert.equal(e.code, 'reconcile-required');
+      assert.equal(e.exitCode, 1);
+      return true;
+    });
+    await rm(opDir, { recursive: true, force: true });
+
+    const cB = await proposeCandidate(root, { trialId: trial.trialId, candidateId: 'cB', ops: OPS_B, now: 11 });
+    void cB;
+    await discardCandidate(root, 'cB', { now: 12 });
+    await assert.rejects(() => refreshCandidate(root, 'cB'), (e) => e.code === 'not-refreshable' && e.exitCode === 1);
+
+    await commitCandidate(root, {
+      candidateId: 'cA', opId: 'op_trial_refresh', actor: { kind: 'user', id: 'person' }, now: 100,
+    });
+    assert.equal((await getCandidate(root, 'cA')).state, 'committed');
+    await assert.rejects(() => refreshCandidate(root, 'cA'), (e) => e.code === 'not-refreshable' && e.exitCode === 1);
+    assert.equal(taskId, trial.taskId);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('T15 listTrialCandidates supports all trials when trialId is null and each item carries trialId', async () => {
+  const { root, taskId, trial } = await setup();
+  try {
+    await proposeCandidate(root, { trialId: trial.trialId, candidateId: 'cA', ops: OPS_A, now: 10 });
+    const tr2 = await createTrial(root, { taskId, baseHash: filmHashOf(BASE_HTML), trialId: 'tr2', now: 11 });
+    await proposeCandidate(root, { trialId: tr2.trialId, candidateId: 'cB', ops: OPS_B, now: 12 });
+    const task2 = await makeTask(root, Date.UTC(2026, 11, 17, 9, 0, 0));
+    assert.notEqual(task2, taskId);
+    const tr3 = await createTrial(root, { taskId: task2, baseHash: filmHashOf(BASE_HTML), trialId: 'tr3', now: 13 });
+    await proposeCandidate(root, { trialId: tr3.trialId, candidateId: 'cC', ops: OPS_A, now: 14 });
+
+    const all = await listTrialCandidates(root, null);
+    assert.deepEqual(all.map((c) => c.candidateId).sort(), ['cA', 'cB', 'cC']);
+    assert.deepEqual(all.map((c) => c.trialId).sort(), [trial.trialId, 'tr2', 'tr3'].sort());
+    for (const c of all) assert.ok(c.trialId, 'every item carries trialId');
+
+    const onlyFirst = await listTrialCandidates(root, trial.trialId);
+    assert.deepEqual(onlyFirst.map((c) => c.candidateId), ['cA']);
+    assert.equal(onlyFirst[0].trialId, trial.trialId);
+
+    const task1Only = await listTrialCandidates(root, null, { taskId });
+    assert.deepEqual(task1Only.map((c) => c.candidateId).sort(), ['cA', 'cB']);
+    assert.ok(task1Only.every((c) => c.taskId === taskId));
+    const task2Only = await listTrialCandidates(root, null, { taskId: task2 });
+    assert.deepEqual(task2Only.map((c) => c.candidateId), ['cC']);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

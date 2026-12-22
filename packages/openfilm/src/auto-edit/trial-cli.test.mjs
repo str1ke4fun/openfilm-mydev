@@ -516,9 +516,11 @@ test('trial discard marks candidates and refresh replays stale ops as a new cand
     assert.equal(commitDropped.code, 1);
     assert.equal(commitDropped.env.error.code, 'candidate-discarded');
 
-    const notRefreshable = await run(root, ['refresh', 'cA']);
-    assert.equal(notRefreshable.code, 1);
-    assert.equal(notRefreshable.env.error.code, 'not-refreshable');
+    const selfRefresh = await run(root, ['refresh', 'cA']);
+    assert.equal(selfRefresh.code, 0, JSON.stringify(selfRefresh.env?.error));
+    assert.equal(selfRefresh.env.data.candidateId, 'cA');
+    assert.equal(selfRefresh.env.data.replayed, true);
+    assert.equal(selfRefresh.env.data.previousCandidateId, 'cA');
 
     const newerValue = applyOps(structuredClone(sampleValue), [{ op: 'props', edits: [{ clip: 'a2', prop: 'volume', value: 0.5 }] }]);
     const newerText = filmHtml(newerValue, BASE_HTML);
@@ -986,5 +988,93 @@ test('host-client routing: commit/undo denials keep typed reasons and add host h
     assert.equal(undoDenied.env.ok, false);
     assert.equal((await filmOf(root)).hash, BASE_HASH);
     assert.equal((await ledgerOf(root)).length, 0);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('T15 trial list without trialId lists all trials, filters by --task-id, and returns candidates under data', async () => {
+  const { root, taskId } = await setup();
+  try {
+    await writeOps(root, 'a.json', OPS_A);
+    await writeOps(root, 'b.json', OPS_B);
+    assert.equal((await run(root, ['propose', 'tr1', '--ops', 'a.json', '--candidate-id', 'cA'])).code, 0);
+    assert.equal((await run(root, ['create', '--task', taskId, '--base-hash', BASE_HASH, '--trial-id', 'tr2'])).code, 0);
+    assert.equal((await run(root, ['propose', 'tr2', '--ops', 'b.json', '--candidate-id', 'cB'])).code, 0);
+
+    const all = await run(root, ['list']);
+    assert.equal(all.code, 0, JSON.stringify(all.env?.error));
+    assert.equal(all.env.command, 'trial list');
+    assert.equal(all.env.data.familySchema, TRIAL_SCHEMA);
+    assert.equal(all.env.data.count, 2);
+    assert.equal(all.env.data.trialId, null);
+    assert.deepEqual(all.env.data.candidates.map((c) => c.candidateId).sort(), ['cA', 'cB']);
+    assert.deepEqual(all.env.data.candidates.map((c) => c.trialId).sort(), ['tr1', 'tr2']);
+    for (const c of all.env.data.candidates) assert.ok(c.trialId);
+
+    const filtered = await run(root, ['list', '--task-id', taskId]);
+    assert.equal(filtered.code, 0);
+    assert.equal(filtered.env.data.count, 2);
+
+    const only = await run(root, ['list', 'tr2', '--task-id', taskId]);
+    assert.equal(only.code, 0);
+    assert.deepEqual(only.env.data.candidates.map((c) => c.candidateId), ['cB']);
+    assert.equal(only.env.data.trialId, 'tr2');
+
+    const humanAll = await runText(root, ['list']);
+    assert.equal(humanAll.code, 0, humanAll.err.join('\n'));
+    const humanLines = humanAll.out.join('\n').split('\n');
+    assert.equal(humanLines.length, 2);
+    assert.match(humanLines[0], /^tr[12]  c[AB]  proposed  [0-9a-f]{16}$/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('T15 trial refresh is idempotent by default and supports --new-revision --reason', async () => {
+  const { root } = await setup();
+  try {
+    await writeOps(root, 'a.json', OPS_A);
+    assert.equal((await run(root, ['propose', 'tr1', '--ops', 'a.json', '--candidate-id', 'cA'])).code, 0);
+    const newerValue = applyOps(structuredClone(sampleValue), [{ op: 'props', edits: [{ clip: 'a2', prop: 'volume', value: 0.5 }] }]);
+    const newerText = filmHtml(newerValue, BASE_HTML);
+    await writeFile(join(root, 'film.html'), newerText);
+
+    const first = await run(root, ['refresh', 'cA']);
+    assert.equal(first.code, 0, JSON.stringify(first.env?.error));
+    assert.match(first.env.data.candidateId, /^c_[0-9a-f]{12}$/);
+    assert.equal(first.env.data.replayed, false);
+    assert.equal(first.env.data.previousCandidateId, 'cA');
+    const second = await run(root, ['refresh', 'cA']);
+    assert.equal(second.code, 0, JSON.stringify(second.env?.error));
+    assert.equal(second.env.data.candidateId, first.env.data.candidateId);
+    assert.equal(second.env.data.replayed, true);
+    const humanReplay = await runText(root, ['refresh', 'cA']);
+    assert.equal(humanReplay.code, 0);
+    assert.match(humanReplay.out[0], new RegExp(`^candidate ${first.env.data.candidateId} replayed from cA \\(base `));
+
+    const missingReason = await run(root, ['refresh', 'cA', '--new-revision']);
+    assert.equal(missingReason.code, 2);
+    assert.equal(missingReason.env.error.code, 'invalid-arguments');
+    const emptyReason = await run(root, ['refresh', 'cA', '--new-revision', '--reason', '   ']);
+    assert.equal(emptyReason.code, 2);
+    assert.equal(emptyReason.env.error.code, 'invalid-arguments');
+
+    const r1 = await run(root, ['refresh', 'cA', '--new-revision', '--reason', 'recompute framing']);
+    assert.equal(r1.code, 0, JSON.stringify(r1.env?.error));
+    assert.notEqual(r1.env.data.candidateId, first.env.data.candidateId);
+    assert.equal(r1.env.data.refreshReason, 'recompute framing');
+    assert.equal(r1.env.data.refreshRevision, 1);
+    assert.equal(r1.env.data.parentCandidateId, 'cA');
+    const r1Again = await run(root, ['refresh', 'cA', '--new-revision', '--reason', 'recompute framing']);
+    assert.equal(r1Again.code, 0);
+    assert.equal(r1Again.env.data.candidateId, r1.env.data.candidateId);
+    assert.equal(r1Again.env.data.replayed, true);
+    assert.equal(r1Again.env.data.refreshRevision, 1);
+    const r2 = await run(root, ['refresh', 'cA', '--new-revision', '--reason', 'second opinion']);
+    assert.equal(r2.code, 0, JSON.stringify(r2.env?.error));
+    assert.notEqual(r2.env.data.candidateId, r1.env.data.candidateId);
+    assert.equal(r2.env.data.refreshRevision, 2);
+    assert.equal(r2.env.data.parentCandidateId, 'cA');
+
+    const listed = await run(root, ['list', 'tr1']);
+    assert.equal(listed.code, 0);
+    assert.equal(listed.env.data.candidates.length, 4);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
