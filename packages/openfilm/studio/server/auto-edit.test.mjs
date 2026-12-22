@@ -403,11 +403,12 @@ test('context: project/material reads are read-only and report coverage, cursors
   assert.equal(typeof project.body.data.page.complete, 'boolean');
   assert.equal(typeof project.body.data.cursor, 'string');
 
-  const alias = await call(root, 'auto-edit/context', { query: { view: 'project', fields: 'coverage,gaps', budget: 2048 } });
+  const alias = await call(root, 'auto-edit/context', { query: { view: 'project', fields: 'clipCount,materials', budget: 2048 } });
   assert.equal(alias.status, 200, JSON.stringify(alias.body));
   assert.equal(alias.body.command, 'context project');
-  assert.equal(alias.body.data.coverage.queriedFields.includes('coverage'), true);
-  assert.equal(alias.body.data.coverage.queriedFields.includes('gaps'), true);
+  assert.deepEqual(alias.body.data.queriedFields, ['clipCount', 'materials']);
+  assert.equal(Array.isArray(alias.body.data.materials), true);
+  assert.equal(alias.body.data.coverage, undefined);
 
   const material = await call(root, 'context', { query: { view: 'material', timeline: '8:11', target: 'main' } });
   assert.equal(material.status, 200, JSON.stringify(material.body));
