@@ -825,11 +825,12 @@ export function actionsForCode(/** @type {string} */ code) {
  */
 export function normalizeAction(item) {
   const rawId = typeof item === 'string' ? item : String(item?.id ?? item?.action ?? '');
-  const known = ACTIONS[rawId];
+  const known = /** @type {Action | undefined} */ (ACTIONS[rawId]);
   if (!known) {
-    const fallback = ACTIONS['inspect-error'];
+    const fallback = /** @type {Action} */ (ACTIONS['inspect-error']);
     return { id: fallback.id, summary: `${fallback.summary} (unregistered action: ${rawId || 'unknown'})`, ...(fallback.command ? { command: fallback.command } : {}) };
   }
+  /** @type {Action} */
   const out = { id: known.id, summary: typeof item === 'object' && item?.summary ? item.summary : known.summary };
   if (known.command) out.command = known.command;
   if (known.studio) out.studio = known.studio;

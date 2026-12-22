@@ -80,7 +80,7 @@ export function classifyChanges(beforeValue, afterValue, ops = []) {
     let kind = entry?.class ?? 'field';
     if (typeof id === 'string') {
       for (const key of ['replaced', 'shortened', 'muted', 'moved', 'retimed']) {
-        if (sets[key].has(id)) { kind = key; break; }
+        if (sets[/** @type {keyof typeof sets} */ (key)].has(id)) { kind = key; break; }
       }
     }
     return {

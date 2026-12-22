@@ -139,7 +139,8 @@ export function cliResult({ command = '', status = 'ok', data = null, error, war
  */
 export function cliError({ command = '', error, data = null, warnings = [], nextActions = [] } = /** @type {any} */ ({})) {
   const e = asAutoEditError(error);
-  const fromError = Array.isArray(e.data?.nextActions) ? e.data.nextActions : [];
+  const errorData = /** @type {any} */ (e.data);
+  const fromError = Array.isArray(errorData?.nextActions) ? errorData.nextActions : [];
   const chosen = Array.isArray(nextActions) && nextActions.length
     ? nextActions
     : fromError.length
@@ -179,7 +180,7 @@ export function normalizeOpsInput(value, { what = 'ops', allowEmpty = false } = 
   let ops;
   if (Array.isArray(value)) ops = value;
   else if (value && typeof value === 'object' && Array.isArray(/** @type {any} */ (value).ops)) ops = /** @type {any} */ (value).ops;
-  else fail('invalid-structure', `${what} input must be an ops array or an object with an ops array`);
+  else { fail('invalid-structure', `${what} input must be an ops array or an object with an ops array`); return []; }
   if (!ops.length && !allowEmpty) fail('empty-ops', `${what} input has no ops`);
   ops.forEach((op, i) => {
     if (!op || typeof op !== 'object' || Array.isArray(op)) fail('invalid-op', `${what}[${i}] must be an object`, { index: i, actual: typeNameOf(op) });
@@ -235,7 +236,7 @@ export function semanticFilmValue(value) {
     if (c.box) {
       /** @type {Record<string, number>} */
       const box = {};
-      for (const k of Object.keys(c.box).sort()) if (c.box[k] != null) box[k] = semanticNum(c.box[k]);
+      for (const k of Object.keys(c.box).sort()) if (c.box[k] != null) box[k] = /** @type {number} */ (semanticNum(c.box[k]));
       out.box = box;
     }
     if (Array.isArray(c.fade)) out.fade = c.fade.map(semanticNum);
@@ -431,7 +432,7 @@ export const isoNow = (/** @type {number} */ now = Date.now()) => new Date(now).
  * Write a file durably: same-directory temp file, fsync, atomic rename, then best-effort directory fsync.
  * Returns `{ durability: 'synced' | 'best-effort' }` (Windows cannot fsync a directory handle).
  * @param {string} file @param {string | Uint8Array} data
- * @param {{ fsync?: boolean, mode?: number }} [o]
+ * @param {{ fsync?: boolean, mode?: number, io?: Record<string, any> }} [o]
  */
 export async function writeAtomic(file, data, { fsync = true, mode, io = {} } = {}) {
   const fs = { mkdir, open, rename, unlink, ...io };
@@ -473,7 +474,7 @@ export async function writeAtomic(file, data, { fsync = true, mode, io = {} } = 
  * Append one line durably (open in append mode, write, fsync, close). On a write or fsync failure the file is
  * rolled back to its previous size (or removed when newly created), so a failed append never leaves a half line.
  */
-export async function appendLineDurable(/** @type {string} */ file, /** @type {string} */ line, { fsync = true, io = {} } = {}) {
+export async function appendLineDurable(/** @type {string} */ file, /** @type {string} */ line, /** @type {{ fsync?: boolean, io?: Record<string, any> }} */ { fsync = true, io = {} } = {}) {
   const fs = { mkdir, open, unlink, stat, ...io };
   await fs.mkdir(dirname(file), { recursive: true });
   let existed = true;

@@ -372,7 +372,7 @@ function requirementRange(req) {
 /**
  * Evaluate task requirements (SPEC-032 §5.3) through `checkGate` and normalize its violations to the unified hit
  * schema. Unknown requirement kinds block the write with `severity:'unknown'`.
- * @param {any} before @param {any} after @param {any} task
+ * @param {string} root @param {any} before @param {any} after @param {any} task
  */
 async function taskRequirementHits(root, before, after, task) {
   if (!task) return { hits: [], affectedRanges: [], outsideRanges: [] };
