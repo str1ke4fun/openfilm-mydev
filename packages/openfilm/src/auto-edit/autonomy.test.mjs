@@ -315,7 +315,7 @@ test('effectiveDecision: a valid delegation carries its authorization reference,
 
 test('budget: reserve/settle are idempotent by callId', () => {
   const now = Date.UTC(2026, 11, 17, 10, 0, 0);
-  const usage = { usd: 0, day: utcDayOf(now) };
+  const usage = { usd: 0, day: utcDayOf(now), trusted: true };
   const budget = { maxUsd: 1, maxMin: 10, maxReviewRounds: 4, maxDestructiveOps: 2, trusted: true };
   const r1 = reserveBudget({ budget, usage, request: { callId: 'c1', unit: 'usd', amount: 0.5 }, now });
   assert.equal(r1.replayed, false);
@@ -377,10 +377,27 @@ test('budget: reserve then release frees quota and release is idempotent', () =>
 });
 
 test('budget: default zero destructive quota refuses destructive reservations', () => {
-  const usage = { day: utcDayOf() };
+  const usage = { day: utcDayOf(), trusted: true };
+  assert.throws(
+    () => reserveBudget({ budget: { ...DEFAULT_BUDGET, trusted: true }, usage, request: { opId: 'del', unit: 'destructiveOps' } }),
+    (err) => err.code === 'over-budget' && err.expected === 0,
+  );
+  /* accounting without an explicit trusted flag is refused as unverified, never treated as zero usage */
+  assert.throws(
+    () => reserveBudget({ budget: { ...DEFAULT_BUDGET, trusted: true }, usage: { day: utcDayOf() }, request: { opId: 'del', unit: 'destructiveOps' } }),
+    (err) => err.code === 'budget-unverified' && /usage/.test(err.message),
+  );
   assert.throws(
     () => reserveBudget({ budget: { ...DEFAULT_BUDGET }, usage, request: { opId: 'del', unit: 'destructiveOps' } }),
-    (err) => err.code === 'over-budget' && err.expected === 0,
+    (err) => err.code === 'budget-unverified' && /budget/.test(err.message),
+  );
+  assert.throws(
+    () => verifyBudget({ ...DEFAULT_BUDGET }, 'destructiveOps', {}, usage),
+    (err) => err.code === 'budget-unverified' && /budget/.test(err.message),
+  );
+  assert.throws(
+    () => verifyBudget({ ...DEFAULT_BUDGET, trusted: true }, 'destructiveOps', {}, { day: utcDayOf() }),
+    (err) => err.code === 'budget-unverified' && /usage/.test(err.message),
   );
 });
 
@@ -422,8 +439,8 @@ test('budget: UTC day window resets reserved quota but keeps idempotency history
   const day1 = Date.UTC(2026, 11, 17, 23, 59, 0);
   const day2 = Date.UTC(2026, 11, 18, 0, 1, 0);
   const budget = { ...DEFAULT_BUDGET, maxUsd: 1, trusted: true };
-  const r1 = reserveBudget({ budget, usage: { usd: 0, day: utcDayOf(day1) }, request: { callId: 'a', unit: 'usd', amount: 1 }, now: day1 });
-  const r2 = reserveBudget({ budget, usage: { usd: 0, day: utcDayOf(day2) }, request: { callId: 'b', unit: 'usd', amount: 1 }, ledger: r1.ledger, now: day2 });
+  const r1 = reserveBudget({ budget, usage: { usd: 0, day: utcDayOf(day1), trusted: true }, request: { callId: 'a', unit: 'usd', amount: 1 }, now: day1 });
+  const r2 = reserveBudget({ budget, usage: { usd: 0, day: utcDayOf(day2), trusted: true }, request: { callId: 'b', unit: 'usd', amount: 1 }, ledger: r1.ledger, now: day2 });
   assert.equal(r2.replayed, false);
   assert.equal(r2.remaining, 0);
   assert.equal(r2.ledger.entries.a.day, '2026-12-17');
@@ -431,7 +448,28 @@ test('budget: UTC day window resets reserved quota but keeps idempotency history
   assert.equal(budgetTotals(r2.ledger, { day: utcDayOf(day1) }).totals.usd.reserved, 1);
   assert.equal(budgetTotals(r2.ledger, { day: utcDayOf(day2) }).totals.usd.reserved, 1);
   // replaying day-1's id still works on day 2
-  const replay = reserveBudget({ budget, usage: { usd: 0, day: utcDayOf(day2) }, request: { callId: 'a', unit: 'usd', amount: 1 }, ledger: r2.ledger, now: day2 });
+  const replay = reserveBudget({ budget, usage: { usd: 0, day: utcDayOf(day2), trusted: true }, request: { callId: 'a', unit: 'usd', amount: 1 }, ledger: r2.ledger, now: day2 });
   assert.equal(replay.replayed, true);
   assert.equal(replay.ledger.entries.a.day, '2026-12-17');
+});
+
+test('unknown autonomy keys are preserved by read/write and bound into settingsHash', async () => {
+  const root = await tempRoot();
+  try {
+    const base = { mode: 'autopilot', budget: { maxUsd: 1 } };
+    const plainHash = autonomySettingsHash(base);
+    const extraHash = autonomySettingsHash({ ...base, futurePolicy: { allow: true } });
+    assert.notEqual(plainHash, extraHash, 'an unknown key must change the settings hash');
+    await writeFile(settingsPath(root), JSON.stringify({ autonomy: { ...base, futurePolicy: { allow: true } } }));
+    const read = await readAutonomy(root);
+    assert.deepEqual(read.futurePolicy, { allow: true });
+    assert.equal(autonomySettingsHash(read), extraHash);
+    await writeAutonomy(root, { mode: 'autopilot' });
+    const raw = JSON.parse(await readFile(settingsPath(root), 'utf8'));
+    assert.deepEqual(raw.autonomy.futurePolicy, { allow: true });
+    assert.equal(autonomySettingsHash(raw.autonomy), extraHash);
+    const eff = await effectiveAutonomy(root);
+    assert.deepEqual(eff.futurePolicy, { allow: true });
+    assert.equal(eff.settingsHash, extraHash);
+  } finally { await rm(root, { recursive: true, force: true }); }
 });

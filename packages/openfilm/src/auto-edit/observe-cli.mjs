@@ -163,7 +163,8 @@ export async function observeCli(argv, io = {}) {
     command = parsed.command;
     const flags = parsed.flags;
     if (flags.help === true && (command == null || COMMANDS.includes(command))) {
-      out(USAGE);
+      if (json) out(`${JSON.stringify(cliResult({ command: commandName(command), data: { usage: USAGE } }))}\n`);
+      else out(USAGE);
       return 0;
     }
     if (!command) throw badArgs(`missing command; expected ${COMMANDS.join('|')}`, 'argv', null);

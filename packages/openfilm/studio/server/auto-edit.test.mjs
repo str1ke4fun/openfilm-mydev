@@ -44,7 +44,7 @@ const TASK_INPUT = {
   schema: 'openfilm.task-input/1',
   originRef: 'turn-17',
   goal: 'Let the door moment come earlier and keep the last words and subtitles',
-  scope: { axis: 'timeline', range: [8, 11], clips: ['face', 'door'] },
+  scope: { axis: 'timeline', range: [0, 12], clips: ['face', 'door'] },
   requirements: [{ id: 'voice', kind: 'preserve-audio', clip: 'a2', range: [8, 11] }],
   preferences: ['keep the feeling at the end of the line'],
   deliverables: [{ kind: 'project' }],
@@ -2119,4 +2119,50 @@ test('startStudio wiring: /context and /auto-edit/... reach the adapter with con
   assert.equal(amend.status, 403, JSON.stringify(amend.body));
   assert.equal(amend.body.ok, false);
   assert.equal(amend.body.error.code, 'delegation-required');
+});
+
+test('sanitizeBody strips nested identity keys such as hostAuthorize, role, managed, delegated, permissions and scopes', () => {
+  const clean = sanitizeBody({
+    goal: 'g',
+    nested: {
+      hostAuthorize: true, role: 'admin', managed: true, unmanaged: true, delegated: true,
+      authorization: { ok: true }, permissions: ['all'], scopes: ['write'], policyRev: 'r', settingsHash: 'h',
+      keep: { actor: 'person', actorId: 'x', caller: 'agent', principal: 'p', approvedBy: 'me', delegatedBy: 'x', value: 1 },
+    },
+    list: [{ host_authorized: true, hostAuthorized: true, authorizedBy: 'x', authorized_by: 'y', user: 'u', userId: 'u1', autonomy: {}, delegation: {}, policy: {}, value: 2 }],
+  });
+  assert.deepEqual(clean, { goal: 'g', nested: { keep: { value: 1 } }, list: [{ value: 2 }] });
+});
+
+test('hostAuthorize requires a matching policyRev claim and re-reads host state so a revoke between context and write denies', async (t) => {
+  const root = makeProject(t);
+  const granted = await delegate(root, { mode: 'autopilot', budget: { maxUsd: 1 } });
+
+  const ctx = await hostContext(root, { caller: 'agent', projectId: 'p1' });
+  assert.equal(ctx.policy.policyRev, granted.policyRev);
+  const ok = await ctx.hostAuthorize({ policy: ctx.policy });
+  assert.equal(ok.authorized, true);
+  assert.equal(ok.authorizationRef, 'delegation:p1:r1');
+  assert.deepEqual(ok.delegation, { projectId: 'p1', revision: 1, policyRev: granted.policyRev });
+
+  /* a missing or stale policyRev claim is denied */
+  const missing = await ctx.hostAuthorize({ policy: { mode: 'autopilot', settingsHash: ctx.policy.settingsHash } });
+  assert.equal(missing.authorized, false);
+  assert.equal(missing.reason, 'agent-policy-missing');
+  const mismatch = await ctx.hostAuthorize({ policy: { ...ctx.policy, policyRev: 'stale-rev' } });
+  assert.equal(mismatch.authorized, false);
+  assert.equal(mismatch.reason, 'agent-policy-rev-mismatch');
+
+  /* revocation after the context was built is observed by the fresh re-read at authorization time */
+  await delegate(root, { revoke: true });
+  const denied = await ctx.hostAuthorize({ policy: ctx.policy });
+  assert.equal(denied.authorized, false);
+  assert.equal(denied.reason, 'copilot-mode-human-required');
+
+  /* a person connection is authorized by the host itself with a person authorizationRef */
+  const person = await hostContext(root, { caller: 'person', projectId: 'p1' });
+  const personDecision = await person.hostAuthorize({ policy: person.policy });
+  assert.equal(personDecision.authorized, true);
+  assert.equal(personDecision.authorizationRef, 'person:p1');
+  assert.equal(personDecision.budget.trusted, true);
 });

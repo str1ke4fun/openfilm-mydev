@@ -1398,6 +1398,9 @@ function compactState(snap, taskInfo) {
     id: c.id, track: c.track, kind: c.kind, src: c.src, path: c.path ?? null,
     sourceRange: c.sourceRange ?? null, timeline: c.timeline ?? null,
     speed: c.speed ?? 1, disabled: Boolean(c.disabled), visibility: c.visibility ?? null, muted: Boolean(c.muted),
+    volume: c.volume ?? null, audible: Boolean(c.audible), fade: c.fade ?? null,
+    style: c.style ?? null, class: c.class ?? null, attrs: c.attrs ?? null,
+    overrides: c.overrides ?? null, box: c.box ?? null, size: c.size ?? null,
   }));
   const tracks = (Array.isArray(snap?.tracks) ? snap.tracks : []).map((t) => ({
     index: t.index, kind: t.kind ?? 'video', locked: Boolean(t.locked), hidden: Boolean(t.hidden), muted: Boolean(t.muted),
@@ -1477,7 +1480,8 @@ function diffState(prev, cur, options = {}) {
   const prevClips = new Map((Array.isArray(prev.clips) ? prev.clips : []).map((c) => [keyOfClip(c), c]));
   const curClips = new Map((Array.isArray(cur.clips) ? cur.clips : []).map((c) => [keyOfClip(c), c]));
   const clipKeys = [...new Set([...prevClips.keys(), ...curClips.keys()])].sort();
-  const clipFields = ['kind', 'src', 'path', 'sourceRange', 'timeline', 'speed', 'disabled', 'visibility', 'muted'];
+  const clipFields = ['kind', 'src', 'path', 'sourceRange', 'timeline', 'speed', 'disabled', 'visibility', 'muted',
+    'volume', 'audible', 'fade', 'style', 'class', 'attrs', 'overrides', 'box', 'size'];
   for (const key of clipKeys) {
     const a = prevClips.get(key);
     const b = curClips.get(key);
@@ -1527,6 +1531,9 @@ function diffState(prev, cur, options = {}) {
       if (canonicalJson(prevTask[f] ?? null) !== canonicalJson(curTask[f] ?? null)) { fields.push(f); oldV[f] = prevTask[f] ?? null; newV[f] = curTask[f] ?? null; }
     }
     if (fields.length) items.push({ object: 'task', kind: 'task', fields, old: oldV, new: newV, source });
+    else if (canonicalJson(prevTask.taskRev ?? null) !== canonicalJson(curTask.taskRev ?? null)) {
+      items.push({ object: 'task', kind: 'task', fields: ['taskRev'], old: { taskRev: prevTask.taskRev ?? null }, new: { taskRev: curTask.taskRev ?? null }, source });
+    }
   }
 
   return {
@@ -1664,6 +1671,13 @@ function validateSince(rawSince, expect) {
   if (expect.sessionId != null && dec.sessionId !== expect.sessionId) return { used: false, resetReason: 'session-changed', state: null };
   if (expect.filterHash != null && dec.filterHash !== expect.filterHash) return { used: false, resetReason: 'filter-changed', state: null };
   if (!isRecord(dec.state)) return { used: false, resetReason: 'state-missing', state: null };
+  /* A film change is delivered as a diff of the compact state. Dependency changes with an unchanged film (assets,
+     cards, caption files) are not all represented there, so they reset instead of reporting an empty diff. */
+  if ((dec.filmHash ?? null) === (expect.filmHash ?? null)) {
+    if ((dec.depsHash ?? null) !== (expect.depsHash ?? null) || (dec.snapshotId ?? null) !== (expect.snapshotId ?? null)) {
+      return { used: false, resetReason: 'deps-changed', state: null };
+    }
+  }
   return { used: true, resetReason: null, state: dec.state };
 }
 
@@ -1820,7 +1834,7 @@ export async function projectContext(root, options = {}) {
   /* since (incremental) cursor */
   const fieldsKey = projectFields ? [...new Set(projectFields)].sort() : 'all';
   const filterHash = hashCanonical({ view: 'project', taskId, target: targetLabel, fields: fieldsKey, selection });
-  const sinceCheck = validateSince(sinceRaw, { projectId, taskId, targetLabel, sessionId, filterHash });
+  const sinceCheck = validateSince(sinceRaw, { projectId, taskId, targetLabel, sessionId, filterHash, snapshotId, filmHash, depsHash });
   let resetReason = sinceCheck.resetReason;
   let sinceUsed = sinceCheck.used;
   let changes = null;

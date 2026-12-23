@@ -11,7 +11,7 @@
  * `runTaskReview`, `assessTaskReview` and `taskReviewStatus`.
  */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { mkdir, readdir, readFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, realpath } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import {
   AutoEditError, asAutoEditError, cliError, cliResult, coveredSeconds, dependencySummary, depsKeyOf, filmRevOf,
@@ -190,8 +190,10 @@ export async function registerArtifact(root, options = /** @type {any} */ ({})) 
   const abs = await safeProjectPath(project, o.path, { allowMissing: false });
   const st = await statOrNull(abs);
   if (!st || !st.isFile) throw new AutoEditError('path-missing', `${o.path} is not a readable file`, { where: o.path, exitCode: 2 });
-  const rel = normRel(o.path);
-  if (rel === 'film.html' || rel === '.film/review.json' || rel.startsWith('.film/auto-edit/tasks/')) {
+  const realProject = await realpath(project).catch(() => project);
+  const rel = projectRel(realProject, abs);
+  const relKey = rel.toLowerCase();
+  if (relKey === 'film.html' || relKey === '.film/review.json' || relKey.startsWith('.film/auto-edit/tasks/')) {
     throw new AutoEditError('path-denied', `artifact path ${rel} is reserved`, { where: o.path, exitCode: 2 });
   }
   const fileHash = await sha256File(abs);

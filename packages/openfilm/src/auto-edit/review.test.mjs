@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -914,4 +914,36 @@ test('T16 task review and deliver reject stale expected-rev with task-stale exit
     assert.equal(env2.error.code, 'task-stale');
     assert.equal(env2.error.exitCode, 3);
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('registerArtifact denies reserved host files case-insensitively and symlink escapes', async () => {
+  const { root, taskId } = await makeProject();
+  await mkdir(join(root, '.film/auto-edit/tasks/other'), { recursive: true });
+  await mkdir(join(root, '.film/auto-edit/tasks', taskId, 'reviews'), { recursive: true });
+  await writeFile(join(root, '.film/review.json'), '{}');
+  await writeFile(join(root, '.film/auto-edit/tasks/other/task.json'), '{}');
+  await writeFile(join(root, '.film/auto-edit/tasks', taskId, 'reviews', 'x.json'), '{}');
+  for (const bad of [
+    '.film/review.json', `.film/auto-edit/tasks/${taskId}/reviews/x.json`,
+    '.film/auto-edit/tasks/other/task.json',
+  ]) {
+    await expectError(() => review.registerArtifact(root, { taskId, path: bad, kind: 'project' }), 'path-denied', 2);
+  }
+  /* film.html is denied too, including a different case where the filesystem resolves it */
+  await expectError(() => review.registerArtifact(root, { taskId, path: 'film.html', kind: 'project' }), 'path-denied', 2);
+  if (process.platform === 'win32') await expectError(() => review.registerArtifact(root, { taskId, path: 'FILM.HTML', kind: 'project' }), 'path-denied', 2);
+  const outside = await mkdtemp(join(tmpdir(), 'openfilm-outside-'));
+  try {
+    await writeFile(join(outside, 'secret.txt'), 'secret');
+    let linked = false;
+    try {
+      await symlink(join(outside, 'secret.txt'), join(root, 'link.txt'), 'file');
+      linked = true;
+    } catch (e) {
+      if (!['EPERM', 'EACCES', 'ENOTSUP', 'UNKNOWN'].includes(e?.code)) throw e;
+    }
+    if (linked) {
+      await expectError(() => review.registerArtifact(root, { taskId, path: 'link.txt', kind: 'mp4' }), 'path-denied', 2);
+    }
+  } finally { await rm(outside, { recursive: true, force: true }); }
 });

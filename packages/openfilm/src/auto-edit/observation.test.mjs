@@ -871,3 +871,32 @@ test('T8 audio sample filters muted and disabled clips, reports skipped, mix gap
   assert.equal(mixItem.output.kind, 'mix');
   assert.equal(mixItem.actualTimelineTime, 1);
 });
+
+test('caption tracks pointing outside the project warn and never read external files', async (t) => {
+  const base = await mkdtemp(join(tmpdir(), 'af-obs-cap-'));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const dir = join(base, 'project');
+  await mkdir(join(dir, 'assets'), { recursive: true });
+  await writeFile(join(base, 'secret.vtt'), VTT);
+  await writeFile(join(dir, 'assets/take.mp4'), 'take');
+  const html = filmHtml({
+    stage: { w: 320, h: 180 },
+    tracks: [
+      { clips: [{ id: 'door', src: 'assets/take.mp4', at: 0, time: [0, 4] }] },
+      { clips: [], captions: { src: 'captions/zh.vtt' } },
+    ],
+  }).replace('captions/zh.vtt', '..%2Fsecret.vtt');
+  await writeFile(join(dir, 'film.html'), html);
+  const found = findSubtitles(dir, null);
+  assert.ok(found.warnings.some((w) => w.includes('outside the project')), JSON.stringify(found.warnings));
+  const item = found.items.find((i) => i.kind === 'bound');
+  assert.ok(item);
+  assert.equal(item.exists, false);
+  assert.equal(item.cueCount, 0);
+  assert.deepEqual(item.sample, []);
+  assert.equal(found.items.some((i) => i.cueCount > 0), false, 'external caption cues must not be read');
+  const snap = await readSnapshot(dir, {});
+  assert.equal(snap.film.status, 'ok');
+  const listed = await sources(dir, { timelineRange: [0, 2] });
+  assert.equal(JSON.stringify(listed).includes('one'), false, 'caption text from outside the project must not leak');
+});

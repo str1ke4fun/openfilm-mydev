@@ -79,11 +79,25 @@ function normalizeBudget(raw, base = DEFAULT_BUDGET) {
   return out;
 }
 
-/** The settings hash agent policy decisions bind to (SPEC-026 §5.4). */
+/** Effective-view keys that are not part of the stored autonomy policy settings. */
+const AUTONOMY_VIEW_KEYS = new Set(['setAt', 'configured', 'stored', 'source', 'warnings', 'settingsHash']);
+
+/**
+ * The settings hash agent policy decisions bind to (SPEC-026 §5.4). Covers the full autonomy settings block:
+ * normalized mode and budget plus any other stored autonomy keys, so an edit to any part of the block
+ * invalidates stale agent claims and delegations.
+ */
 export function autonomySettingsHash(autonomy) {
-  const mode = AUTONOMY_MODES.includes(autonomy?.mode) ? autonomy.mode : DEFAULT_MODE;
-  const budget = normalizeBudget(autonomy?.budget);
-  return hashCanonical({ mode, budget });
+  const source = isRecord(autonomy) ? autonomy : {};
+  const mode = AUTONOMY_MODES.includes(source.mode) ? source.mode : DEFAULT_MODE;
+  const budget = normalizeBudget(source.budget);
+  /** @type {Record<string, unknown>} */
+  const extra = {};
+  for (const key of Object.keys(source)) {
+    if (key === 'mode' || key === 'budget' || AUTONOMY_VIEW_KEYS.has(key)) continue;
+    extra[key] = source[key];
+  }
+  return hashCanonical(Object.keys(extra).length > 0 ? { mode, budget, extra } : { mode, budget });
 }
 
 /**
@@ -100,7 +114,13 @@ export async function readAutonomy(root) {
   const mode = AUTONOMY_MODES.includes(a.mode) ? a.mode : DEFAULT_MODE;
   const budget = normalizeBudget(a.budget);
   const setAt = typeof a.setAt === 'string' ? a.setAt : null;
-  return { mode, setAt, budget, configured: true };
+  /** @type {Record<string, unknown>} */
+  const extra = {};
+  for (const [key, value] of Object.entries(a)) {
+    if (key === 'mode' || key === 'budget' || key === 'setAt' || key === 'configured') continue;
+    extra[key] = value;
+  }
+  return { mode, setAt, budget, configured: true, ...extra };
 }
 
 /**
@@ -145,7 +165,13 @@ export async function writeAutonomy(root, patch = {}) {
   const autonomy = { ...current, mode, setAt, budget };
   const next = { ...raw, autonomy };
   await writeJsonAtomic(settingsFile(root), next);
-  return { mode, setAt, budget, configured: true };
+  /** @type {Record<string, unknown>} */
+  const extra = {};
+  for (const [key, value] of Object.entries(autonomy)) {
+    if (key === 'mode' || key === 'budget' || key === 'setAt' || key === 'configured') continue;
+    extra[key] = value;
+  }
+  return { mode, setAt, budget, configured: true, ...extra };
 }
 
 /**
@@ -170,6 +196,10 @@ export async function effectiveAutonomy(root, { env = process.env } = {}) {
     settingsHash: autonomySettingsHash(stored),
     warnings,
   };
+  for (const [key, value] of Object.entries(stored)) {
+    if (key === 'mode' || key === 'budget' || key === 'setAt' || key === 'configured' || key in base) continue;
+    /** @type {Record<string, unknown>} */ (base)[key] = value;
+  }
   if (!envMode) return base;
   if (!AUTONOMY_MODES.includes(envMode)) {
     warnings.push({ code: 'autonomy-env-ignored', message: `OPENFILM_AUTONOMY=${rawEnv} is not copilot or autopilot and was ignored` });
@@ -386,7 +416,7 @@ function failBudget(code, message, extra = {}) {
  */
 export function verifyBudget(budget, unit, request = {}, usage = null) {
   if (!isRecord(budget)) throw failBudget('budget-unverified', 'no budget was provided; automatic commits need a verified budget', { where: 'budget' });
-  if (budget.trusted === false) throw failBudget('budget-unverified', 'budget accounting is not trusted', { where: 'budget' });
+  if (budget.trusted !== true) throw failBudget('budget-unverified', 'budget accounting is not trusted', { where: 'budget.trusted' });
   const key = QUOTA_OF_UNIT[/** @type {keyof typeof QUOTA_OF_UNIT} */ (unit)];
   if (!key) throw failBudget('budget-unverified', `unknown budget unit "${unit}"`, { where: 'request.unit', actual: unit });
   const quota = budget[key];
@@ -398,7 +428,7 @@ export function verifyBudget(budget, unit, request = {}, usage = null) {
   if (request && request.trusted === false) throw failBudget('budget-unverified', 'request accounting is not trusted', { where: 'request.trusted' });
   if (usage != null) {
     if (!isRecord(usage)) throw failBudget('budget-unverified', 'usage must be a ledger usage object', { where: 'usage' });
-    if (usage.trusted === false) throw failBudget('budget-unverified', 'usage accounting is not trusted', { where: 'usage.trusted' });
+    if (usage.trusted !== true) throw failBudget('budget-unverified', 'usage accounting is not trusted', { where: 'usage.trusted' });
     if (usage.day !== undefined && usage.day !== null && usage.day !== utcDayOf(usage._now ?? Date.now())) {
       // Caller-provided days may still match the current UTC day; checked again with the explicit `now` in callers.
       if (typeof usage.day !== 'string') throw failBudget('budget-unverified', 'usage.day must be a UTC day string', { where: 'usage.day' });

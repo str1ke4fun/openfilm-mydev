@@ -59,12 +59,13 @@ function meaningful(/** @type {any} */ value) {
 
 /**
  * Whether a clip's presentation controls changed in a way the guard cannot interpret as still visible. Arbitrary
- * CSS (`style`, `class`, `overrides`) and raw attributes (`attrs`) can hide an element; any change is `unknown`.
+ * CSS (`style`, `class`, `overrides`) and raw attributes (`attrs`) can hide an element; its stage geometry (`box`)
+ * and own `size` can move or shrink it off the stage. Any change to these is `unknown`.
  */
 function hideMechanismChanged(/** @type {any} */ beforeClip, /** @type {any} */ afterClip) {
   const before = beforeClip ?? {};
   const after = afterClip ?? {};
-  for (const key of ['style', 'class', 'attrs', 'overrides']) {
+  for (const key of ['style', 'class', 'attrs', 'overrides', 'box', 'size']) {
     if (canonicalJson(meaningful(before[key])) !== canonicalJson(meaningful(after[key]))) return true;
   }
   return false;
@@ -375,15 +376,40 @@ function requirementRange(req) {
  * @param {string} root @param {any} before @param {any} after @param {any} task
  */
 async function taskRequirementHits(root, before, after, task) {
-  if (!task) return { hits: [], affectedRanges: [], outsideRanges: [] };
+  if (!task) return { hits: [], affectedRanges: [], outsideRanges: [], scope: null };
   const requirements = Array.isArray(task.requirements) ? task.requirements : [];
-  const gate = checkGate({ baseValue: before, afterValue: after, requirements });
+  /* Task scope (SPEC-031 §4): the allowed timeline window and/or clips. A source-axis range is not compared
+   * against timeline affected ranges; clips still apply. */
+  const rawScope = task.scope && typeof task.scope === 'object' ? task.scope : null;
+  const axis = typeof rawScope?.axis === 'string' ? rawScope.axis : null;
+  /** @type {Record<string, any> | null} */
+  const gateScope = rawScope ? {
+    ...(axis !== 'source' && Array.isArray(rawScope.range) && rawScope.range.length === 2 ? { range: rawScope.range } : {}),
+    ...(Array.isArray(rawScope.clips) && rawScope.clips.length ? { clips: rawScope.clips } : {}),
+  } : null;
+  const useScope = Boolean(gateScope && (gateScope.range || gateScope.clips));
+  const gate = checkGate({ baseValue: before, afterValue: after, requirements, ...(useScope ? { scope: gateScope } : {}) });
   /** @type {any[]} */
   const hits = [];
   const push = (/** @type {any} */ base, /** @type {string} */ property, /** @type {any} */ beforeValue, /** @type {any} */ afterValue, /** @type {string} */ severity = 'block') => {
     hits.push({ ...base, property, before: beforeValue ?? null, after: afterValue ?? null, range: base.range ?? null, severity });
   };
   for (const v of gate.violations ?? []) {
+    if (v?.code === 'out-of-scope') {
+      if (Array.isArray(v.outsideRanges) && v.outsideRanges.length) {
+        hits.push({
+          requirementId: 'scope', source: 'scope', object: { range: v.outsideRanges }, property: 'range',
+          before: v.scopeRange ?? null, after: v.outsideRanges, range: v.scopeRange ?? null, severity: 'block', reason: 'out-of-scope',
+        });
+      } else {
+        const clipId = v.clipId ?? null;
+        hits.push({
+          requirementId: 'scope', source: 'scope', object: clipId != null ? { clipId } : {}, ...(clipId != null ? { clipId } : {}),
+          property: 'clip', before: v.allowedClips ?? null, after: clipId, range: null, severity: 'block', reason: 'out-of-scope',
+        });
+      }
+      continue;
+    }
     if (v?.code !== 'protected-changed') continue;
     const req = requirements.find((/** @type {any} */ r) => r && (r.id ?? '') === (v.requirementId ?? '')) ?? null;
     const kind = String(v.kind ?? req?.kind ?? '');
@@ -461,7 +487,7 @@ async function taskRequirementHits(root, before, after, task) {
       });
     }
   }
-  return { hits, affectedRanges: gate.affectedRanges ?? [], outsideRanges: gate.outsideRanges ?? [] };
+  return { hits, affectedRanges: gate.affectedRanges ?? [], outsideRanges: gate.outsideRanges ?? [], scope: useScope ? gateScope : null };
 }
 
 /**
@@ -483,14 +509,8 @@ export async function runGuard({
   const planHits = preserveHitsFor(before, after, classes, preserveInfo.preserve);
   /** @type {any} */
   let task = plan ?? null;
-  if (!task && taskId) {
-    try {
-      task = (await readTask(root, taskId)).task;
-    } catch (e) {
-      if (!(e instanceof AutoEditError) || e.code !== 'task-missing') throw e;
-      task = null;
-    }
-  }
+  /* An explicit taskId that names no task is fail-closed: never silently drop its requirements/scope. */
+  if (!task && taskId) task = (await readTask(root, taskId)).task;
   const taskInfo = await taskRequirementHits(root, before, after, task);
   const lockedViolations = checkLockedTracks({ before, ops, after });
   const hits = [...taskInfo.hits, ...planHits];
@@ -506,6 +526,7 @@ export async function runGuard({
     checked: {
       task: task ? (taskId ?? task.id ?? null) : null, candidate: candidateId ?? null, plan: preserveInfo.status,
       policy: hostPolicy ?? null, locked: lockedViolations.length === 0,
+      scope: taskInfo.scope ?? null,
     },
   };
 }

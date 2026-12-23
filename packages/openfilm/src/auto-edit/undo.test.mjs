@@ -9,6 +9,7 @@ import { AutoEditError, filmHashOf, filmRevOf } from './core.mjs';
 import { readOpsLedger, operationDir } from './commit.mjs';
 import { runOpsWrite, runUndo, undoOperation } from '../../plugins/edit/apply.mjs';
 import { undoCommitted } from './trials.mjs';
+import { createTask, TASK_INPUT_SCHEMA } from './tasks.mjs';
 
 const sampleValue = {
   stage: { w: 1920, h: 1080 },
@@ -417,5 +418,71 @@ test('undoOperation returns one host decision for a real undo and rolls the rece
     assert.ok(Array.isArray(result.destructive));
     assert.equal((await filmOf(root)).hash, BASE_HASH);
     assert.equal((await readOpsLedger(root)).events.length, 2);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('undoOperation refuses caller taskId/candidateId that differ from the target operation and records the target identity', async () => {
+  const root = await project();
+  try {
+    const taskSpec = (goal) => ({
+      schema: TASK_INPUT_SCHEMA, originRef: 'turn-1', goal, scope: { axis: 'timeline', range: [0, 30] },
+      requirements: [], preferences: [], deliverables: [{ kind: 'project' }],
+    });
+    const taskA = await createTask(root, taskSpec('Move face'), { now: 1 });
+    const taskB = await createTask(root, taskSpec('Other task'), { now: 2 });
+    await runOpsWrite(root, {
+      opId: 'op_task_move', ops: MOVE_FACE, requestedBaseHash: BASE_HASH, io: { authorize: HOST },
+      taskId: taskA.taskId, candidateId: 'cand_a',
+    });
+    const moved = await filmOf(root);
+    const host = countingHost();
+
+    /* a caller cannot swap in another task/candidate to pass the guard under a different scope */
+    await assert.rejects(() => undoOperation(root, {
+      targetOpId: 'op_task_move', taskId: taskB.taskId, io: host.io,
+    }), (err) => {
+      assert.equal(err.code, 'invalid-arguments');
+      assert.equal(err.exitCode, 2);
+      assert.equal(err.where, 'taskId');
+      assert.equal(err.data.expectedTaskId, taskA.taskId);
+      return true;
+    });
+    await assert.rejects(() => undoOperation(root, {
+      targetOpId: 'op_task_move', taskId: taskA.taskId, candidateId: 'cand_b', io: host.io,
+    }), (err) => {
+      assert.equal(err.code, 'invalid-arguments');
+      assert.equal(err.exitCode, 2);
+      assert.equal(err.where, 'candidateId');
+      assert.equal(err.data.expectedCandidateId, 'cand_a');
+      return true;
+    });
+    assert.equal(host.state.calls, 0);
+    assert.equal((await filmOf(root)).hash, moved.hash);
+
+    const ok = await undoOperation(root, {
+      targetOpId: 'op_task_move', newOpId: 'undo:op_task_move', taskId: taskA.taskId, candidateId: 'cand_a', io: host.io,
+    });
+    assert.equal(ok.ok, true);
+    assert.equal(ok.state, 'undone');
+    assert.equal(host.state.calls, 1);
+    const ledger = (await readOpsLedger(root)).events;
+    const undoEvent = ledger.find((e) => e.opId === 'undo:op_task_move');
+    assert.equal(undoEvent.kind, 'undo');
+    assert.equal(undoEvent.taskId, taskA.taskId);
+    assert.equal(undoEvent.candidateId, 'cand_a');
+    assert.equal((await filmOf(root)).hash, BASE_HASH);
+
+    /* an operation without a task cannot be undone under a claimed task */
+    await runOpsWrite(root, { opId: 'op_plain', ops: MOVE_FACE, requestedBaseHash: BASE_HASH, io: { authorize: HOST } });
+    await assert.rejects(() => undoOperation(root, {
+      targetOpId: 'op_plain', taskId: taskA.taskId, io: host.io,
+    }), (err) => {
+      assert.equal(err.code, 'invalid-arguments');
+      assert.equal(err.exitCode, 2);
+      assert.equal(err.where, 'taskId');
+      assert.equal(err.data.expectedTaskId, null);
+      return true;
+    });
+    assert.equal(host.state.calls, 1);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

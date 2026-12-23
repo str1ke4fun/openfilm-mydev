@@ -1104,6 +1104,8 @@ export async function commitCandidate(root, args = /** @type {any} */ ({})) {
 
   let baseValue = null;
   let candValue = null;
+  /** @type {any} */
+  let computedClasses = null;
   if (!replayLike) {
     /* Fail closed when the trial base or candidate snapshot is missing/unreadable: never skip the guard/diff. */
     const trialBaseText = await readTextSafe(join(c.trialDir, 'base.html'));
@@ -1205,12 +1207,11 @@ export async function commitCandidate(root, args = /** @type {any} */ ({})) {
       candValue = replayedValue;
     }
     /* Unified domain guard: preserve plan hits (disabled/unknown CSS/track hide) and locked-track changes block
-     * before commitFilm or any write. Classes come from the candidate or are computed from the actual snapshots. */
-    const hasStoredClasses = c.classes && typeof c.classes === 'object'
-      && Object.values(c.classes).some((v) => Array.isArray(v) && v.length > 0);
-    const classes = hasStoredClasses ? c.classes : classifyChanges(baseValue, candValue, Array.isArray(c.ops) ? c.ops : []).classes;
+     * before commitFilm or any write. Classes are always recomputed from the actual snapshots: candidate.json's
+     * stored classes are mutable and never trusted for guard, confirmation, budget or ledger accounting. */
+    computedClasses = classifyChanges(baseValue, candValue, Array.isArray(c.ops) ? c.ops : []).classes;
     const env = args.env ?? (args.io && typeof args.io === 'object' ? args.io.env : undefined) ?? process.env;
-    await runGuard({ root: project, before: baseValue, after: candValue, ops: Array.isArray(c.ops) ? c.ops : [], classes, env, throwOnHit: true, taskId: c.taskId ?? null, candidateId: c.candidateId ?? null });
+    await runGuard({ root: project, before: baseValue, after: candValue, ops: Array.isArray(c.ops) ? c.ops : [], classes: computedClasses, env, throwOnHit: true, taskId: c.taskId ?? null, candidateId: c.candidateId ?? null });
   }
 
   const deps = replayLike ? { refs: null } : await storedDependencies(c.dir);
@@ -1231,7 +1232,7 @@ export async function commitCandidate(root, args = /** @type {any} */ ({})) {
     ops: structuredClone(c.ops),
     kind: 'commit',
     ...(formatRebase ? { formatRebase: true, proposedBaseHash: c.baseHash } : {}),
-    destructive: candidateDestructive(c),
+    destructive: candidateDestructive(computedClasses ? { classes: computedClasses } : c),
     ...(requestDiff ? { diff: requestDiff } : {}),
     affectedRanges: formatRebase && requestDiff ? (requestDiff.affectedRanges ?? []) : (c.affectedRanges ?? []),
     ...(depsSpec ? { deps: depsSpec, expectedDepsHash: depsSpec.depsHash, expectedDepsStatus: depsSpec.depsStatus } : {}),
@@ -1241,7 +1242,8 @@ export async function commitCandidate(root, args = /** @type {any} */ ({})) {
     ...(args.requireHost ? { requireHost: true } : {}),
     ...(args.failpoint !== undefined ? { failpoint: args.failpoint } : {}),
     now,
-    ...(trip.taskRev != null && args.expectedTaskRev === undefined ? { expectedTaskRev: trip.taskRev } : {}),
+    /* A refreshed candidate carries the task revision it was refreshed against; prefer it over trial.json. */
+    ...(args.expectedTaskRev === undefined && (c.taskRev ?? trip.taskRev) != null ? { expectedTaskRev: c.taskRev ?? trip.taskRev } : {}),
     ...(args.expectedTaskRev !== undefined ? { expectedTaskRev: args.expectedTaskRev } : {}),
   };
   if (!request.authorize) delete request.authorize;

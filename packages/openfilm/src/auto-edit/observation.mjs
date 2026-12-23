@@ -537,6 +537,11 @@ function readVttFile(file) {
   }
 }
 
+/** Caption paths come from film.html and may point anywhere: only files inside the project are ever read. */
+function captionFileOf(root, src) {
+  try { return fileOf(root, FILM_FILE, src); } catch { return null; }
+}
+
 /* ── subtitles ─────────────────────────────────────────────────────────────── */
 
 /**
@@ -579,8 +584,17 @@ export function findSubtitles(root, mediaRef = null) {
   tracks.forEach((track, ti) => {
     const cap = track?.captions;
     if (!cap || typeof cap.src !== 'string') return;
-    let abs;
-    try { abs = fileOf(project, FILM_FILE, cap.src); } catch { abs = join(project, cap.src.split(/[?#]/, 1)[0].replace(/^[/\\]+/, '')); }
+    const abs = captionFileOf(project, cap.src);
+    if (!abs) {
+      const rel = posix(cap.src.split(/[?#]/, 1)[0]).replace(/^\.\//, '');
+      warnings.push(`subtitle file of track ${ti} is outside the project: ${rel}`);
+      addFile({
+        path: rel, kind: 'bound', timeline: 'timeline', media: null, language: cap.srclang ?? null,
+        track: ti, captionKind: cap.kind ?? 'captions', label: cap.label ?? null,
+        exists: false, cueCount: 0, sample: [],
+      });
+      return;
+    }
     const rel = refPath(project, abs) ?? posix(cap.src.split(/[?#]/, 1)[0]).replace(/^\.\//, '');
     const factsFile = describe(abs);
     if (!factsFile.exists) warnings.push(`subtitle file of track ${ti} is missing: ${rel}`);
@@ -683,7 +697,8 @@ export async function readSnapshot(root, { taskId = null, target = 'main', probe
   for (const track of model.tracks) {
     const cap = track?.captions;
     if (cap && typeof cap.src === 'string') {
-      try { subtitleFiles.add(posix(refPath(projectRoot, fileOf(projectRoot, FILM_FILE, cap.src)) ?? cap.src)); } catch { subtitleFiles.add(posix(cap.src)); }
+      const abs = captionFileOf(projectRoot, cap.src);
+      if (abs) subtitleFiles.add(posix(refPath(projectRoot, abs) ?? cap.src));
     }
   }
   for (const path of usedPaths) {
@@ -729,6 +744,9 @@ export async function readSnapshot(root, { taskId = null, target = 'main', probe
     sourceRange: c.kind === 'still' ? null : [roundSec(c.from), roundSec(c.to)],
     timeline: [roundSec(c.at), roundSec(c.end)], speed: c.speed, disabled: c.disabled,
     visibility: c.visibility, muted: c.muted, audible: c.audible, volume: c.volume,
+    fade: c.fade ?? null,
+    style: c.raw?.style ?? null, class: c.raw?.class ?? null, attrs: c.raw?.attrs ?? null,
+    overrides: c.raw?.overrides ?? null, box: c.raw?.box ?? null, size: c.raw?.size ?? null,
   });
   const unresolvedView = (/** @type {any} */ u) => ({
     id: u.clipId, clipId: u.clipId, track: u.track, kind: u.kind, src: u.src, path: u.path ?? null,
@@ -1071,9 +1089,13 @@ function sourceCaptions(root, mediaPath) {
 }
 
 function readCaptionTrack(root, cap, trackIndex, range, neighborCues = 0) {
-  let abs;
-  try { abs = fileOf(root, FILM_FILE, cap.src); } catch { abs = join(root, String(cap.src).split(/[?#]/, 1)[0].replace(/^[/\\]+/, '')); }
-  const rel = refPath(root, abs) ?? posix(String(cap.src));
+  const rawRel = posix(String(cap.src));
+  const abs = captionFileOf(root, cap.src);
+  if (!abs) {
+    const rel = refPath(root, resolve(root, String(cap.src).split(/[?#]/, 1)[0].replace(/^[/\\]+/, ''))) ?? rawRel;
+    return { row: { track: trackIndex, file: rel, timeline: 'timeline', kind: cap.kind ?? 'captions', language: cap.srclang ?? null, label: cap.label ?? null, cues: [], neighborCues, cueCount: 0, error: rel }, missing: null, error: rel };
+  }
+  const rel = refPath(root, abs) ?? rawRel;
   if (!existsSync(abs)) return { row: { track: trackIndex, file: rel, timeline: 'timeline', kind: cap.kind ?? 'captions', language: cap.srclang ?? null, label: cap.label ?? null, cues: [], neighborCues, cueCount: 0 }, missing: rel };
   const read = readVttFile(abs);
   if (!read.vtt) return { row: { track: trackIndex, file: rel, timeline: 'timeline', kind: cap.kind ?? 'captions', language: cap.srclang ?? null, label: cap.label ?? null, cues: [], neighborCues, cueCount: 0, error: read.error }, missing: null, error: rel };
@@ -1311,7 +1333,9 @@ export async function readWindow(root, { target = 'main', timelineRange = null, 
     if (mediaPath) {
       for (const item of findSubtitles(model.root, mediaPath).items) {
         if (item.kind !== 'same-name' && item.track != null) continue;
-        const read = readVttFile(join(model.root, item.path));
+        const abs = captionFileOf(model.root, item.path);
+        if (!abs) continue;
+        const read = readVttFile(abs);
         if (!read.vtt) {
           if (item.kind === 'bound') gaps.push({ code: 'subtitles-missing', file: item.path, message: `subtitle file is missing or unreadable: ${item.path}` });
           continue;

@@ -308,13 +308,28 @@ async function runLook(rest, io, json) {
     if (typeof child.status === 'number') return child.status;
     return 1;
   }
-  if (rest.includes('--help') || rest.includes('-h')) { outLine(io, LOOK_HELP); return 0; }
+  const lookFail = (message, { code = 'usage', exitCode = 2, where = 'look' } = {}) => {
+    if (json) {
+      outLine(io, JSON.stringify(failureEnvelope('edit look', new AutoEditError(code, message, {
+        exitCode, where, data: { code, reason: where },
+      }))));
+    } else errLine(io, `openfilm look: ${message}`);
+    return exitCode;
+  };
+  if (rest.includes('--help') || rest.includes('-h')) {
+    if (json) {
+      outLine(io, JSON.stringify(cliResult({
+        command: 'edit look',
+        data: { usage: LOOK_HELP, familySchema: EDIT_CLI_SCHEMA },
+      })));
+    } else outLine(io, LOOK_HELP);
+    return 0;
+  }
   let parsed;
   try {
     parsed = nodeParseArgs({ args: rest, allowPositionals: true, options: LOOK_OPTIONS });
   } catch (e) {
-    errLine(io, `openfilm look: ${String(/** @type {Error} */ (e).message).replace(/\. To specify a positional argument.*$/s, '')}`);
-    return 2;
+    return lookFail(String(/** @type {Error} */ (e).message).replace(/\. To specify a positional argument.*$/s, ''));
   }
   const { values: o, positionals } = parsed;
   const num = (/** @type {any} */ v) => (v == null ? undefined : Number(v));
@@ -326,8 +341,7 @@ async function runLook(rest, io, json) {
   for (const [name, [lo, hi, whole]] of Object.entries(LOOK_RANGES)) {
     const v = opts[name];
     if (v === undefined || (Number.isFinite(v) && v >= lo && v <= hi && (!whole || Number.isInteger(v)))) continue;
-    errLine(io, `openfilm look: --${name} is ${whole ? 'a whole number' : 'a number'} from ${lo} to ${hi}, not ${o[name]}`);
-    return 2;
+    return lookFail(`--${name} is ${whole ? 'a whole number' : 'a number'} from ${lo} to ${hi}, not ${o[name]}`);
   }
   try {
     const fn = typeof io?.look === 'function' ? io.look : (await import('../../src/look.mjs')).look;
@@ -336,11 +350,15 @@ async function runLook(rest, io, json) {
     if (result?.ok === false) return result.usage ? 2 : 1;
     return 0;
   } catch (e) {
-    errLine(io, `openfilm look: ${e instanceof Error ? e.message : String(e)}`);
+    const message = e instanceof Error ? e.message : String(e);
+    let usage = false;
     try {
       const { UsageError } = await import('../../src/shared.mjs');
-      return e instanceof UsageError ? 2 : 1;
-    } catch { return 1; }
+      usage = e instanceof UsageError;
+    } catch { usage = false; }
+    if (json) return lookFail(message, { code: usage ? 'usage' : 'look-failed', exitCode: usage ? 2 : 1 });
+    errLine(io, `openfilm look: ${message}`);
+    return usage ? 2 : 1;
   }
 }
 
@@ -371,7 +389,7 @@ export function parseEditArgs(argv = []) {
     apply: { values: [...COMMON_VALUES], flags: ['rebase', 'dry-run', 'json'], allowPositionals: true },
     diff: { values: ['base-hash', 'base-rev', 'task', 'task-id', 'candidate-id'], flags: ['json'], allowPositionals: true },
     gate: { values: ['base-hash', 'base-rev', 'task', 'task-id', 'candidate-id'], flags: ['json'], allowPositionals: true },
-    undo: { values: ['base-hash', 'op-id', 'confirm', 'note'], flags: ['json'], allowPositionals: true },
+    undo: { values: ['base-hash', 'op-id', 'confirm', 'note', 'task', 'task-id', 'candidate-id'], flags: ['json'], allowPositionals: true },
     log: { flags: ['json'], allowPositionals: true },
     add: { values: COMMON_VALUES, flags: [...COMMON_FLAGS, 'json'], allowPositionals: true },
     move: { values: [...COMMON_VALUES, 'at', 'track'], flags: [...COMMON_FLAGS, 'ripple', 'json'], allowPositionals: true },
@@ -434,6 +452,16 @@ export async function editCli(argv = [], io = {}) {
     const root = findProjectRoot(cwd);
     /** Controlled writes go through Studio when no legacy injected host is present. */
     let clientPromise = null;
+    const clientOptions = () => ({
+      projectRoot: root, cwd,
+      ...(io?.env !== undefined ? { env: io.env } : {}),
+      ...(typeof io?.home === 'string' ? { home: io.home } : {}),
+      ...(typeof io?.fetchImpl === 'function' ? { fetchImpl: io.fetchImpl } : {}),
+      ...(typeof io?.requestTimeoutMs === 'number' ? { timeoutMs: io.requestTimeoutMs } : {}),
+      ...(typeof io?.discoveryTimeoutMs === 'number' ? { discoveryTimeoutMs: io.discoveryTimeoutMs } : {}),
+      ...(Number.isInteger(io?.retries) ? { retries: io.retries } : {}),
+      ...(typeof io?.pidAlive === 'function' ? { pidAlive: io.pidAlive } : {}),
+    });
     const usesHostClient = () => Boolean(io?.hostClient) || !resolveHost(io);
     const hostClient = async () => {
       if (io?.hostClient) {
@@ -441,20 +469,11 @@ export async function editCli(argv = [], io = {}) {
         if (!client || typeof client.request !== 'function') throw usage('hostClient must provide request(route, body)', 'hostClient');
         return client;
       }
-      if (!clientPromise) {
-        clientPromise = createHostClient({
-          projectRoot: root, cwd,
-          ...(io?.env !== undefined ? { env: io.env } : {}),
-          ...(typeof io?.home === 'string' ? { home: io.home } : {}),
-          ...(typeof io?.fetchImpl === 'function' ? { fetchImpl: io.fetchImpl } : {}),
-          ...(typeof io?.requestTimeoutMs === 'number' ? { timeoutMs: io.requestTimeoutMs } : {}),
-          ...(typeof io?.discoveryTimeoutMs === 'number' ? { discoveryTimeoutMs: io.discoveryTimeoutMs } : {}),
-          ...(Number.isInteger(io?.retries) ? { retries: io.retries } : {}),
-          ...(typeof io?.pidAlive === 'function' ? { pidAlive: io.pidAlive } : {}),
-        });
-      }
+      if (!clientPromise) clientPromise = createHostClient(clientOptions());
       return clientPromise;
     };
+    /** Read-only report client: never creates or rewrites the Studio key in OPENFILM_HOME. */
+    const readOnlyHostClient = async () => (io?.hostClient ? hostClient() : createHostClient({ ...clientOptions(), readOnly: true }));
     /** @type {any} */
     let data;
     /** @type {string} */
@@ -541,7 +560,7 @@ export async function editCli(argv = [], io = {}) {
         let hostInfo = { available: Boolean(resolveHost(io)) };
         if (usesHostClient()) {
           try {
-            const client = await hostClient();
+            const client = await readOnlyHostClient();
             hostInfo = typeof client.report === 'function'
               ? await client.report()
               : { available: Boolean(client.host) };
@@ -576,6 +595,8 @@ export async function editCli(argv = [], io = {}) {
     } else if (sub === 'undo') {
       const opts = parsedOpts;
       if (opts._.length !== 1) throw usage('undo needs exactly one <opId> argument', 'opId', opts._);
+      const undoTaskId = normalizeTaskFlags(opts);
+      const undoCandidateId = opts['candidate-id'] ?? null;
       if (usesHostClient()) {
         const client = await hostClient();
         /** @type {Record<string, any>} */
@@ -584,11 +605,15 @@ export async function editCli(argv = [], io = {}) {
         if (opts['base-hash'] !== undefined) body.baseHash = opts['base-hash'];
         if (opts.confirm !== undefined) body.confirm = opts.confirm;
         if (opts.note !== undefined) body.note = opts.note;
+        if (undoTaskId !== null) body.taskId = undoTaskId;
+        if (undoCandidateId !== null) body.candidateId = undoCandidateId;
         data = unwrapHostResult(await client.request('auto-edit/edit/undo', body));
       } else {
         data = await runUndo(root, {
           io, command, targetOpId: opts._[0], newOpId: opts['op-id'] ?? null,
           requestedBaseHash: opts['base-hash'] ?? null, confirm: opts.confirm ?? null, note: opts.note ?? null, now,
+          ...(undoTaskId !== null ? { taskId: undoTaskId } : {}),
+          ...(undoCandidateId !== null ? { candidateId: undoCandidateId } : {}),
         });
       }
       human = humanWrite(data);

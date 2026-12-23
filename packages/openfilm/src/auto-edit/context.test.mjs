@@ -8,7 +8,7 @@ import { AutoEditError, filmHashOf, sha256Hex } from './core.mjs';
 import { createTask } from './tasks.mjs';
 import { readSnapshot } from './observation.mjs';
 import {
-  DEFAULT_BUDGET, INCREMENTAL_BUDGET, FIELDS, formatContext, projectContext, materialContext, encodeCursor, projectProjection,
+  DEFAULT_BUDGET, INCREMENTAL_BUDGET, FIELDS, formatContext, projectContext, materialContext, encodeCursor, decodeCursor, projectProjection,
 } from './context.mjs';
 
 const TAKE_SHA = 'a'.repeat(64);
@@ -845,4 +845,50 @@ test('materialContext projects FIELDS.material, unifies page metadata and honour
   assert.equal(tiny.page.omitted, 2);
   assert.ok(tiny.nextActions.includes('reduce-fields-or-raise-budget'), `nextActions: ${tiny.nextActions}`);
   assert.ok(tiny.bytes <= 80);
+});
+
+test('projectContext since reports clip volume/style changes and taskRev-only changes, and resets on deps changes', async (t) => {
+  const { root, taskId } = await richProject(t, { withTask: true });
+  const first = await projectContext(root, { taskId });
+
+  /* a clip volume/style-only change must yield diff items instead of an empty report */
+  const changed = structuredClone(FILM_VALUE);
+  changed.tracks[0].clips[0].volume = 0.4;
+  changed.tracks[0].clips[0].style = 'opacity: 0.5';
+  await writeFile(join(root, 'film.html'), filmHtml(changed));
+  const delta = await projectContext(root, { taskId, since: first.cursor });
+  assert.ok(delta.changes, 'expected a change report for a clip volume/style edit');
+  const clipItem = delta.changes.items.find((i) => i.object === 'clip:0:other');
+  assert.ok(clipItem, `expected clip:0:other in ${JSON.stringify(delta.changes.items.map((i) => i.object))}`);
+  assert.ok(clipItem.fields.includes('volume'), JSON.stringify(clipItem.fields));
+  assert.ok(clipItem.fields.includes('style'), JSON.stringify(clipItem.fields));
+  assert.notEqual(clipItem.old.volume, 0.4);
+  assert.equal(clipItem.new.volume, 0.4);
+
+  /* a taskRev-only change yields a task item */
+  const second = await projectContext(root, { taskId });
+  const taskFile = join(root, '.film', 'auto-edit', 'tasks', taskId, 'task.json');
+  const task = JSON.parse(await readFile(taskFile, 'utf8'));
+  const oldRev = task.taskRev;
+  task.taskRev = Number(task.taskRev) + 1;
+  await writeFile(taskFile, JSON.stringify(task));
+  const taskDelta = await projectContext(root, { taskId, since: second.cursor });
+  assert.ok(taskDelta.changes, 'expected a change report for a taskRev-only edit');
+  const taskItem = taskDelta.changes.items.find((i) => i.object === 'task');
+  assert.ok(taskItem, JSON.stringify(taskDelta.changes.items));
+  assert.deepEqual(taskItem.fields, ['taskRev']);
+  assert.equal(taskItem.old.taskRev, oldRev);
+  assert.equal(taskItem.new.taskRev, Number(oldRev) + 1);
+
+  /* a depsHash or snapshotId change with an unchanged film resets with deps-changed instead of an empty diff */
+  const third = await projectContext(root, { taskId });
+  const dec = decodeCursor(third.cursor);
+  assert.ok(dec && typeof dec === 'object');
+  const depsReset = await projectContext(root, { taskId, since: encodeCursor({ ...dec, depsHash: 'changed-deps-hash' }) });
+  assert.equal(depsReset.changes, null);
+  assert.equal(depsReset.resetReason, 'deps-changed');
+  assert.ok(depsReset.warnings.some((w) => w.code === 'cursor-reset' && w.resetReason === 'deps-changed'));
+  const snapReset = await projectContext(root, { taskId, since: encodeCursor({ ...dec, snapshotId: 'other-snapshot' }) });
+  assert.equal(snapReset.changes, null);
+  assert.equal(snapReset.resetReason, 'deps-changed');
 });
