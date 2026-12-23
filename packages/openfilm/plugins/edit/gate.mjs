@@ -152,6 +152,7 @@ export async function prepareAuthorization({
   const opsHash = opsHashOf(ops);
   const token = destructive.length ? confirmToken(baseHash, ops) : null;
   const baseActor = actorFromEnv(env, io);
+  const hostPolicyRev = typeof io?.policyRev === 'string' && io.policyRev ? io.policyRev : null;
   const warnings = [];
   for (const w of autonomy.warnings ?? []) warnings.push(typeof w === 'string' ? w : (w?.code ?? w?.message ?? 'autonomy-warning'));
 
@@ -165,7 +166,7 @@ export async function prepareAuthorization({
     destructive,
     confirm: { required: Boolean(token), token, supplied: suppliedConfirm ?? null, matched: Boolean(token) && suppliedConfirm === token },
     mode: autonomy.mode,
-    policy: { mode: autonomy.mode, settingsHash: autonomy.settingsHash },
+    policy: { mode: autonomy.mode, settingsHash: autonomy.settingsHash, ...(hostPolicyRev ? { policyRev: hostPolicyRev } : {}) },
     budget: policyBudget,
     actor: baseActor,
     taskId,

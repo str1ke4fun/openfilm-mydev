@@ -950,11 +950,12 @@ export async function previewTarget(root, opts = {}) {
         pushReason({ dimension: 'target', code: 'target-hash-mismatch', message: `renderer target hash ${String(th)} does not match requested target ${view.filmHash}`, mode: m });
       }
       if (Array.isArray(raw.actualRange)) {
+        const expectedRange = Array.isArray(actualRange) ? actualRange : requestedRange;
         const same = raw.actualRange.length === 2
-          && Math.abs(Number(raw.actualRange[0]) - requestedRange[0]) < 1e-6
-          && Math.abs(Number(raw.actualRange[1]) - requestedRange[1]) < 1e-6;
+          && Math.abs(Number(raw.actualRange[0]) - expectedRange[0]) < 1e-6
+          && Math.abs(Number(raw.actualRange[1]) - expectedRange[1]) < 1e-6;
         if (!same && raw.rangeOverride !== true) {
-          pushReason({ dimension: 'range', code: 'range-mismatch', message: `renderer window [${raw.actualRange.join(', ')}] does not match requested [${requestedRange.join(', ')}]`, mode: m });
+          pushReason({ dimension: 'range', code: 'range-mismatch', message: `renderer window [${raw.actualRange.join(', ')}] does not match requested [${expectedRange.join(', ')}]`, mode: m });
         }
       }
     }
@@ -1006,8 +1007,7 @@ export async function previewTarget(root, opts = {}) {
   };
   const normalizedClaimed = !rendererMissing && normalizedRequested && mm === 'full-mix'
     && fullMixModes.length > 0
-    && fullMixModes.every((m) => rawClaimOf(m) !== false)
-    && fullMixModes.some((m) => rawClaimOf(m) === true || rawClaimOf(m) === undefined);
+    && fullMixModes.every((m) => rawClaimOf(m) === true);
   const comparableToExport = normalizedClaimed && mm === 'full-mix' && normalizedRequested === true
     && cap.depsStatus === 'complete' && cap.overall === 'exact' && effectiveOverall === 'exact' && status === 'exact';
   cap.dimensions.mix = {

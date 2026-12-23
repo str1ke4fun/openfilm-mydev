@@ -1392,3 +1392,88 @@ test('keysEqual compares keys without exposing equality by length or content', (
   assert.equal(keysEqual(PERSON_KEY, PERSON_KEY.slice(0, 10)), false);
   assert.equal(keysEqual(null, PERSON_KEY), false);
 });
+
+test('request() refuses redirected Studio responses and maps them to a non-retryable host-error', async (t) => {
+  const home = tempDir(t, 'home');
+  const project = tempProject(t);
+  const studio = await startStudio({
+    home,
+    projects: [{ id: 'p1', path: project }],
+    handler: ({ req, res }) => {
+      if (req.url.endsWith('/auto-edit/edit/apply')) {
+        res.writeHead(302, { location: 'http://127.0.0.1:9/steal' });
+        res.end();
+        return true;
+      }
+      return false;
+    },
+  });
+  t.after(() => studio.close());
+  prepareHome(home, studio.origin);
+  const client = await createHostClient({
+    home, projectRoot: project, env: {}, fetchImpl: fetch, timeoutMs: 2000, discoveryTimeoutMs: 500,
+  });
+  await assert.rejects(() => client.request('auto-edit/edit/apply', { opId: 'op-redirect', ops: [] }), (err) => {
+    assert.ok(err instanceof AutoEditError);
+    assert.equal(err.code, 'host-error');
+    assert.equal(err.exitCode, 1);
+    assert.equal(err.retryable, false);
+    assert.equal(err.where, 'host');
+    assert.equal(err.data.code, 'host-error');
+    assert.equal(err.data.reason, 'redirect-blocked');
+    assert.equal(err.data.opId, 'op-redirect');
+    assert.deepEqual(err.data.nextActions, ['run-auto-edit-doctor']);
+    assertNoSecret(err, 'redirect error');
+    return true;
+  });
+  assertNoSecret(await client.report(), 'report after redirect');
+});
+
+test('dryRun only bypasses protocol gating on the edit apply/undo routes and only when it is boolean true', async (t) => {
+  const home = tempDir(t, 'home');
+  const project = tempProject(t);
+  const seen = [];
+  const studio = await startStudio({
+    home,
+    health: { protocol: 'openfilm.auto-edit/2', version: cliPackageVersion() },
+    projects: [{ id: 'p1', path: project }],
+    handler: ({ entry, send }) => {
+      if (entry.url.endsWith('/auto-edit/edit/apply')) {
+        seen.push(entry);
+        send(200, envelope({ dryRun: true, mode: 'copilot', policyRev: 'rev-1', actor: { kind: 'agent', id: 'cli' }, budget: { maxDestructiveOps: 0 } }));
+        return true;
+      }
+      if (entry.url.endsWith('/auto-edit/tasks')) {
+        seen.push(entry);
+        send(200, envelope({ taskId: 't1' }));
+        return true;
+      }
+      return false;
+    },
+  });
+  t.after(() => studio.close());
+  prepareHome(home, studio.origin);
+  const client = await createHostClient({
+    home, projectRoot: project, env: {}, fetchImpl: fetch, timeoutMs: 2000, discoveryTimeoutMs: 500,
+  });
+  /* apply dryRun:true reaches HTTP on a protocol mismatch */
+  const dry = await client.request('auto-edit/edit/apply', { ops: [], dryRun: true }).catch((e) => e);
+  assert.notEqual(dry.code, 'host-protocol-incompatible');
+  assert.equal(seen.some((e) => e.url.endsWith('/auto-edit/edit/apply')), true);
+
+  /* non-edit routes cannot opt out with dryRun, and a truthy non-boolean dryRun does not count */
+  const before = seen.length;
+  await assert.rejects(() => client.request('auto-edit/tasks', { dryRun: true, goal: 'x' }), (err) => {
+    assert.equal(err.code, 'host-protocol-incompatible');
+    return true;
+  });
+  await assert.rejects(() => client.request('auto-edit/edit/apply', { ops: [], dryRun: 'true' }), (err) => {
+    assert.equal(err.code, 'host-protocol-incompatible');
+    return true;
+  });
+  await assert.rejects(() => client.request('auto-edit/edit/undo', { dryRun: 1, undoOf: 'op1' }), (err) => {
+    assert.equal(err.code, 'host-protocol-incompatible');
+    return true;
+  });
+  assert.equal(seen.length, before, 'blocked requests must not reach HTTP');
+});

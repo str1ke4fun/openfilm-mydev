@@ -172,7 +172,7 @@ export function readDelegationRecord(projectId, options = {}) {
  * Revisions are strictly monotonic per projectId (starting at 1) and never reset; a revoke is just a write with
  * mode 'copilot', so the record stays present and the revision keeps increasing.
  * @param {{ projectId: string, root: string, mode?: 'copilot' | 'autopilot', budget?: Record<string, number | null> }} patch
- * @param {{ home?: string, now?: number | Date | string }} [options]
+ * @param {{ home?: string, now?: number | Date | string, settingsHash?: string }} [options]
  */
 export async function writeDelegationRecord({ projectId, root, mode, budget } = /** @type {any} */ ({}), options = {}) {
   requireProjectId(projectId);
@@ -195,7 +195,9 @@ export async function writeDelegationRecord({ projectId, root, mode, budget } = 
   const rawBudget = budget === undefined ? previous?.budget : budget;
   const finalBudget = normalizeBudgetForRecord(rawBudget);
   const realPath = canonicalProjectPath(root);
-  const settingsHash = autonomySettingsHash({ mode: finalMode, budget: finalBudget });
+  const settingsHash = typeof options.settingsHash === 'string' && options.settingsHash
+    ? options.settingsHash
+    : autonomySettingsHash({ mode: finalMode, budget: finalBudget });
   const revision = previousRevision + 1;
   const updatedAt = typeof options.now === 'string' && options.now
     ? options.now

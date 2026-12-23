@@ -170,6 +170,20 @@ test('observe help documents every subcommand flag and is available before or af
   assert.match(unknown.err, /unknown observe command/);
 });
 
+test('observe --help --json emits a cli-result envelope naming the command', async () => {
+  const top = await run(['--help', '--json']);
+  assert.equal(top.code, 0);
+  assert.equal(top.json.schema, 'openfilm.cli-result/2');
+  assert.equal(top.json.command, 'observe');
+  assert.equal(top.json.ok, true);
+  assert.equal(top.json.data.usage, renderHelp('observe'));
+  const sub = await run(['sources', '--help', '--json']);
+  assert.equal(sub.code, 0);
+  assert.equal(sub.json.command, 'observe sources');
+  assert.equal(sub.json.ok, true);
+  assert.equal(sub.json.data.usage, renderHelp('observe'));
+});
+
 test('observe usage errors name the addressed command and exit 2 in JSON and text modes', async (t) => {
   const dir = await project(t, { 'film.html': filmHtml(DOOR) });
   const jsonErr = await run(['snapshot', '--project', dir, '--bogus', '--json']);

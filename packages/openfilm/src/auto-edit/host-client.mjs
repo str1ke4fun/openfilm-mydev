@@ -349,6 +349,14 @@ async function readJsonResponse(res) {
   }
 }
 
+/** Origin of an http(s) URL, or null when it cannot be parsed. */
+function originOfUrl(/** @type {string} */ value) {
+  try {
+    const parsed = new URL(value);
+    return parsed.origin === 'null' ? null : parsed.origin;
+  } catch { return null; }
+}
+
 /** Fetch with both an AbortSignal and a Promise.race deadline so injected fetchImpls that ignore signals time out. */
 async function fetchWithTimeout(fetchImpl, url, init, timeoutMs) {
   const ms = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : REQUEST_TIMEOUT_MS;
@@ -380,10 +388,22 @@ async function fetchWithTimeout(fetchImpl, url, init, timeoutMs) {
     }, ms);
   });
   try {
+    /* Never follow redirects: the x-studio-key header must not be replayed to another origin. `manual` returns the
+       3xx response itself so it is classified as a redirect rather than an opaque network failure. */
     const response = await Promise.race([
-      Promise.resolve().then(() => fetchImpl(url, { ...init, signal })),
+      Promise.resolve().then(() => fetchImpl(url, { ...init, redirect: 'manual', signal })),
       deadline,
     ]);
+    const responseUrl = typeof response?.url === 'string' ? response.url : '';
+    const status = Number(response?.status);
+    const location = typeof response?.headers?.get === 'function' ? response.headers.get('location') : null;
+    const isRedirectStatus = status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
+    if (response?.type === 'opaqueredirect' || response?.redirected === true || isRedirectStatus || location
+      || (responseUrl && originOfUrl(responseUrl) !== originOfUrl(url))) {
+      const error = new Error(`refusing redirected response for ${url}`);
+      error.name = 'RedirectBlockedError';
+      throw error;
+    }
     return response;
   } catch (error) {
     if (timedOut || isTimeoutError(error)) throw timeoutError();
@@ -696,9 +716,10 @@ function mapServerError({ status, json, text, parseError, routeLabel, opId, stat
   const rawErr = body?.error;
   const errObj = isRecord(rawErr) ? rawErr : null;
   const strErr = typeof rawErr === 'string' ? rawErr : null;
-  const upstreamCodeRaw = (errObj && typeof errObj.code === 'string' && errObj.code)
+  const rawUpstreamCode = (errObj && typeof errObj.code === 'string' && errObj.code)
     || (body && typeof body.code === 'string' && body.code)
     || null;
+  const upstreamCodeRaw = rawUpstreamCode === null ? null : redactString(rawUpstreamCode, secrets);
   const rawMessage = (errObj && typeof errObj.message === 'string' && errObj.message)
     || strErr
     || (body && typeof body.message === 'string' && body.message)
@@ -706,7 +727,8 @@ function mapServerError({ status, json, text, parseError, routeLabel, opId, stat
     || (parseError ? `invalid response (${parseError})` : '')
     || '';
   const message = redactString(rawMessage, secrets);
-  const upstreamWhere = errObj && typeof errObj.where === 'string' ? errObj.where : (body && typeof body.where === 'string' ? body.where : null);
+  const rawUpstreamWhere = errObj && typeof errObj.where === 'string' ? errObj.where : (body && typeof body.where === 'string' ? body.where : null);
+  const upstreamWhere = rawUpstreamWhere === null ? null : redactString(rawUpstreamWhere, secrets);
   const upstreamExit = errObj && Number.isInteger(errObj.exitCode) ? errObj.exitCode
     : (body && Number.isInteger(body.exitCode) ? body.exitCode : null);
   const upstreamRetryable = Boolean((errObj && errObj.retryable === true) || (body && body.retryable === true));
@@ -865,6 +887,12 @@ async function authedJson(state, { url, method = 'GET', body, timeoutMs, retries
       const causeMessage = errorMessageOf(error);
       if (error && /** @type {any} */ (error).name === 'FetchUnavailableError') {
         throw state.discoveryError ?? hostUnavailable('no-host', causeMessage, { cause: 'fetch-unavailable' });
+      }
+      if (error && /** @type {any} */ (error).name === 'RedirectBlockedError') {
+        throw new AutoEditError('host-error', `Studio redirected ${routeLabel}; refusing to follow a redirect from the host`, {
+          exitCode: 1, retryable: false, where: 'host',
+          data: { code: 'host-error', reason: 'redirect-blocked', ...(opId ? { opId } : {}), nextActions: ['run-auto-edit-doctor'] },
+        });
       }
       if (networkFailures < maxRetries) { networkFailures += 1; continue; }
       throw networkUnavailableError({ timeout, causeMessage, routeLabel, opId, idempotent, secrets: state.secrets });
@@ -1081,7 +1109,9 @@ async function doRequest(state, route, body, opts = {}) {
     });
   }
   // Read-only requests continue on a protocol mismatch; any write or non-dry-run mutation fails closed before HTTP.
-  const readOnlyRequest = method === 'GET' || method === 'HEAD' || (isRecord(body) && body.dryRun === true);
+  // `dryRun` only makes a request read-only on the two edit routes that implement it; elsewhere it is ignored.
+  const dryRunRoute = normalizedRoute === 'auto-edit/edit/apply' || normalizedRoute === 'auto-edit/edit/undo';
+  const readOnlyRequest = method === 'GET' || method === 'HEAD' || (dryRunRoute && isRecord(body) && body.dryRun === true);
   if (!readOnlyRequest && protocolInfoOfHost(state.host).status !== 'compatible') {
     throw protocolBlockedError(state.host);
   }
@@ -1115,24 +1145,24 @@ function successResult(body, hostInfo, secrets) {
 
 /** Report error summary for `report()`: redacted, includes details.reason and non-empty nextActions. */
 function reportError(error, secrets) {
-  const data = isRecord(error?.data) ? error.data : {};
-  const dataDetails = isRecord(data.details) ? data.details : {};
-  const reason = typeof data.reason === 'string' && data.reason ? data.reason
-    : (typeof dataDetails.reason === 'string' && dataDetails.reason ? dataDetails.reason
-      : (error?.code === 'host-project-mismatch' ? 'project-mismatch' : 'no-host'));
-  const nextActions = Array.isArray(data.nextActions) && data.nextActions.length
-    ? redactDeep(data.nextActions, secrets)
+  const safeData = redactDeep(isRecord(error?.data) ? error.data : {}, secrets);
+  const dataDetails = isRecord(safeData.details) ? safeData.details : {};
+  const code = redactString(error?.code ?? 'host-error', secrets);
+  const fallbackReason = code === 'host-project-mismatch' ? 'project-mismatch' : (code === 'host-unavailable' ? 'no-host' : code);
+  const reason = typeof safeData.reason === 'string' && safeData.reason ? safeData.reason
+    : (typeof dataDetails.reason === 'string' && dataDetails.reason ? dataDetails.reason : fallbackReason);
+  const nextActions = Array.isArray(safeData.nextActions) && safeData.nextActions.length
+    ? safeData.nextActions
     : redactDeep(HOST_UNAVAILABLE_NEXT_ACTIONS, secrets);
-  const safeData = redactDeep(data, secrets);
   return {
-    code: error?.code ?? 'host-error',
+    code,
     message: redactString(errorMessageOf(error), secrets),
     exitCode: Number.isInteger(error?.exitCode) ? error.exitCode : 1,
     retryable: Boolean(error?.retryable),
-    where: error?.where ?? 'host',
+    where: typeof error?.where === 'string' ? redactString(error.where, secrets) : 'host',
     ...(error?.expected !== undefined ? { expected: redactDeep(error.expected, secrets) } : (safeData.expected !== undefined ? { expected: safeData.expected } : {})),
     ...(error?.actual !== undefined ? { actual: redactDeep(error.actual, secrets) } : (safeData.actual !== undefined ? { actual: safeData.actual } : {})),
-    ...(safeData.reason !== undefined ? { reason: safeData.reason } : { reason }),
+    ...(typeof safeData.reason === 'string' && safeData.reason ? { reason: safeData.reason } : { reason }),
     ...(Array.isArray(safeData.projects) ? { projects: safeData.projects } : {}),
     details: { ...(isRecord(safeData.details) ? safeData.details : {}), ...(reason ? { reason } : {}) },
     nextActions,

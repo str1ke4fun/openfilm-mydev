@@ -755,3 +755,43 @@ test('T6 propose, edit diff, apply and commitFilm receipt share the same changed
     assert.deepEqual(changedFromReceiptDiff(applied.receipt.diff).map(pick), expected);
   } finally { await rm(editRoot, { recursive: true, force: true }); }
 });
+
+test('planUndo reverses track reorders and props trackOrder, and blocks when tracks changed later', () => {
+  const v0 = baseValue();
+  const html = filmHtml(v0, baseHtml);
+  for (const ops of [
+    [{ op: 'reorder', from: 0, to: 1 }],
+    [{ op: 'props', edits: [{ prop: 'trackOrder', value: { from: 0, to: 1 } }] }],
+  ]) {
+    const v1 = readFilmFile(filmHtml(applyOps(structuredClone(v0), ops), html)).value;
+    assert.equal(v1.tracks[0].clips[0].id, 'a2', JSON.stringify(ops));
+    assert.equal(v1.tracks[1].clips[0].id, 'face');
+    assert.equal(undoMatchesBefore(v0, v1, v1), false, 'a reordered film does not match before');
+    const plan = planUndo({ currentValue: v1, targetOp: { ops, beforeValue: v0, afterValue: v1 } });
+    assert.deepEqual(plan.blocked, [], JSON.stringify(ops));
+    assert.ok(plan.ops.some((o) => o.op === 'reorder'), `reorder inverse planned for ${JSON.stringify(ops)}`);
+    const applied = applyInverse(v1, plan);
+    assert.equal(applied.blocked, undefined, JSON.stringify(ops));
+    assert.deepEqual(applied.value.tracks.map((t) => (t.clips ?? []).map((c) => c.id)), [['face', 'door'], ['a2'], []]);
+    assert.ok(undoMatchesBefore(v0, v1, applied.value));
+  }
+
+  /* later unrelated caption track added after the reorder: undo restores the swapped lanes and keeps the new lane */
+  const ops = [{ op: 'reorder', from: 0, to: 1 }];
+  const v1 = readFilmFile(filmHtml(applyOps(structuredClone(v0), ops), html)).value;
+  const v2 = readFilmFile(filmHtml(applyOps(structuredClone(v1), [{ op: 'captions', at: 3, captions: { src: 'captions/en.vtt' } }]), html)).value;
+  const plan = planUndo({ currentValue: v2, targetOp: { ops, beforeValue: v0, afterValue: v1 } });
+  assert.deepEqual(plan.blocked, []);
+  const out = applyInverse(v2, plan).value;
+  assert.equal(out.tracks[0].clips[0].id, 'face');
+  assert.equal(out.tracks[1].clips[0].id, 'a2');
+  assert.ok(out.tracks.some((t) => t.captions?.src === 'captions/en.vtt'));
+  assert.ok(undoMatchesBefore(v0, v1, out));
+
+  /* a later clip move to another lane blocks the undo and leaves the film untouched */
+  const moved = readFilmFile(filmHtml(applyOps(structuredClone(v1), [{ op: 'props', edits: [{ clip: 'face', prop: 'track', value: 2 }] }]), html)).value;
+  const blockedPlan = planUndo({ currentValue: moved, targetOp: { ops, beforeValue: v0, afterValue: v1 } });
+  assert.equal(blockedPlan.canUndo, false);
+  assert.ok(blockedPlan.blocked.some((b) => b.reason === 'track-order-changed'));
+  assert.equal(applyInverse(moved, blockedPlan).value, moved);
+});

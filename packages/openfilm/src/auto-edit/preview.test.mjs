@@ -577,3 +577,60 @@ test('preview caches renderer metadata, reuses verified hits, rejects mismatched
     assert.notEqual(b.cacheKey, b2.cacheKey);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test('normalized claim needs a verified full-mix output with an explicit claim and beyond-duration actualRange is checked against the clamped window', async () => {
+  const root = await project();
+  try {
+    await makeCandidate(root, 'cA', sampleHtml);
+    const writeMix = async (ctx) => {
+      const file = join(ctx.cacheDir, ctx.mode, `${ctx.mode}.bin`);
+      await mkdir(join(ctx.cacheDir, ctx.mode), { recursive: true });
+      await writeFile(file, 'mix', 'utf8');
+      return file;
+    };
+
+    /* local-mix with a normalized flag is not a full-mix normalized claim */
+    const local = await previewTarget(root, {
+      target: 'main', mode: 'mix', mixMode: 'local-mix', normalized: true, now: 3100,
+      render: async (ctx) => ({ files: [await writeMix(ctx)], precision: 'normalized', normalized: true }),
+    });
+    assert.equal(local.status, 'exact');
+    assert.equal(local.capability.dimensions.mix.normalized, false);
+    assert.equal(local.capability.dimensions.mix.normalizedClaimed, false);
+    assert.equal(local.capability.dimensions.mix.comparableToExport, false);
+
+    /* a full-mix output without an explicit normalized boolean is not claimed as normalized */
+    const noClaim = await previewTarget(root, {
+      target: 'main', mode: 'mix', mixMode: 'full-mix', normalized: true, now: 3101,
+      render: async (ctx) => ({ files: [await writeMix(ctx)], precision: 'normalized' }),
+    });
+    assert.equal(noClaim.status, 'exact');
+    assert.equal(noClaim.capability.dimensions.mix.normalizedClaimed, false);
+    assert.equal(noClaim.capability.dimensions.mix.normalized, false);
+
+    /* a request past the film's duration is clamped; a renderer reporting the unclamped range is a mismatch */
+    const clamped = await previewCandidate(root, {
+      candidateId: 'cA', mode: 'sheet', now: 3102, timelineRange: '0:9999',
+      render: async (ctx) => {
+        const file = join(ctx.cacheDir, ctx.mode, `${ctx.mode}.png`);
+        await mkdir(join(ctx.cacheDir, ctx.mode), { recursive: true });
+        await writeFile(file, 'r', 'utf8');
+        return { files: [file], actualRange: [0, 9999] };
+      },
+    });
+    assert.equal(clamped.status, 'partial');
+    assert.ok(clamped.reasons.some((r) => r.dimension === 'range' && r.code === 'range-mismatch'), JSON.stringify(clamped.reasons));
+
+    /* an explicit rangeOverride keeps the renderer's wider window acceptable */
+    const overridden = await previewCandidate(root, {
+      candidateId: 'cA', mode: 'sheet', now: 3103, timelineRange: '0:9999',
+      render: async (ctx) => {
+        const file = join(ctx.cacheDir, ctx.mode, `${ctx.mode}.png`);
+        await mkdir(join(ctx.cacheDir, ctx.mode), { recursive: true });
+        await writeFile(file, 'r2', 'utf8');
+        return { files: [file], actualRange: [0, 9999], rangeOverride: true };
+      },
+    });
+    assert.equal(overridden.reasons.some((r) => r.code === 'range-mismatch'), false, JSON.stringify(overridden.reasons));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

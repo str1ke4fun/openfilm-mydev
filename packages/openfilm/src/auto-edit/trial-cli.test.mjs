@@ -61,7 +61,7 @@ async function project() {
 
 async function makeTask(root, now = Date.UTC(2026, 11, 17, 8, 0, 0)) {
   const created = await createTask(root, {
-    schema: TASK_INPUT_SCHEMA, originRef: 'turn-1', goal: 'Tighten the opening', scope: { axis: 'timeline', range: [8, 11] },
+    schema: TASK_INPUT_SCHEMA, originRef: 'turn-1', goal: 'Tighten the opening', scope: { axis: 'timeline', range: [0, 12] },
     requirements: [{ id: 'voice', kind: 'preserve-audio', clip: 'a2', range: [8, 11] }],
     preferences: [], deliverables: [{ kind: 'project' }],
   }, { now });
@@ -623,6 +623,13 @@ test('trial commit needs a host, records through the ledger, replays idempotentl
     const again = await run(root, ['commit', 'cMove', '--op-id', 'op_c2']);
     assert.equal(again.code, 1);
     assert.equal(again.env.error.code, 'candidate-committed');
+    /* offline (no injected host, no Studio) replay of a committed candidate with another opId is candidate-committed, never a write */
+    const againOffline = await run(root, ['commit', 'cMove', '--op-id', 'op_c3']);
+    assert.equal(againOffline.code, 1);
+    assert.equal(againOffline.env.error.code, 'candidate-committed');
+    assert.equal(againOffline.env.error.details.opId, 'op_c1');
+    assert.equal(await readFile(join(root, 'film.html'), 'utf8'), candidateFilm);
+    assert.equal((await ledgerOf(root)).length, 1);
 
     const cA = await run(root, ['propose', 'tr1', '--ops', 'a.json', '--candidate-id', 'cA']);
     assert.equal(cA.code, 0, JSON.stringify(cA.env?.error));
@@ -940,6 +947,7 @@ test('host-client routing: commit and replay send the complete body to Studio, u
     /* undo: a factory hostClient routes to edit/undo with the trial.undo action and options */
     const undone = await run(root, [
       'undo', 'op_host_c1', '--op-id', 'undo_host', '--base-hash', BASE_HASH, '--confirm', 'tok_1', '--note', 'revert',
+      '--task-id', 'task_1', '--candidate-id', 'cand_1',
     ], { hostClient: async () => client });
     assert.equal(undone.code, 0, JSON.stringify(undone.env?.error));
     assert.equal(undone.env.command, 'trial undo');
@@ -951,6 +959,7 @@ test('host-client routing: commit and replay send the complete body to Studio, u
     assert.equal(requests[2].route, 'auto-edit/edit/undo');
     assert.deepEqual(requests[2].body, {
       action: 'trial.undo', undoOf: 'op_host_c1', newOpId: 'undo_host', baseHash: BASE_HASH, confirm: 'tok_1', note: 'revert',
+      taskId: 'task_1', candidateId: 'cand_1',
     });
     assert.equal((await filmOf(root)).hash, BASE_HASH);
     assert.equal((await ledgerOf(root)).length, 0);

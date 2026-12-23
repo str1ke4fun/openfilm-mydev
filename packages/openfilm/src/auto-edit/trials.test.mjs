@@ -66,7 +66,7 @@ async function project(value = sampleValue) {
 
 async function makeTask(root, now = Date.UTC(2026, 11, 17, 8, 0, 0)) {
   const created = await createTask(root, {
-    schema: TASK_INPUT_SCHEMA, originRef: 'turn-1', goal: 'Tighten the opening', scope: { axis: 'timeline', range: [8, 11] },
+    schema: TASK_INPUT_SCHEMA, originRef: 'turn-1', goal: 'Tighten the opening', scope: { axis: 'project' },
     requirements: [{ id: 'voice', kind: 'preserve-audio', clip: 'a2', range: [8, 11] }],
     preferences: [], deliverables: [{ kind: 'project' }],
   }, { now });

@@ -21,6 +21,7 @@ import {
 } from './trials.mjs';
 import { previewCandidate, previewTarget } from './preview.mjs';
 import { createHostClient } from './host-client.mjs';
+import { operationStatus } from './commit.mjs';
 import { runUndo } from '../../plugins/edit/apply.mjs';
 import { prepareAuthorization, resolveHost, hostUnavailable } from '../../plugins/edit/gate.mjs';
 
@@ -424,9 +425,18 @@ export async function trialCli(argv = [], io = {}) {
           result = unwrapHostResult(raw);
         } catch (e) {
           const err = asAutoEditError(e);
-          /* Offline replay of a locally committed candidate stays a read-only ledger receipt (or candidate-committed). */
+          /* Offline replay of an already committed candidate is strictly read-only: read the ledger receipt, never
+           * reach commitFilm without host authorization. A different committed opId stays candidate-committed. */
           if (!io?.hostClient && err.code === 'host-unavailable' && c.state === 'committed') {
-            result = await commitCandidate(root, callArgs);
+            const committedOp = typeof c.committedOpId === 'string' && c.committedOpId ? c.committedOpId : null;
+            if (committedOp && committedOp !== opId) {
+              throw new AutoEditError('candidate-committed', `candidate ${candidateId} was already committed as ${committedOp}`, {
+                exitCode: 1, where: 'candidateId', data: { candidateId, state: 'committed', opId: committedOp }, retryable: false,
+              });
+            }
+            const status = await operationStatus(root, committedOp ?? opId);
+            if (status.committed && status.receipt) result = { ...status.receipt, replayed: true, candidateId: c.candidateId, state: 'committed' };
+            else throw e;
           } else throw e;
         }
       } else {
@@ -450,7 +460,8 @@ export async function trialCli(argv = [], io = {}) {
       human = `committed ${candidateId} as ${result.opId}  rev ${result.filmRev}${result.replayed ? '  replayed' : ''}`;
     } else if (sub === 'undo') {
       if (opts._.length !== 1) throw argError('undo needs exactly one <opId>', 'opId', opts._);
-      taskFlag();
+      const undoTaskId = taskFlag();
+      const undoCandidateId = opts['candidate-id'] ?? null;
       if (usesHostClient()) {
         const client = await hostClient();
         /** @type {any} */
@@ -459,11 +470,15 @@ export async function trialCli(argv = [], io = {}) {
         if (opts['base-hash'] !== undefined) body.baseHash = opts['base-hash'];
         if (opts.confirm !== undefined) body.confirm = opts.confirm;
         if (opts.note !== undefined) body.note = opts.note;
+        if (undoTaskId !== null) body.taskId = undoTaskId;
+        if (undoCandidateId !== null) body.candidateId = undoCandidateId;
         data = unwrapHostResult(await client.request('auto-edit/edit/undo', body));
       } else {
         data = await runUndo(root, {
           io, command, targetOpId: opts._[0], newOpId: opts['op-id'] ?? null,
           requestedBaseHash: opts['base-hash'] ?? null, confirm: opts.confirm ?? null, note: opts.note ?? null, now,
+          ...(undoTaskId !== null ? { taskId: undoTaskId } : {}),
+          ...(undoCandidateId !== null ? { candidateId: undoCandidateId } : {}),
         });
       }
       human = `undo ${data.undoOf ?? opts._[0]} as ${data.opId}  rev ${data.filmRev}${data.replayed ? '  replayed' : ''}`;

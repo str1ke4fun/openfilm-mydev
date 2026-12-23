@@ -189,12 +189,20 @@ test('input grammar (SPEC-032 §5.1): bare ops array, invalid-input structure er
     assert.equal(empty.env.error.details.reason, 'empty-ops');
 
     /* --task is canonical; --task-id is accepted as a deprecated alias; disagreement is exit 2 */
-    const dry = await run(root, ['apply', '-', '--dry-run', '--task', 'task_1'], { stdin: JSON.stringify({ ops: MOVE_FACE }) });
+    const task = await createTask(root, {
+      schema: TASK_INPUT_SCHEMA, originRef: 'turn-1', goal: 'Keep the voice', scope: { axis: 'project' },
+      requirements: [], preferences: [], deliverables: [{ kind: 'project' }],
+    }, { now: Date.UTC(2026, 11, 17, 8, 0, 0) });
+    const dry = await run(root, ['apply', '-', '--dry-run', '--task', task.taskId], { stdin: JSON.stringify({ ops: MOVE_FACE }) });
     assert.equal(dry.code, 0);
-    const alias = await run(root, ['apply', '-', '--dry-run', '--task-id', 'task_1'], { stdin: JSON.stringify({ ops: MOVE_FACE }) });
+    const alias = await run(root, ['apply', '-', '--dry-run', '--task-id', task.taskId], { stdin: JSON.stringify({ ops: MOVE_FACE }) });
     assert.equal(alias.code, 0);
-    const same = await run(root, ['apply', '-', '--dry-run', '--task', 'task_1', '--task-id', 'task_1'], { stdin: JSON.stringify({ ops: MOVE_FACE }) });
+    const same = await run(root, ['apply', '-', '--dry-run', '--task', task.taskId, '--task-id', task.taskId], { stdin: JSON.stringify({ ops: MOVE_FACE }) });
     assert.equal(same.code, 0);
+    /* an explicit --task that names no task is fail-closed instead of silently dropping its requirements */
+    const missing = await run(root, ['apply', '-', '--dry-run', '--task', 'task_missing'], { stdin: JSON.stringify({ ops: MOVE_FACE }) });
+    assert.equal(missing.code, 2);
+    assert.equal(missing.env.error.code, 'task-missing');
     const conflict = await run(root, ['apply', '-', '--dry-run', '--task', 'task_1', '--task-id', 'task_2'], { stdin: JSON.stringify({ ops: MOVE_FACE }) });
     assert.equal(conflict.code, 2);
     assert.equal(conflict.env.error.code, 'conflicting-options');
@@ -204,8 +212,12 @@ test('input grammar (SPEC-032 §5.1): bare ops array, invalid-input structure er
     assert.equal(flattened.code, 2);
     assert.equal(flattened.env.error.code, 'conflicting-options');
     /* input.taskId stays accepted from the JSON body */
-    const jsonTask = await run(root, ['apply', '-', '--dry-run'], { stdin: JSON.stringify({ taskId: 'task_json', ops: MOVE_FACE }) });
+    const jsonTask = await run(root, ['apply', '-', '--dry-run'], { stdin: JSON.stringify({ taskId: task.taskId, ops: MOVE_FACE }) });
     assert.equal(jsonTask.code, 0);
+    assert.equal(jsonTask.env.data.checked.task, task.taskId);
+    const jsonMissing = await run(root, ['apply', '-', '--dry-run'], { stdin: JSON.stringify({ taskId: 'task_missing', ops: MOVE_FACE }) });
+    assert.equal(jsonMissing.code, 2);
+    assert.equal(jsonMissing.env.error.code, 'task-missing');
     /* help marks --task canonical and --task-id deprecated */
     const help = await runText(root, ['--help']);
     assert.match(help.out[0], /--task-id is a deprecated alias of --task/);
@@ -767,6 +779,35 @@ test('add through the shared transaction: host-unavailable offline, managed writ
   } finally { await rm(root2, { recursive: true, force: true }); }
 });
 
+test('edit look --json emits cli-result envelopes for help and usage failures', async () => {
+  const root = await project();
+  try {
+    const io = { look: async () => { throw new Error('look must not run for help or bad flags'); } };
+    const help = await run(root, ['look', '--help'], io);
+    assert.equal(help.code, 0);
+    assert.equal(help.env.schema, 'openfilm.cli-result/2');
+    assert.equal(help.env.command, 'edit look');
+    assert.equal(help.env.ok, true);
+    assert.equal(help.env.data.familySchema, EDIT_CLI_SCHEMA);
+    assert.match(help.env.data.usage, /openfilm look/);
+    const bad = await run(root, ['look', 'face', '--count', '0'], io);
+    assert.equal(bad.code, 2);
+    assert.equal(bad.env.schema, 'openfilm.cli-result/2');
+    assert.equal(bad.env.command, 'edit look');
+    assert.equal(bad.env.ok, false);
+    assert.equal(bad.env.error.code, 'usage');
+    assert.match(bad.env.error.message, /--count is a whole number/);
+    assert.equal(bad.env.error.exitCode, 2);
+    const unknownFlag = await run(root, ['look', 'face', '--nope'], io);
+    assert.equal(unknownFlag.code, 2);
+    assert.equal(unknownFlag.env.error.code, 'usage');
+    const failed = await run(root, ['look', 'face'], { look: async () => { throw new Error('boom'); } });
+    assert.equal(failed.code, 1);
+    assert.equal(failed.env.ok, false);
+    assert.equal(failed.env.error.code, 'look-failed');
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test('edit look delegates: injected look gets parsed flags like bin, bad option ranges are usage 2', async () => {
   const root = await project();
   try {
@@ -883,12 +924,14 @@ test('host-client routing: real writes send one complete request to Studio, dry-
     // undo: a factory hostClient is resolved once for the undo route.
     const undone = await run(root, [
       'undo', 'op_prev', '--op-id', 'undo_host', '--base-hash', BASE_HASH, '--confirm', 'tok_2', '--note', 'back',
+      '--task-id', 'task_1', '--candidate-id', 'cand_1',
     ], { hostClient: async () => client });
     assert.equal(undone.code, 0, JSON.stringify(undone.env?.error));
     assert.equal(requests.length, 4);
     assert.equal(requests[3].route, 'auto-edit/edit/undo');
     assert.deepEqual(requests[3].body, {
       action: 'edit.undo', undoOf: 'op_prev', newOpId: 'undo_host', baseHash: BASE_HASH, confirm: 'tok_2', note: 'back',
+      taskId: 'task_1', candidateId: 'cand_1',
     });
     assert.equal(undone.env.data.undoOf, 'op_prev');
     assert.equal(undone.env.data.opId, 'undo_host');

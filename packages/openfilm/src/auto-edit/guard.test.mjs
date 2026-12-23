@@ -626,7 +626,7 @@ test('runGuard combines preserve and locked checks and throws preserve-hit befor
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-async function writeTask(root, requirements, scope = { axis: 'timeline', range: [0, 12] }) {
+async function writeTask(root, requirements, scope = { axis: 'project' }) {
   const created = await createTask(root, {
     schema: TASK_INPUT_SCHEMA, originRef: 'turn-1', goal: 'Keep the voice', scope,
     requirements, preferences: [], deliverables: [{ kind: 'project' }],
@@ -779,5 +779,69 @@ test('T4 preserve-file baseline-required and file-changed hits block dry-run and
         return true;
       });
     }
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('preserve guard: box/size changes are unknown and open-ended source clips cover to infinity', async () => {
+  for (const [key, value] of [['box', { x: 4000, y: 0 }], ['size', { w: 1, h: 1 }]]) {
+    const hidden = structuredClone(BASE_VALUE);
+    hidden.tracks[0].clips[0][key] = value;
+    const hit = preserveHitsFor(BASE_VALUE, hidden, null, FACE_PRESERVE)[0];
+    assert.equal(hit?.reason, 'unknown', `changing ${key} must be an unknown hit`);
+  }
+
+  const openValue = structuredClone(sampleValue);
+  openValue.tracks[1].clips[0] = { id: 'a2', src: 'assets/talk.mp4', sound: true, time: [2] };
+  const openRoot = await project(openValue);
+  try {
+    const taskId = await writeTask(openRoot, [{ id: 'voice', kind: 'preserve-audio', clip: 'a2', range: [2, 50] }]);
+    const before = readFilmFile(await readFile(join(openRoot, 'film.html'), 'utf8')).value;
+    const trimOps = [{ op: 'props', edits: [{ clip: 'a2', prop: 'end', value: 20 }] }];
+    const after = applyOps(structuredClone(before), trimOps);
+    const report = await runGuard({ root: openRoot, before, after, ops: trimOps, taskId });
+    assert.equal(report.ok, false, JSON.stringify(report.hits));
+    assert.equal(report.hits.some((h) => h.requirementId === 'voice' && h.reason === 'range-uncovered'), true, JSON.stringify(report.hits));
+  } finally { await rm(openRoot, { recursive: true, force: true }); }
+});
+
+test('runGuard enforces task scope and fails closed for an explicit unknown taskId', async () => {
+  const root = await project();
+  try {
+    const taskId = await writeTask(root, [{ id: 'voice', kind: 'preserve-audio', clip: 'a2', range: [2, 3] }], { axis: 'timeline', range: [0, 13], clips: ['door'] });
+    const before = readFilmFile(await readFile(join(root, 'film.html'), 'utf8')).value;
+    const outsideOps = [{ op: 'props', edits: [{ clip: 'face', prop: 'volume', value: 0.5 }] }];
+    const outsideAfter = applyOps(structuredClone(before), outsideOps);
+    const scoped = await runGuard({ root, before, after: outsideAfter, ops: outsideOps, taskId });
+    assert.equal(scoped.ok, false, JSON.stringify(scoped));
+    assert.equal(scoped.hits.some((h) => h.source === 'scope' && h.reason === 'out-of-scope' && h.property === 'clip'), true, JSON.stringify(scoped.hits));
+    assert.ok(scoped.checked.scope);
+    const insideOps = [{ op: 'props', edits: [{ clip: 'door', prop: 'volume', value: 0.5 }] }];
+    const insideAfter = applyOps(structuredClone(before), insideOps);
+    const inside = await runGuard({ root, before, after: insideAfter, ops: insideOps, taskId });
+    assert.equal(inside.ok, true, JSON.stringify(inside.hits));
+
+    await assert.rejects(() => runGuard({ root, before, after: insideAfter, ops: insideOps, taskId: 't_missing' }), (err) => {
+      assert.equal(err instanceof AutoEditError, true);
+      assert.ok(['task-missing', 'task-not-found'].includes(err.code), `unexpected code ${err.code}`);
+      return true;
+    });
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('prepareAuthorization forwards io.policyRev in the request policy and omits it when absent', async () => {
+  const root = await project();
+  try {
+    let seen = null;
+    await prepareAuthorization({
+      root, io: { authorize: async (req) => { seen = req; return { allowed: true }; }, policyRev: 'rev-42' },
+      action: 'edit.apply', opId: 'op_rev', baseHash: BASE_HASH, ops: MOVE_FACE, destructive: [],
+    });
+    assert.equal(seen.policy.policyRev, 'rev-42');
+    assert.equal(seen.policy.mode, seen.mode);
+    await prepareAuthorization({
+      root, io: { authorize: async (req) => { seen = req; return { allowed: true }; } },
+      action: 'edit.apply', opId: 'op_rev2', baseHash: BASE_HASH, ops: MOVE_FACE, destructive: [],
+    });
+    assert.equal('policyRev' in seen.policy, false);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

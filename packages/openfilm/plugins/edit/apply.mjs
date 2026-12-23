@@ -730,6 +730,22 @@ export async function undoOperation(root, opts = /** @type {any} */ ({})) {
       exitCode: 2, where: 'opId', actual: targetOpId, data: { code: 'op-not-found', opId: targetOpId },
     });
   }
+  /* The undone operation's own task/candidate are authoritative for the guard: a caller may not swap in a
+   * different (or missing) task to drop its requirements/scope. */
+  const targetTaskId = typeof target.taskId === 'string' && target.taskId ? target.taskId : null;
+  const targetCandidateId = typeof target.candidateId === 'string' && target.candidateId ? target.candidateId : null;
+  const requestedTaskId = opts.taskId === undefined || opts.taskId === null || opts.taskId === '' ? null : String(opts.taskId);
+  const requestedCandidateId = opts.candidateId === undefined || opts.candidateId === null || opts.candidateId === '' ? null : String(opts.candidateId);
+  if (requestedTaskId !== null && requestedTaskId !== targetTaskId) {
+    throw new AutoEditError('invalid-arguments', `undo of ${targetOpId} must use its own task ${targetTaskId ?? '(none)'}, not ${requestedTaskId}`, {
+      exitCode: 2, where: 'taskId', actual: requestedTaskId, data: { code: 'invalid-arguments', opId: targetOpId, expectedTaskId: targetTaskId },
+    });
+  }
+  if (requestedCandidateId !== null && requestedCandidateId !== targetCandidateId) {
+    throw new AutoEditError('invalid-arguments', `undo of ${targetOpId} must use its own candidate ${targetCandidateId ?? '(none)'}, not ${requestedCandidateId}`, {
+      exitCode: 2, where: 'candidateId', actual: requestedCandidateId, data: { code: 'invalid-arguments', opId: targetOpId, expectedCandidateId: targetCandidateId },
+    });
+  }
   const loaded = await readFilmState(root);
   const newOpId = opts.newOpId ?? `undo:${targetOpId}`;
 
@@ -816,8 +832,8 @@ export async function undoOperation(root, opts = /** @type {any} */ ({})) {
     });
   }
   const cls = classifyChanges(loaded.value, applied.value, plan.ops);
-  const taskId = opts.taskId !== undefined ? opts.taskId : (target.taskId ?? null);
-  const candidateId = opts.candidateId !== undefined ? opts.candidateId : (target.candidateId ?? null);
+  const taskId = targetTaskId;
+  const candidateId = targetCandidateId;
   /* unified domain guard: undo cannot disable/unhide/replace preserved material or touch locked tracks */
   const guard = await runGuard({ root, before: loaded.value, after: applied.value, ops: plan.ops, classes: cls.classes, env, throwOnHit: true, taskId, candidateId });
   const authIo = {
@@ -872,7 +888,7 @@ export async function undoOperation(root, opts = /** @type {any} */ ({})) {
  * undo operation (`undo:<opId>` by default). Later unrelated edits are preserved; conflicting fields -> `undo-blocked`
  * (exit 4). The whole-film hash is never required to equal the pre-commit hash.
  * @param {string} root
- * @param {{ io?: any, env?: any, command?: string, action?: string, targetOpId: string, newOpId?: string | null, requestedBaseHash?: string | null, confirm?: string | null, note?: string | null, now?: number }} opts
+ * @param {{ io?: any, env?: any, command?: string, action?: string, targetOpId: string, newOpId?: string | null, requestedBaseHash?: string | null, confirm?: string | null, note?: string | null, taskId?: string | null, candidateId?: string | null, now?: number }} opts
  */
 export async function runUndo(root, opts) {
   const io = opts.io ?? {};
@@ -885,6 +901,8 @@ export async function runUndo(root, opts) {
   const result = await undoOperation(root, {
     targetOpId, newOpId: opts.newOpId ?? `undo:${targetOpId}`, io, env,
     requestedBaseHash: opts.requestedBaseHash ?? null, confirm: opts.confirm ?? null, note: opts.note ?? null,
+    ...(opts.taskId !== undefined ? { taskId: opts.taskId } : {}),
+    ...(opts.candidateId !== undefined ? { candidateId: opts.candidateId } : {}),
     now, action: opts.action ?? 'edit.undo', command: opts.command ?? 'edit undo',
   });
   if (result.alreadyBefore) return result;

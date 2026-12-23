@@ -25,7 +25,7 @@ import {
   isoNow,
 } from '../../src/auto-edit/core.mjs';
 import {
-  AUTONOMY_MODES, effectiveAutonomy, effectiveDecision, readAutonomy, writeAutonomy,
+  AUTONOMY_MODES, autonomySettingsHash, effectiveAutonomy, effectiveDecision, readAutonomy, writeAutonomy,
 } from '../../src/auto-edit/autonomy.mjs';
 import {
   delegationPolicyRev,
@@ -38,6 +38,7 @@ import {
 import { durabilityInfo, operationDir } from '../../src/auto-edit/commit.mjs';
 import { readEditLog } from '../../plugins/edit/log.mjs';
 import { runOpsWrite, undoOperation, successPayload, readFilmState } from '../../plugins/edit/apply.mjs';
+import { classifyChanges } from '../../plugins/edit/diff.mjs';
 import { prepareAuthorization } from '../../plugins/edit/gate.mjs';
 
 /* ── service loading ─────────────────────────────────────────────────────── */
@@ -373,14 +374,6 @@ const IDENTITY_FIELDS = new Set([
   'approved_by', 'authorization', 'permissions', 'scopes',
 ]);
 
-/** Identity/policy keys stripped at any depth inside a request body. */
-const DEEP_IDENTITY_FIELDS = new Set([
-  'actor', 'actorId', 'actor_id', 'decidedBy', 'decided_by', 'via', 'authorized', 'authorizedBy', 'authorized_by',
-  'hostAuthorized', 'host_authorized', 'user', 'userId', 'user_id', 'caller', 'principal', 'policy', 'policyRev',
-  'policy_rev', 'settingsHash', 'settings_hash', 'autonomy', 'claimedPolicy', 'claimed_policy', 'delegation',
-  'delegatedBy', 'delegated_by', 'approvedBy', 'approved_by',
-]);
-
 /** @param {unknown} value @returns {unknown} */
 function scrubDeep(value) {
   if (Array.isArray(value)) return value.map((item) => scrubDeep(item));
@@ -388,7 +381,7 @@ function scrubDeep(value) {
   /** @type {Record<string, unknown>} */
   const out = {};
   for (const [key, item] of Object.entries(/** @type {Record<string, unknown>} */ (value))) {
-    if (DEEP_IDENTITY_FIELDS.has(key)) continue;
+    if (IDENTITY_FIELDS.has(key)) continue;
     out[key] = scrubDeep(item);
   }
   return out;
@@ -437,45 +430,61 @@ async function hostDurability(root) {
 export async function hostContext(root, conn = {}) {
   const caller = conn.caller === 'person' || conn.caller === 'agent' ? conn.caller : null;
   const projectId = typeof conn.projectId === 'string' && conn.projectId.trim() ? conn.projectId.trim() : null;
-  const autonomy = await effectiveAutonomy(root);
   const durability = await hostDurability(root);
   const managed = Boolean(durability.managed);
-  const storedMode = AUTONOMY_MODES.includes(autonomy.stored) ? autonomy.stored : autonomy.mode;
-  const record = projectId ? readDelegationRecord(projectId) : null;
-  const verification = record
-    ? verifyDelegation({ record, projectId, root, mode: storedMode, budget: autonomy.budget, settingsHash: autonomy.settingsHash })
-    : { ok: false, reason: 'delegation-missing' };
-  const delegationValid = Boolean(record && projectId && verification.ok);
-  const delegation = summarizeDelegation(record, verification);
-  const rawRecordRevision = record ? record.revision : null;
-  const recordRevision = Number.isInteger(rawRecordRevision) && rawRecordRevision > 0 ? rawRecordRevision : 0;
-  // A valid delegation owns the policy revision while the effective host mode still matches the stored grant.
-  // An environment downgrade changes the effective policy, so the revision must change with it.
-  const policyRev = record && delegationValid && autonomy.mode === storedMode
-    ? record.policyRev
-    : delegationPolicyRev({ projectId, revision: recordRevision, mode: autonomy.mode, budget: autonomy.budget, settingsHash: autonomy.settingsHash });
   const actor = caller === 'person' ? 'person' : caller === 'agent' ? 'agent:studio' : null;
   const via = caller === 'person' ? 'host' : caller === 'agent' ? 'agent' : null;
 
-  const agentAutopilot = caller === 'agent' && delegationValid && autonomy.mode === 'autopilot';
+  /**
+   * Read the current autonomy, delegation record, verification and policy revision from disk. Called once to
+   * build the request context and again at every authorization decision, so a revoke or settings edit that lands
+   * while a request is in flight is never authorized from a stale snapshot.
+   */
+  const snapshot = async () => {
+    const autonomy = await effectiveAutonomy(root);
+    const storedMode = AUTONOMY_MODES.includes(autonomy.stored) ? autonomy.stored : autonomy.mode;
+    const record = projectId ? readDelegationRecord(projectId) : null;
+    const verification = record
+      ? verifyDelegation({ record, projectId, root, mode: storedMode, budget: autonomy.budget, settingsHash: autonomy.settingsHash })
+      : { ok: false, reason: 'delegation-missing' };
+    const delegationValid = Boolean(record && projectId && verification.ok);
+    const rawRecordRevision = record ? record.revision : null;
+    const recordRevision = Number.isInteger(rawRecordRevision) && rawRecordRevision > 0 ? rawRecordRevision : 0;
+    // A valid delegation owns the policy revision while the effective host mode still matches the stored grant.
+    // An environment downgrade changes the effective policy, so the revision must change with it.
+    const policyRev = record && delegationValid && autonomy.mode === storedMode
+      ? record.policyRev
+      : delegationPolicyRev({ projectId, revision: recordRevision, mode: autonomy.mode, budget: autonomy.budget, settingsHash: autonomy.settingsHash });
+    return { autonomy, record, verification, delegationValid, delegation: summarizeDelegation(record, verification), policyRev };
+  };
+
+  const initial = await snapshot();
+  const autonomy = initial.autonomy;
+  const policyRev = initial.policyRev;
+  const delegation = initial.delegation;
+  const agentAutopilot = caller === 'agent' && initial.delegationValid && autonomy.mode === 'autopilot';
   const untrustedBudget = { ...autonomy.budget, trusted: false };
   const personBudget = { ...autonomy.budget, trusted: true };
-  const delegationBudget = { ...(record?.budget ?? autonomy.budget), trusted: true };
+  const delegationBudget = { ...(initial.record?.budget ?? autonomy.budget), trusted: true };
   const budget = caller === 'person' ? personBudget : agentAutopilot ? delegationBudget : untrustedBudget;
   const trusted = budget.trusted === true;
   const connectionMode = caller === 'person' ? autonomy.mode : agentAutopilot ? 'autopilot' : 'copilot';
   /** @type {Record<string, any>} */
   const policy = { mode: connectionMode, settingsHash: autonomy.settingsHash, policyRev };
 
-  /** @param {string} reason @param {Record<string, any>} [extra] */
-  const deny = (reason, extra = {}) => ({
+  /**
+   * @param {Awaited<ReturnType<typeof snapshot>>} state
+   * @param {string} reason
+   * @param {Record<string, any>} [extra]
+   */
+  const deny = (state, reason, extra = {}) => ({
     authorized: false,
     reason,
     actor,
     via,
     mode: 'copilot',
-    policyRev,
-    budget: untrustedBudget,
+    policyRev: state.policyRev,
+    budget: { ...state.autonomy.budget, trusted: false },
     managed,
     durability: durability.durability,
     ...extra,
@@ -483,58 +492,63 @@ export async function hostContext(root, conn = {}) {
 
   /**
    * Host authorizer (SPEC-026 §5.4, SPEC-031 §3.2, §9.3). A person connection is the host's own user; an agent
-   * connection needs a valid host delegation plus a matching policy claim. Nothing in the HTTP body or in project
-   * files can create or raise this decision.
+   * connection needs a valid host delegation plus a complete matching policy claim (mode, settingsHash and
+   * policyRev) checked against the host state read at decision time. Nothing in the HTTP body or in project files
+   * can create or raise this decision.
    * @param {Record<string, any>} req
    */
   const hostAuthorize = async (req) => {
+    const fresh = await snapshot();
     if (caller === 'person') {
       return {
         authorized: true,
         actor: 'person',
         via: 'host',
-        mode: autonomy.mode,
-        policyRev,
-        budget: personBudget,
+        mode: fresh.autonomy.mode,
+        policyRev: fresh.policyRev,
+        budget: { ...fresh.autonomy.budget, trusted: true },
         managed,
         durability: durability.durability,
         authorizationRef: projectId ? `person:${projectId}` : null,
       };
     }
     if (caller !== 'agent') {
-      return deny('unauthenticated', { actor: null, via: null });
+      return deny(fresh, 'unauthenticated', { actor: null, via: null });
     }
     const decidedBy = req && typeof req.decidedBy === 'string' && req.decidedBy.startsWith('agent:') ? req.decidedBy : (actor ?? 'agent:studio');
-    if (autonomy.mode !== 'autopilot') {
-      return deny('copilot-mode-human-required', { actor: decidedBy, via: 'agent' });
+    if (fresh.autonomy.mode !== 'autopilot') {
+      return deny(fresh, 'copilot-mode-human-required', { actor: decidedBy, via: 'agent' });
     }
-    if (!projectId || !record) {
-      return deny('delegation-missing', { actor: decidedBy, via: 'agent' });
+    if (!projectId || !fresh.record) {
+      return deny(fresh, 'delegation-missing', { actor: decidedBy, via: 'agent' });
     }
-    if (!verification.ok) {
-      return deny(verification.reason ?? 'delegation-settings-changed', { actor: decidedBy, via: 'agent' });
+    if (!fresh.verification.ok) {
+      return deny(fresh, fresh.verification.reason ?? 'delegation-settings-changed', { actor: decidedBy, via: 'agent' });
     }
     const claimed = req && typeof req.policy === 'object' && req.policy ? req.policy : null;
     if (!claimed || claimed.mode !== 'autopilot') {
-      return deny('agent-policy-missing', { actor: decidedBy, via: 'agent' });
+      return deny(fresh, 'agent-policy-missing', { actor: decidedBy, via: 'agent' });
     }
-    if (claimed.settingsHash !== autonomy.settingsHash) {
-      return deny('agent-policy-settings-changed', { actor: decidedBy, via: 'agent' });
+    if (claimed.settingsHash !== fresh.autonomy.settingsHash) {
+      return deny(fresh, 'agent-policy-settings-changed', { actor: decidedBy, via: 'agent' });
     }
-    if (claimed.policyRev != null && claimed.policyRev !== policyRev) {
-      return deny('agent-policy-rev-mismatch', { actor: decidedBy, via: 'agent' });
+    if (typeof claimed.policyRev !== 'string' || !claimed.policyRev) {
+      return deny(fresh, 'agent-policy-missing', { actor: decidedBy, via: 'agent' });
+    }
+    if (claimed.policyRev !== fresh.policyRev) {
+      return deny(fresh, 'agent-policy-rev-mismatch', { actor: decidedBy, via: 'agent' });
     }
     return {
       authorized: true,
       actor: decidedBy,
       via: 'agent',
       mode: 'autopilot',
-      policyRev,
-      budget: delegationBudget,
+      policyRev: fresh.policyRev,
+      budget: { ...(fresh.record.budget ?? fresh.autonomy.budget), trusted: true },
       managed,
       durability: durability.durability,
-      authorizationRef: `delegation:${projectId}:r${record.revision}`,
-      delegation: { projectId, revision: record.revision, policyRev },
+      authorizationRef: `delegation:${projectId}:r${fresh.record.revision}`,
+      delegation: { projectId, revision: fresh.record.revision, policyRev: fresh.policyRev },
     };
   };
 
@@ -772,7 +786,7 @@ function commitGrant(host, decision) {
     via: decision?.via ?? host.via ?? 'host',
     mode,
     policyRev: decision?.policyRev ?? host.policyRev,
-    authorizationRef: decision?.authorizationRef ?? host.policyRev,
+    authorizationRef: decision?.authorizationRef ?? null,
     budget: decision?.budget ?? host.budget,
   };
 }
@@ -914,7 +928,10 @@ async function handleDelegation({ root, method, body, host }) {
     ...(raw.budget !== undefined ? { budget: raw.budget } : {}),
     setAt: isoNow(),
   });
-  const record = await writeDelegationRecord({ projectId, root, mode: written.mode, budget: written.budget });
+  const record = await writeDelegationRecord(
+    { projectId, root, mode: written.mode, budget: written.budget },
+    { settingsHash: autonomySettingsHash(written) },
+  );
   const verification = verifyDelegation({
     record, projectId, root, mode: written.mode, budget: written.budget, settingsHash: record.settingsHash,
   });
@@ -1161,7 +1178,9 @@ async function verifyCandidateContent(candidate) {
       where: 'candidateId', expected: candidate.requestHash, actual: expectedRequestHash, exitCode: 2, data: { candidateId },
     });
   }
-  return { candidateHash: expectedHash, ops };
+  /* baseValue/afterValue are the verified snapshots: callers derive destructive classes from them, never from the
+   * mutable stored candidate.classes. */
+  return { candidateHash: expectedHash, ops, baseValue: baseParsed.value, afterValue };
 }
 
 /** @param {any} ctx */
@@ -1304,13 +1323,16 @@ async function handleTaskCommit({ root, params, body, host }) {
   const decision = await requireDelegated(host, 'trial-commit', { taskId, candidateId });
   const getCandidate = await serviceFn('trials', 'getCandidate');
   const candidate = await getCandidate(root, { id: candidateId, taskId });
-  await verifyCandidateContent(candidate);
+  const verified = await verifyCandidateContent(candidate);
   const commitCandidate = await serviceFn('trials', 'commitCandidate');
   const grant = commitGrant(host, decision);
   /* Destructive candidates pass the same confirmation/budget gate as edit apply. Already committed, stale or
-   * discarded candidates skip it so idempotent replay works before any second confirmation. */
+   * discarded candidates skip it so idempotent replay works before any second confirmation. Classes are computed
+   * from the verified base and candidate snapshots, never read from mutable candidate.json metadata. */
   const candidateDestructive = await serviceFn('trials', 'candidateDestructive');
-  const destructive = candidateDestructive(candidate);
+  const destructive = candidateDestructive({
+    classes: classifyChanges(verified.baseValue, verified.afterValue, verified.ops).classes,
+  });
   const auth = candidate.state === 'proposed' && destructive.length > 0
     ? await prepareAuthorization({
       root,
@@ -1694,7 +1716,7 @@ async function handleEditApply({ root, body, host }) {
     throw new AutoEditError('invalid-request', 'expect must be an object of field guards', { where: 'expect', exitCode: 2 });
   }
   return runOpsWrite(root, {
-    io: { authorize: host.hostAuthorize, env: process.env },
+    io: { authorize: host.hostAuthorize, env: process.env, policyRev: host.policyRev },
     command: 'edit apply',
     action,
     opId,
@@ -1820,14 +1842,14 @@ async function handleEditUndo({ root, body, host }) {
   const result = await undoOperation(root, {
     targetOpId,
     newOpId,
-    io: { authorize: host.hostAuthorize, env: process.env },
+    io: { authorize: host.hostAuthorize, env: process.env, policyRev: host.policyRev },
     action,
     command: 'edit undo',
     requestedBaseHash: raw.baseHash ?? raw.requestedBaseHash ?? null,
     confirm: raw.confirm ?? null,
     note: typeof raw.note === 'string' ? raw.note : null,
-    ...(typeof raw.taskId === 'string' && raw.taskId ? { taskId: raw.taskId } : {}),
-    ...(typeof raw.candidateId === 'string' && raw.candidateId ? { candidateId: raw.candidateId } : {}),
+    ...(raw.taskId !== undefined ? { taskId: raw.taskId } : {}),
+    ...(raw.candidateId !== undefined ? { candidateId: raw.candidateId } : {}),
     alreadyBefore: true,
   });
   if (result.alreadyBefore) {
@@ -1881,12 +1903,14 @@ async function handleOperationUndo({ root, params, body, host }) {
   const runUndoOperation = () => undoOperation(root, {
     targetOpId,
     newOpId,
-    io: { authorize: host.hostAuthorize, env: process.env },
+    io: { authorize: host.hostAuthorize, env: process.env, policyRev: host.policyRev },
     action: 'operation.undo',
     command: 'operation undo',
     requestedBaseHash: baseHash,
     confirm: raw.confirm ?? null,
     note: typeof raw.note === 'string' ? raw.note : null,
+    ...(raw.taskId !== undefined ? { taskId: raw.taskId } : {}),
+    ...(raw.candidateId !== undefined ? { candidateId: raw.candidateId } : {}),
     alreadyBefore: true,
   });
   /* A retry with the same newOpId returns the original receipt (or opid-reused) before any target-state

@@ -682,12 +682,19 @@ function sourceAtTime(/** @type {any} */ clip, /** @type {number} */ timelineTim
   return span.sourceStart + (timelineTime - span.at) * span.speed;
 }
 
-/** Map a source time on a clip to timeline seconds; null when not on it. */
+/** Map a source time on a clip to timeline seconds; null when not on it. Open-ended clips cover to infinity. */
 function timeAtSource(/** @type {any} */ clip, /** @type {number} */ sourceTime) {
-  const span = spanOf(clip);
-  if (!span) return null;
-  if (sourceTime < span.sourceStart - 1e-6 || (span.sourceEnd != null && sourceTime > span.sourceEnd + 1e-6)) return null;
-  return span.at + (sourceTime - span.sourceStart) / span.speed;
+  if (!clip || typeof clip !== 'object') return null;
+  const start = sourceStartOf(clip);
+  const end = sourceEndOf(clip);
+  if (sourceTime < start - 1e-6 || (end != null && sourceTime > end + 1e-6)) return null;
+  return atOf(clip) + (sourceTime - start) / clipSpeed(clip);
+}
+
+/** Source interval a clip covers in its source file: `[start, end]`, end `Infinity` when open-ended. */
+function sourceCoverageOf(/** @type {any} */ clip) {
+  const end = sourceEndOf(clip);
+  return /** @type {[number, number]} */ ([sourceStartOf(clip), end == null ? Number.POSITIVE_INFINITY : end]);
 }
 
 /** Whether an audio-contributing clip is audible (sound clip or video volume > 0). */
@@ -877,9 +884,9 @@ export function checkGate(args) {
             }
           }
         } else {
-          const spanB = spanOf(bEntry.clip), spanA = spanOf(aEntry.clip);
-          const coversB = spanB != null && spanB.sourceStart <= r[0] + 1e-6 && (spanB.sourceEnd == null || spanB.sourceEnd >= r[1] - 1e-6);
-          const coversA = spanA != null && spanA.sourceStart <= r[0] + 1e-6 && (spanA.sourceEnd == null || spanA.sourceEnd >= r[1] - 1e-6);
+          const covB = sourceCoverageOf(bEntry.clip), covA = sourceCoverageOf(aEntry.clip);
+          const coversB = covB[0] <= r[0] + 1e-6 && covB[1] >= r[1] - 1e-6;
+          const coversA = covA[0] <= r[0] + 1e-6 && covA[1] >= r[1] - 1e-6;
           if (!coversA) {
             violations.push({ code: 'protected-changed', requirementId: reqId, kind, clipId: id, reason: 'range-uncovered', range: r, axis: 'source', message: `protected audio clip "${id}" no longer covers source range [${r[0]}, ${r[1]}]` });
           } else if (coversB) {
@@ -1123,12 +1130,12 @@ function affectedModel(/** @type {any} */ before, /** @type {any} */ after) {
       tracks.push({ beforeIndex: i, afterIndex: null, flags: ['hidden', 'locked'].filter((f) => Boolean(tr[f])), captions: { kind: 'removed', before: tr.captions } });
     }
   });
-  /* track order changed, using lane identities */
+  /* track order changed, using lane identities: only a true bijection of the tracks is a reorder */
   /** @type {number[] | null} */
   let trackOrder = null;
   if (bTracks.length === aTracks.length && bToA.size === bTracks.length) {
     const mapped = [...bToA.values()];
-    if (!mapped.every((v, idx) => v === idx)) trackOrder = [...bToA.entries()].map(([bi, ai]) => ({ before: bi, after: ai }));
+    if (new Set(mapped).size === mapped.length && !mapped.every((v, idx) => v === idx)) trackOrder = [...bToA.entries()].map(([bi, ai]) => ({ before: bi, after: ai }));
   }
   return {
     before, after, common, added, removed, keyframes, stageChanged,
@@ -1142,6 +1149,46 @@ function affectedModel(/** @type {any} */ before, /** @type {any} */ after) {
 
 /** Current flat entry helper. */
 const curEntry = (/** @type {any} */ value, /** @type {string} */ id) => flatten(value).map.get(id) ?? null;
+
+/**
+ * Map each track of `after` to its current track index by lane identity (caption file or surviving clips). Extra tracks
+ * added after the commit are allowed; an ambiguous or missing lane returns null (fail closed).
+ * @param {any} after @param {any} current @returns {Map<number, number> | null}
+ */
+function afterLaneMap(after, current) {
+  const cf = flatten(current);
+  const aTracks = after.tracks ?? [], cTracks = current.tracks ?? [];
+  if (cTracks.length < aTracks.length) return null;
+  const curIds = new Set(cf.list.map((e) => e.id));
+  /** @type {Map<number, number>} */
+  const map = new Map();
+  const used = new Set();
+  for (let j = 0; j < aTracks.length; j++) {
+    const tr = aTracks[j];
+    const src = tr?.captions?.src;
+    let k = -1;
+    if (src) k = cTracks.findIndex((x) => x?.captions?.src === src);
+    if (k < 0) {
+      const ids = (tr?.clips ?? []).map((c) => c?.id).filter((id) => id && curIds.has(id));
+      if (ids.length) {
+        const cands = [];
+        cTracks.forEach((x, i) => { if ((x?.clips ?? []).some((c) => ids.includes(c?.id))) cands.push(i); });
+        if (cands.length === 1) k = cands[0];
+      }
+    }
+    if (k < 0 || used.has(k)) return null;
+    map.set(j, k);
+    used.add(k);
+  }
+  return map;
+}
+
+/** Lane identity key of a track, stable across unrelated edits. @param {any} track @param {Set<string>} ids */
+function laneKey(track, ids) {
+  if (track?.captions?.src) return `captions:${track.captions.src}`;
+  const own = (track?.clips ?? []).map((c) => c?.id).filter((id) => id && ids.has(id)).sort();
+  return own.length ? `clips:${own.join(',')}` : 'empty';
+}
 
 /** Whether a current track layout still shows the after film's track positions for a clip (positional when counts match). */
 function expectedTrackOf(/** @type {any} */ current, /** @type {any} */ after, /** @type {string} */ clipId, /** @type {number} */ afterTrack) {
@@ -1213,6 +1260,59 @@ export function planUndo(args) {
   const cf = flatten(current);
   /** @type {Op[]} */
   const deferred = [];
+  /** @type {Op[]} */
+  const orderOps = [];
+  /** @type {Map<number, number> | null} */
+  const reorderedTracks = model.trackOrder ? new Map(model.trackOrder.map((e) => [e.before, e.after])) : null;
+
+  /* 0. track order: restore the before order of the lanes the commit permuted. Planned last because every other op
+     below names tracks by their current (pre-reorder) index; flags and caption edits travel with the lane. */
+  if (model.trackOrder) {
+    const lanes = afterLaneMap(after, current);
+    /** @type {any} */
+    let conflict = null;
+    if (!lanes) {
+      conflict = { reason: 'track-order-changed', field: 'trackOrder', property: 'trackOrder', expected: model.trackOrder, actual: null, message: 'the track layout changed after the commit' };
+    } else {
+      for (const e of flatten(after).list) {
+        const cur = cf.map.get(e.id);
+        if (!cur) continue;
+        const lane = lanes.get(e.track);
+        if (lane == null || cur.track !== lane) {
+          conflict = { reason: 'track-order-changed', field: 'trackOrder', property: 'trackOrder', clipId: e.id, expectedTrack: lane ?? null, actualTrack: cur.track, expected: model.trackOrder, actual: cur.track, message: 'a clip changed tracks after the commit' };
+          break;
+        }
+      }
+      if (!conflict) {
+        for (let j = 0; j < after.tracks.length; j++) {
+          const src = after.tracks[j]?.captions?.src;
+          if (src && current.tracks[lanes.get(j)]?.captions?.src !== src) {
+            conflict = { reason: 'track-order-changed', field: 'trackOrder', property: 'trackOrder', expected: model.trackOrder, actual: null, message: 'a caption track changed after the commit' };
+            break;
+          }
+        }
+      }
+      if (!conflict) {
+        /** @type {number[]} */
+        const desired = new Array(after.tracks.length).fill(-1);
+        for (const entry of model.trackOrder) desired[entry.before] = /** @type {number} */ (lanes.get(entry.after));
+        const positions = [...lanes.values()].sort((a, b) => a - b);
+        const order = current.tracks.map((_, i) => i);
+        for (let p = 0; p < positions.length; p++) {
+          const want = desired[p];
+          const at = positions[p];
+          if (want < 0) { conflict = { reason: 'track-order-changed', field: 'trackOrder', property: 'trackOrder', expected: model.trackOrder, actual: null, message: 'the track order changed after the commit' }; break; }
+          if (order[at] === want) continue;
+          const from = order.indexOf(want);
+          if (from < 0) { conflict = { reason: 'track-order-changed', field: 'trackOrder', property: 'trackOrder', expected: model.trackOrder, actual: null, message: 'the track order changed after the commit' }; break; }
+          orderOps.push({ op: 'reorder', from, to: at });
+          const [moved] = order.splice(from, 1);
+          order.splice(at, 0, moved);
+        }
+      }
+    }
+    if (conflict) block(conflict);
+  }
 
   /* 1. common clips: field-by-field guards, then restores */
   for (const [id, item] of model.common) {
@@ -1221,10 +1321,14 @@ export function planUndo(args) {
       block({ reason: 'clip-missing', clipId: id, field: 'clip', property: 'clip', expected: item.cur.clip, actual: null, message: `clip "${id}" was removed after the commit` });
       continue;
     }
+    /* A track-index change fully explained by the commit's reorder is restored by the reorder ops, not by moving clips. */
+    const keys = reorderedTracks && item.old.track !== item.cur.track && reorderedTracks.get(item.old.track) === item.cur.track
+      ? item.keys.filter((k) => k !== 'track')
+      : item.keys;
     /** @type {Record<string, unknown>} */
     const restoreFields = {};
     /** @type {string[]} */
-    const fieldKeys = item.keys.filter((k) => k !== 'at' && k !== 'track');
+    const fieldKeys = keys.filter((k) => k !== 'at' && k !== 'track');
     for (const field of fieldKeys) {
       const oldVal = field in item.old.clip ? item.old.clip[field] : undefined;
       const newVal = field in item.cur.clip ? item.cur.clip[field] : undefined;
@@ -1239,7 +1343,7 @@ export function planUndo(args) {
       }
     }
     /* clip-level fade lives in overrides; ensure canonical fade restored when only it changed */
-    if (item.keys.includes('at') || item.keys.includes('track')) {
+    if (keys.includes('at') || keys.includes('track')) {
       const exp = expectedTrackOf(current, after, id, item.cur.track);
       if (!exp) {
         block({ clipId: id, track: cur.track, field: 'track', property: 'track', reason: 'track identity is ambiguous after later edits', expectedTrack: item.cur.track, actualTrack: cur.track, expected: item.cur.track, actual: cur.track });
@@ -1252,8 +1356,8 @@ export function planUndo(args) {
           const afterAt = atOf(item.cur.clip);
           if (curAt !== afterAt) {
             block({ clipId: id, track: cur.track, field: 'at', property: 'at', reason: 'clip position was modified after commit', expected: afterAt, actual: curAt });
-          } else if (item.keys.includes('at') || cur.track !== item.old.track || curAt !== oldAt) {
-            if (item.keys.includes('at') && curAt === oldAt) {
+          } else if (keys.includes('at') || cur.track !== item.old.track || curAt !== oldAt) {
+            if (keys.includes('at') && curAt === oldAt) {
               skipped.push({ clipId: id, field: 'at', reason: 'already-before' });
             } else {
               /* locate the old track (or recreate it) */
@@ -1273,7 +1377,7 @@ export function planUndo(args) {
                 }
               }
             }
-          } else if (item.keys.includes('track') && item.old.track !== item.cur.track) {
+          } else if (keys.includes('track') && item.old.track !== item.cur.track) {
             skipped.push({ clipId: id, field: 'track', reason: 'already-before' });
           }
         }
@@ -1420,7 +1524,7 @@ export function planUndo(args) {
     }
   }
 
-  const opsOut = [...planned, ...deferred];
+  const opsOut = [...planned, ...deferred, ...orderOps];
   return {
     ops: opsOut,
     skipped,
@@ -1522,6 +1626,12 @@ export function projectAffected(beforeValue, afterValue, value) {
     const cap = entry.captions;
     const src = cap.kind === 'added' ? cap.after.src : cap.before.src;
     out.captions[src] = Boolean((value.tracks ?? []).some((t) => t?.captions?.src === src));
+  }
+  if (model.trackOrder) {
+    const ids = new Set([...model.bIds, ...model.aIds]);
+    /* Only the lanes the reorder touched (present before the commit) are projected, so later unrelated tracks are ignored. */
+    const beforeLanes = new Set((before.tracks ?? []).map((t) => laneKey(t, ids)));
+    out.trackOrder = (value.tracks ?? []).map((t) => laneKey(t, ids)).filter((k) => beforeLanes.has(k));
   }
   return out;
 }
